@@ -228,7 +228,8 @@ final class ComposerModelBar: ComposerSectionView {
         }
         let otherWidth: CGFloat
         if compactMode {
-            otherWidth = visibleSecondaries.reduce(CGFloat.zero) { $0 + ceil(8 + 16 + 8) + spacing }
+            let iconOnlyWidth: CGFloat = 8 + 16 + 8
+            otherWidth = visibleSecondaries.reduce(CGFloat.zero) { sum, _ in sum + iconOnlyWidth + spacing }
         } else {
             otherWidth = fullOtherWidth
         }
