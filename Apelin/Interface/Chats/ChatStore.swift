@@ -449,6 +449,10 @@ actor ChatStore {
         var summaryRecord = record
         summaryRecord.events = []
         var stamp: TranscriptStamp?
+        /// Whether this save left a file longer than the record on purpose
+        /// (the interrupted-save case below). Its summary describes the file,
+        /// not the record, and the caller gets no stamp for it.
+        var keptLongerFile = false
 
         // A loaded transcript is append-only: only the events after the ones
         // already on disk are written. A rewind, a missing tail hash or a torn
@@ -481,7 +485,18 @@ actor ChatStore {
                 // interrupted-save case: the extra events on disk are history
                 // a shorter record must not erase.
                 let supplied = record.eventsOnDisk != nil && tail != nil && bytes != nil
-                let trusted = supplied && jsonlExists && actualBytes != nil && actualBytes == bytes
+                var trusted = supplied && jsonlExists && actualBytes != nil && actualBytes == bytes
+                // A matching byte length does not make the count right: a
+                // summary left behind by an interrupted save can name fewer
+                // events than the file it describes, and its tail is then not
+                // the record's event at that position. Appending from that
+                // count, or replacing the last line from it, writes a stretch
+                // of the conversation twice, so the file is asked instead.
+                if trusted, let onDisk = record.eventsOnDisk, onDisk > 0,
+                   onDisk < record.events.count,
+                   record.eventsTail != Self.fingerprint(record.events[onDisk - 1]) {
+                    trusted = false
+                }
                 if !trusted {
                     if jsonlExists, let actualBytes, let diskEvents = try? Self.readJSONL(jsonlURL) {
                         onDisk = diskEvents.count
@@ -525,6 +540,7 @@ actor ChatStore {
                     // The file holds events this record does not. Rewriting it
                     // from a shorter record would lose history: keep the file
                     // and let a later load bring the record up to date.
+                    keptLongerFile = true
                     chatStoreLog.warning("""
                         chat \(id.uuidString, privacy: .public) kept its transcript: \
                         \(saved, privacy: .public) on disk, \
@@ -532,21 +548,24 @@ actor ChatStore {
                         """)
                 }
                 try? FileManager.default.removeItem(at: oldURL)
-                if saved > record.events.count {
+                // The summary must describe the file as this save left it. A
+                // rewind that replaced a longer file otherwise leaves its old
+                // count and its old byte length behind, and a later save reads
+                // that stale stamp as a match and appends what the file holds.
+                if keptLongerFile {
                     summaryRecord.eventsOnDisk = saved
                     summaryRecord.eventsTail = tail
-                    summaryRecord.eventsBytes = bytes
                 } else {
                     summaryRecord.eventsOnDisk = record.events.count
                     summaryRecord.eventsTail = record.events.last.flatMap(Self.fingerprint)
-                    summaryRecord.eventsBytes = Self.fileSize(jsonlURL) ?? bytes
                 }
+                summaryRecord.eventsBytes = Self.fileSize(jsonlURL) ?? bytes
                 // The caller's copy can append next time only while it still
                 // holds every event the file holds. A file deliberately kept
                 // longer than the record is left without a stamp: adopting its
                 // count would let the next save call a shorter transcript
                 // trusted and erase the history this one kept.
-                if saved <= record.events.count {
+                if !keptLongerFile {
                     stamp = TranscriptStamp(
                         eventsOnDisk: record.events.count,
                         eventsTail: summaryRecord.eventsTail,
