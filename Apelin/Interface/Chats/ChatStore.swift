@@ -428,15 +428,27 @@ actor ChatStore {
         return result
     }
 
-    func save(_ record: ChatRecord, revision: Int) throws {
+    /// Where a save left the transcript, so the caller's copy can append next
+    /// time instead of reading the whole file back to find out where it ends.
+    struct TranscriptStamp: Equatable, Sendable {
+        var eventsOnDisk: Int
+        var eventsTail: String?
+        var eventsBytes: Int
+    }
+
+    /// Answers where the transcript was left, or nil when the record's events
+    /// are not in memory and the summary alone was written.
+    @discardableResult
+    func save(_ record: ChatRecord, revision: Int) throws -> TranscriptStamp? {
         let id = record.summary.id
-        guard revision > (revisions[id] ?? -1) else { return }
+        guard revision > (revisions[id] ?? -1) else { return nil }
         let directory = folder.root.appendingPathComponent("Chats")
         try folder.makeLevels(to: directory)
         let oldURL = Self.oldEventsURL(directory, id)
         let jsonlURL = Self.eventsURL(directory, id)
         var summaryRecord = record
         summaryRecord.events = []
+        var stamp: TranscriptStamp?
 
         // A loaded transcript is append-only: only the events after the ones
         // already on disk are written. A rewind, a missing tail hash or a torn
@@ -449,6 +461,7 @@ actor ChatStore {
                 summaryRecord.eventsOnDisk = 0
                 summaryRecord.eventsTail = nil
                 summaryRecord.eventsBytes = 0
+                stamp = TranscriptStamp(eventsOnDisk: 0, eventsTail: nil, eventsBytes: 0)
             } else {
                 // The summary is a cache of the transcript, not the truth. A
                 // save that appended events but failed before writing the
@@ -494,6 +507,12 @@ actor ChatStore {
                     if !suffix.isEmpty {
                         try Self.writeJSONL(suffix, to: jsonlURL, append: true)
                     }
+                } else if trusted, saved > 0, saved <= record.events.count,
+                          Self.replaceLastLine(Array(record.events[(saved - 1)...]), to: jsonlURL) {
+                    // The last line was updated rather than another appended:
+                    // a reply still being written rewrites its own event. Only
+                    // that line is written, never the transcript — this is the
+                    // save that used to rewrite a whole conversation per token.
                 } else if !supplied || trusted || saved <= record.events.count {
                     // No metadata is a rewind and a trusted summary longer than
                     // this record is one too: the shorter record is the
@@ -522,11 +541,24 @@ actor ChatStore {
                     summaryRecord.eventsTail = record.events.last.flatMap(Self.fingerprint)
                     summaryRecord.eventsBytes = Self.fileSize(jsonlURL) ?? bytes
                 }
+                // The caller's copy can append next time only while it still
+                // holds every event the file holds. A file deliberately kept
+                // longer than the record is left without a stamp: adopting its
+                // count would let the next save call a shorter transcript
+                // trusted and erase the history this one kept.
+                if saved <= record.events.count {
+                    stamp = TranscriptStamp(
+                        eventsOnDisk: record.events.count,
+                        eventsTail: summaryRecord.eventsTail,
+                        eventsBytes: summaryRecord.eventsBytes ?? 0,
+                    )
+                }
             }
         }
         let summaryData = try JSONEncoder().encode(summaryRecord)
         try summaryData.write(to: directory.appendingPathComponent(id.uuidString + ".json"), options: .atomic)
         revisions[id] = revision
+        return stamp
     }
 
     func remove(_ id: UUID) throws {
@@ -599,20 +631,75 @@ actor ChatStore {
 
     /// One JSON object per line, in order. A last line without its newline was
     /// cut short by a crash and is left out; the next save rewrites the file.
+    ///
+    /// Read a chunk at a time: a long conversation's transcript is tens of
+    /// megabytes, and reading it into one `Data` and again into a byte array
+    /// held two more copies of it in memory for as long as the decoding took.
     private static func readJSONL(_ url: URL) throws -> [TaskEvent] {
-        guard let data = try? Data(contentsOf: url) else { return [] }
-        let bytes = [UInt8](data)
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return [] }
+        defer { try? handle.close() }
+        let chunkBytes = 1 << 20
         let decoder = JSONDecoder()
         var result: [TaskEvent] = []
-        var start = 0
-        while start < bytes.count {
-            guard let newline = bytes[start...].firstIndex(of: 0x0A) else { break }
-            if let event = try? decoder.decode(TaskEvent.self, from: Data(bytes[start..<newline])) {
-                result.append(event)
+        var pending = Data()
+        while true {
+            let chunk: Data?
+            do { chunk = try handle.read(upToCount: chunkBytes) } catch { break }
+            guard let chunk, !chunk.isEmpty else { break }
+            pending.append(chunk)
+            var start = pending.startIndex
+            while let newline = pending[start...].firstIndex(of: 0x0A) {
+                if let event = try? decoder.decode(TaskEvent.self, from: Data(pending[start..<newline])) {
+                    result.append(event)
+                }
+                start = pending.index(after: newline)
             }
-            start = newline + 1
+            // A line longer than a chunk is carried into the next read.
+            pending = Data(pending[start...])
         }
         return result
+    }
+
+    /// Replaces the file's last line with `events`, reading back only the tail
+    /// a line can occupy instead of the transcript. Answers false when the last
+    /// line is longer than that window, so the caller rewrites the file.
+    private static func replaceLastLine(
+        _ events: [TaskEvent],
+        to url: URL,
+        window: Int = 4 << 20,
+    ) -> Bool {
+        guard !events.isEmpty, let handle = try? FileHandle(forUpdating: url) else { return false }
+        defer { try? handle.close() }
+        guard let size = try? handle.seekToEnd(), size > 0 else { return false }
+        let from = size > UInt64(window) ? size - UInt64(window) : 0
+        guard (try? handle.seek(toOffset: from)) != nil,
+              let windowData = try? handle.read(upToCount: Int(size - from)),
+              windowData.count == Int(size - from)
+        else { return false }
+        let bytes = [UInt8](windowData)
+        // The file ends with a newline, so the line to replace starts after the
+        // newline before it.
+        let lineStart: Int
+        if let previous = bytes.dropLast().lastIndex(of: 0x0A) {
+            lineStart = previous + 1
+        } else if from == 0 {
+            lineStart = 0
+        } else {
+            return false
+        }
+        let encoder = JSONEncoder()
+        var data = Data()
+        for event in events {
+            guard let line = try? encoder.encode(event) else { return false }
+            data.append(line)
+            data.append(0x0A)
+        }
+        let offset = from + UInt64(lineStart)
+        guard (try? handle.truncate(atOffset: offset)) != nil,
+              (try? handle.seek(toOffset: offset)) != nil,
+              (try? handle.write(contentsOf: data)) != nil
+        else { return false }
+        return true
     }
 
     private static func writeJSONL(_ events: [TaskEvent], to url: URL, append: Bool) throws {

@@ -1372,7 +1372,10 @@ final class ChatRuntime {
     }
 
     private func write(_ id: UUID) {
-        loadEventsSyncIfNeeded(id)
+        // No transcript is read here: every path that changes events loads them
+        // before it mutates them, and a save of anything else (a draft, a pin,
+        // a title) writes the small summary alone. Reading here took a whole
+        // conversation off disk to save a draft.
         guard let record = records[id] else {
             unsaved.remove(id)
             return
@@ -1382,7 +1385,9 @@ final class ChatRuntime {
         let revision = revision
         Task { [store, weak self] in
             do {
-                try await store.save(record, revision: revision)
+                if let stamp = try await store.save(record, revision: revision) {
+                    self?.adopt(stamp, for: id)
+                }
                 self?.saved(id)
             } catch {
                 self?.unsaved.insert(id)
@@ -1413,6 +1418,21 @@ final class ChatRuntime {
         guard unsaved.remove(id) != nil else { return }
         onSaveRecovered?()
         retryUnsaved()
+    }
+
+    /// Takes where the save left the transcript, so the next one appends to it
+    /// instead of reading the file back to find its end — the reading that
+    /// made every save of a long conversation re-read and re-hash all of it.
+    /// Taken only while memory still holds every event the file does: a stamp
+    /// counting more would let the next save trust a shorter transcript and
+    /// write it over the history.
+    private func adopt(_ stamp: ChatStore.TranscriptStamp, for id: UUID) {
+        guard let record = records[id], record.eventsLoaded,
+              stamp.eventsOnDisk <= record.events.count
+        else { return }
+        records[id]?.eventsOnDisk = stamp.eventsOnDisk
+        records[id]?.eventsTail = stamp.eventsTail
+        records[id]?.eventsBytes = stamp.eventsBytes
     }
 
     private func imageMIME(_ data: Data) -> String {

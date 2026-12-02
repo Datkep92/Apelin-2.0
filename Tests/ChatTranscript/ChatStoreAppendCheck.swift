@@ -103,11 +103,74 @@ func checkChatStoreAppend() async throws {
     try await store.save(staleThree, revision: 6)
     try await expect([1, 2, 3, 4, 5], "A shorter in-memory record must not overwrite a longer transcript")
 
+    // Where a save left the transcript is handed back, so the next save appends
+    // from that point instead of reading the file to find its end — and a
+    // reply still being written rewrites its own last event, not the file.
+    let streamed = UUID()
+    let streamedURL = chats.appendingPathComponent(streamed.uuidString + ".events.jsonl")
+    func streamingRecord(_ events: [TaskEvent]) -> ChatRecord {
+        var record = ChatRecord(summary: ChatSummary(title: "Streamed", lastInteraction: Date()))
+        record.summary.id = streamed
+        record.events = events
+        record.eventsLoaded = true
+        return record
+    }
+    func adopt(_ stamp: ChatStore.TranscriptStamp?, into record: inout ChatRecord) {
+        guard let stamp else { return }
+        record.eventsOnDisk = stamp.eventsOnDisk
+        record.eventsTail = stamp.eventsTail
+        record.eventsBytes = stamp.eventsBytes
+    }
+    func textsOnDisk() async throws -> [String] {
+        let events = try await store.loadEvents(for: streamed)
+        return events.map { event in
+            guard let payload = event.payload, let value = payload["text"], let text = value.stringValue else {
+                return ""
+            }
+            return text
+        }
+    }
+
+    var growing = [event(1, "one"), event(2, "two")]
+    var streamedRecord = streamingRecord(growing)
+    var stamp = try await store.save(streamedRecord, revision: 1)
+    precondition(stamp != nil, "A save of a loaded transcript must say where it left it")
+    adopt(stamp, into: &streamedRecord)
+
+    // The event a reply being written replaces as its text grows: the count
+    // stays the same and only the last line changes.
+    growing[1] = event(2, "two, and longer")
+    streamedRecord.events = growing
+    let beforeInPlace = try Data(contentsOf: streamedURL).count
+    stamp = try await store.save(streamedRecord, revision: 2)
+    let afterInPlace = try Data(contentsOf: streamedURL).count
+    precondition(abs(afterInPlace - beforeInPlace) < 1000,
+                 "A rewritten last event must write one line, not the transcript")
+    let readInPlace = try await textsOnDisk()
+    precondition(readInPlace == ["one", "two, and longer"],
+                 "A rewritten last event must be what the transcript holds: got \(readInPlace)")
+    adopt(stamp, into: &streamedRecord)
+
+    growing.append(event(3, "three"))
+    streamedRecord.events = growing
+    let beforeAppend = try Data(contentsOf: streamedURL).count
+    stamp = try await store.save(streamedRecord, revision: 3)
+    let afterAppend = try Data(contentsOf: streamedURL).count
+    precondition(afterAppend - beforeAppend < 1000,
+                 "An appended event must add a line to a transcript left by a rewrite")
+    let readAppended = try await textsOnDisk()
+    precondition(readAppended == ["one", "two, and longer", "three"],
+                 "The appended event must be read back: got \(readAppended)")
+
     let old = UUID()
     try Data(JSONEncoder().encode([event(1, "old")])).write(
         to: chats.appendingPathComponent(old.uuidString + ".events.json")
     )
     let migrated = try await store.loadEvents(for: old)
-    precondition(migrated.map(\.payload?["text"]?.stringValue) == ["old"],
+    let migratedTexts = migrated.compactMap { event -> String? in
+        guard let payload = event.payload, let value = payload["text"] else { return nil }
+        return value.stringValue
+    }
+    precondition(migratedTexts == ["old"],
                  "An older build's single JSON transcript must still open")
 }
