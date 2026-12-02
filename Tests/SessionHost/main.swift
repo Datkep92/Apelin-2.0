@@ -1379,6 +1379,10 @@ await agentNoticeChecks()
 
 await agentOpenChecks()
 
+// MARK: - A finished child turn going to its opener (AgentParentResumeChecks.swift)
+
+agentParentResumeChecks()
+
 // MARK: - The note that the host restarted (AgentHostRunChecks.swift)
 
 await agentHostRunChecks()

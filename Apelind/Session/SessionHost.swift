@@ -152,6 +152,11 @@ final class SessionHost: @unchecked Sendable {
                     }
                     await registry.append(taskID, kind: kind, payload: payload)
                     await notices.relayed(record, kind: kind, payload: payload)
+                    // A conversation an agent opened: the turn it just
+                    // finished goes to the session that opened it.
+                    if worker.role == .agent {
+                        await AgentParentResume.shared.relayed(record, kind: kind, payload: payload, host: self)
+                    }
                 case let .exit(worker):
                     await registry.ownerExited(role: worker.role, key: worker.key)
                     if worker.role == .agent {

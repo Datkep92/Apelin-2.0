@@ -417,6 +417,9 @@ enum AgentHandler: DomainHandler {
                 }
             } else {
                 prompt = AgentConversationRules.appPrompt(asked)
+                // The user wrote here: what its children's turns told it
+                // before no longer counts against what they may tell it next.
+                await AgentParentResume.shared.spoke(prompt.sessionID)
             }
             wire = try WireRequest(prompt)
             wire.requestID = request.requestID
