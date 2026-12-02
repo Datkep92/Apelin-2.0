@@ -15,10 +15,10 @@ private func payload(_ fields: [String: JSONValue]) -> JSONValue {
 func agentParentResumeChecks() {
     // MARK: The endings that go back
 
-    check(AgentParentResumeText.reason(payload(["reason": "completed"])) == "completed", "a completed turn goes to the opener")
-    check(AgentParentResumeText.reason(payload(["reason": "failed"])) == "failed", "a failed one too")
-    check(AgentParentResumeText.reason(payload(["reason": "aborted"])) == nil, "a turn the reader stopped does not")
-    check(AgentParentResumeText.reason(payload(["reason": "done"])) == nil, "nor a reason the host does not write")
+    check(AgentParentResumeText.reason(payload(["reason": .string("completed")])) == "completed", "a completed turn goes to the opener")
+    check(AgentParentResumeText.reason(payload(["reason": .string("failed")])) == "failed", "a failed one too")
+    check(AgentParentResumeText.reason(payload(["reason": .string("aborted")])) == nil, "a turn the reader stopped does not")
+    check(AgentParentResumeText.reason(payload(["reason": .string("done")])) == nil, "nor a reason the host does not write")
     check(AgentParentResumeText.reason(payload([:])) == nil, "nor a payload with no reason")
     check(AgentParentResumeText.reason(nil) == nil, "nor no payload at all")
 
