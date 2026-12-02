@@ -320,11 +320,26 @@ public actor AccountDesk {
     }
 
     public func models(for provider: AgentProvider, profileID: String? = nil) async throws -> AgentModelListResponse {
-        guard let credentials = try await store.credentials(for: try Self.storeID(provider, profileID)) else {
+        let storeID = try Self.storeID(provider, profileID)
+        guard var credentials = try await store.credentials(for: storeID) else {
             throw ApelinError(.notFound, "Sign in to the provider first.")
         }
         do {
-            return AgentModelListResponse(models: try await ProviderModels.fetch(provider, credentials: credentials))
+            let discovered = try await ProviderModels.discover(provider, credentials: credentials)
+            // A session sizes its compaction from the window, and starts
+            // without asking the network anything: what the endpoint published
+            // about it is kept with the credential while the list is here.
+            // Best effort — a list that cannot be saved is still a list.
+            let encoded = ModelContextWindow.encoded(discovered.windows)
+            if ModelContextWindow.encoded(ModelContextWindow.windows(in: credentials)) != encoded {
+                if let encoded {
+                    credentials.extras[ModelContextWindow.discoveredExtra] = .string(encoded)
+                } else {
+                    credentials.extras.removeValue(forKey: ModelContextWindow.discoveredExtra)
+                }
+                try? await store.store(credentials, for: storeID)
+            }
+            return AgentModelListResponse(models: discovered.ids)
         } catch is CancellationError {
             throw CancellationError()
         } catch is ModelDiscoveryUnavailable {
@@ -448,7 +463,7 @@ public actor AccountDesk {
         }
         var accepted: [AgentSignInField: String] = [:]
         for field in fields {
-            let value = (values[field.field] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            var value = (values[field.field] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             if value.isEmpty {
                 if field.required, field.field != .defaultModel || requiresDefaultModel {
                     throw ApelinError(.badRequest, Self.missing(field.field))
@@ -472,6 +487,13 @@ public actor AccountDesk {
                 guard value.count <= 256, !value.unicodeScalars.contains(where: Self.isSpaceOrControl) else {
                     throw ApelinError(.badRequest, "Enter a valid model ID without spaces or line breaks.")
                 }
+            case .contextWindow:
+                // Stored as a plain count: `1m` is the reader's shorthand, and
+                // kwwk wants tokens.
+                guard value.count <= 32, let tokens = ModelContextWindow.parse(value) else {
+                    throw ApelinError(.badRequest, "Enter the context window in tokens, such as 1000000 or 1m.")
+                }
+                value = String(tokens)
             case .callbackURL:
                 throw ApelinError(.badRequest, "\(provider.rawValue) does not ask for \(field.field.rawValue)")
             }
@@ -486,6 +508,7 @@ public actor AccountDesk {
         case .apiKey: "Enter an API key."
         case .baseURL: "Enter the endpoint address."
         case .defaultModel, .imageModel: "Enter a model ID."
+        case .contextWindow: "Enter the context window in tokens."
         case .callbackURL: "Paste the address the browser opened."
         }
     }
@@ -498,7 +521,7 @@ public actor AccountDesk {
     /// `access`, no refresh token, never expiring, the rest as extras.
     static func apiKeyCredentials(_ values: [AgentSignInField: String]) -> OAuthCredentials {
         var credentials = OAuthCredentials(access: values[.apiKey] ?? "", refresh: "", expires: .max)
-        for field in [AgentSignInField.baseURL, .defaultModel, .imageModel] {
+        for field in [AgentSignInField.baseURL, .defaultModel, .imageModel, .contextWindow] {
             if let value = values[field] {
                 credentials.extras[field.rawValue] = .string(value)
             }
@@ -526,6 +549,16 @@ public actor AccountDesk {
             }
             if run.provider == .openRouter, run.method == .apiKey {
                 signedIn.extras[ProviderModels.signInMethodExtra] = .string(run.method.rawValue)
+            }
+            // A key saved again is rebuilt from the form, which drops every
+            // extra the form does not ask about — the windows discovery found,
+            // for one, and the reader cannot retype those. What the previous
+            // credential had, and this sign-in does not set, comes along.
+            if run.method == .apiKey, let previous = try? await store.credentials(for: run.storeID) {
+                let asked = Set(run.provider.keyFields.map(\.field.rawValue))
+                for (key, value) in previous.extras where !asked.contains(key) && signedIn.extras[key] == nil {
+                    signedIn.extras[key] = value
+                }
             }
             // The name stays with the credential: the reader's, or the one a
             // configuration being signed in again already had.

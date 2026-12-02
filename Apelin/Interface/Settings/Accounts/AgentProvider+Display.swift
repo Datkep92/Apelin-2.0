@@ -131,6 +131,7 @@ extension AgentSignInField {
         case .baseURL: String(localized: "Base URL")
         case .defaultModel: String(localized: "Model")
         case .imageModel: String(localized: "Image Model")
+        case .contextWindow: String(localized: "Context Window")
         case .callbackURL: String(localized: "Redirect Address")
         }
     }

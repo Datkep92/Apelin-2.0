@@ -130,6 +130,7 @@ enum SignInKeyForms {
             KeyField(field: .baseURL, required: true, placeholder: "https://…"),
             KeyField(field: .defaultModel, required: true),
             KeyField(field: .imageModel, required: false, placeholder: "Image model ID"),
+            KeyField(field: .contextWindow, required: false, placeholder: "e.g. 1000000 or 1m"),
         ]),
     ]
 

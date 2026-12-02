@@ -75,13 +75,28 @@ enum ProviderModels {
         })
     }
 
+    /// What discovery learned: the IDs to offer, and for the models whose
+    /// entry says so, how many tokens each holds.
+    struct Discovered: Sendable {
+        var ids: [String]
+        var windows: [String: Int] = [:]
+    }
+
     static func fetch(_ provider: AgentProvider, credentials: OAuthCredentials) async throws -> [String] {
-        guard usesAPIKey(provider, credentials: credentials) else { return list(provider, credentials: credentials) }
+        try await discover(provider, credentials: credentials).ids
+    }
+
+    static func discover(_ provider: AgentProvider, credentials: OAuthCredentials) async throws -> Discovered {
+        guard usesAPIKey(provider, credentials: credentials) else {
+            return Discovered(ids: list(provider, credentials: credentials))
+        }
         guard let request = modelRequest(provider, credentials: credentials) else {
             // A provider Apelin asks no endpoint for keeps its catalog; one that
             // takes a Base URL says why the address it holds cannot be used,
             // since an unreadable address used to leave the list silently empty.
-            guard provider.hasModelEndpoint else { return list(provider, credentials: credentials) }
+            guard provider.hasModelEndpoint else {
+                return Discovered(ids: list(provider, credentials: credentials))
+            }
             throw ApelinError(
                 .badRequest,
                 "The Base URL is not an address Apelin can use. Type it as https://host, then try again.",
@@ -108,16 +123,58 @@ enum ProviderModels {
                   let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let models = (root["data"] ?? root["models"]) as? [[String: Any]]
             else { throw ModelDiscoveryUnavailable.unsupported(message: "The provider did not return a model list.") }
-            let ids = models.compactMap { ($0["id"] ?? $0["name"]) as? String }
-                .map { $0.hasPrefix("models/") ? String($0.dropFirst(7)) : $0 }
-                .filter { !$0.isEmpty && $0.count <= 256 }
-            return Array(Set(ids)).sorted()
+            let ids = models.compactMap(Self.modelID(in:))
+            return Discovered(ids: Array(Set(ids)).sorted(), windows: windows(in: models))
         } catch is CancellationError { throw CancellationError() }
         catch let error as ModelDiscoveryUnavailable { throw error }
         catch let error as ApelinError { throw error }
         catch {
             throw ApelinError(.unavailable, "Unable to fetch models: \(error.localizedDescription) Retry, or sign in with the model ID instead.")
         }
+    }
+
+    /// One entry's model ID, without the prefix Google puts in front of it
+    /// (`models/gemini-…`) and only when it can be a model ID at all.
+    static func modelID(in model: [String: Any]) -> String? {
+        guard let raw = (model["id"] ?? model["name"]) as? String else { return nil }
+        let id = raw.hasPrefix("models/") ? String(raw.dropFirst(7)) : raw
+        return !id.isEmpty && id.count <= 256 ? id : nil
+    }
+
+    /// The windows the list published, by model ID: what makes a model typed
+    /// into an unknown endpoint keep more than kwwk's 128k default.
+    static func windows(in models: [[String: Any]]) -> [String: Int] {
+        var windows: [String: Int] = [:]
+        for model in models {
+            guard let id = modelID(in: model), let tokens = contextWindow(in: model) else { continue }
+            windows[id] = tokens
+        }
+        return windows
+    }
+
+    /// How many tokens one model holds, under any of the names the endpoints
+    /// publish it: an OpenAI-compatible relay's `context_length` or
+    /// `max_model_len`, Anthropic's `context_window`, Google's
+    /// `inputTokenLimit`, OpenRouter's `top_provider.context_length` and
+    /// `limit.context`. Nil when the entry says nothing usable.
+    static func contextWindow(in model: [String: Any]) -> Int? {
+        for key in [
+            "context_length", "context_window", "max_context_length", "max_model_len",
+            "max_input_tokens", "input_token_limit", "inputTokenLimit", "context_size",
+        ] {
+            if let value = model[key], let tokens = ModelContextWindow.tokens(in: value) {
+                return tokens
+            }
+        }
+        for key in ["top_provider", "limit"] {
+            guard let nested = model[key] as? [String: Any] else { continue }
+            for inner in ["context_length", "context", "input", "max_input_tokens"] {
+                if let value = nested[inner], let tokens = ModelContextWindow.tokens(in: value) {
+                    return tokens
+                }
+            }
+        }
+        return nil
     }
 
     /// A Base URL as it was typed or pasted, made usable: whitespace and line

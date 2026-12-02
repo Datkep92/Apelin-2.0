@@ -15,7 +15,10 @@ public enum ProviderRegistration {
             let id = modelOverride ?? DeepSeekProvider.extra("defaultModel", in: credentials) ?? DeepSeekProvider.defaultModel
             let base = DeepSeekProvider.extra("baseUrl", in: credentials) ?? DeepSeekProvider.baseURL
             let fallback = Model(id: id, api: "openai-completions", provider: "deepseek", baseURL: base)
-            let model = DeepSeekProvider.applyingCatalog(to: fallback)
+            let model = ModelContextWindow.applying(
+                to: DeepSeekProvider.applyingCatalog(to: fallback),
+                credentials: credentials,
+            )
             await APIRegistry.shared.register(OpenAICompletionsProvider(), scope: model.provider)
             return ResolvedAuth(model: model, modelLabel: "\(model.name) from DeepSeek", authResolver: { _, _ in
                 ResolvedProviderAuth(token: credentials.access, scheme: .bearer)
@@ -25,7 +28,10 @@ public enum ProviderRegistration {
             return nil
         }
         guard storeID == CredentialProviderID.openAICompatible else {
-            return resolved
+            // A catalog model still takes the window this configuration
+            // declares or its endpoint published: kwwk sizes compaction from
+            // it, and a session starts without asking the network anything.
+            return windowed(resolved, credentials: credentials)
         }
         let official = DeepSeekProvider.isOfficial(credentials)
         var model = official
@@ -36,12 +42,28 @@ public enum ProviderRegistration {
         if !official && !model.input.contains(.image) {
             model.input.append(.image)
         }
+        model = ModelContextWindow.applying(to: model, credentials: credentials)
         // The registry's transport is shared. Bind the key to this resolution
         // so another account verification cannot replace an in-flight key.
         return ResolvedAuth(
             model: model,
             modelLabel: resolved.modelLabel,
             authResolver: { _, _ in ResolvedProviderAuth(token: credentials.access, scheme: .bearer) },
+            providerSlots: resolved.providerSlots,
+            authResolvers: resolved.authResolvers,
+        )
+    }
+
+    /// The same resolution with the window that applies to its model, and
+    /// untouched when none does: kwwk sizes compaction from the figure, so a
+    /// model whose endpoint published one must carry it.
+    static func windowed(_ resolved: ResolvedAuth, credentials: OAuthCredentials) -> ResolvedAuth {
+        let model = ModelContextWindow.applying(to: resolved.model, credentials: credentials)
+        guard model.contextWindow != resolved.model.contextWindow else { return resolved }
+        return ResolvedAuth(
+            model: model,
+            modelLabel: resolved.modelLabel,
+            authResolver: resolved.authResolver,
             providerSlots: resolved.providerSlots,
             authResolvers: resolved.authResolvers,
         )

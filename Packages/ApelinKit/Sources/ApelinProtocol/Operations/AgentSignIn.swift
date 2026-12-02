@@ -63,6 +63,10 @@ public enum AgentSignInField: String, Codable, Sendable, CaseIterable {
     /// The model an endpoint serves for image generation (kwwk's `imageModel`
     /// extra). Absent when the provider has no Images API.
     case imageModel
+    /// How many tokens the endpoint's models hold, typed by the user when the
+    /// endpoint publishes no figure of its own (the `contextWindow` extra,
+    /// read by `ModelContextWindow`).
+    case contextWindow
     /// The address the browser was sent back to, pasted by the user when
     /// the loopback listener could not be reached.
     case callbackURL

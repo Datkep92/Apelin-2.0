@@ -229,6 +229,7 @@ struct AccountDeskTests {
             .object(["key": .string("baseUrl"), "required": .bool(true), "secure": .bool(false), "placeholder": .string("https://…")]),
             .object(["key": .string("defaultModel"), "required": .bool(true), "secure": .bool(false)]),
             .object(["key": .string("imageModel"), "required": .bool(false), "secure": .bool(false), "placeholder": .string("Image model ID")]),
+            .object(["key": .string("contextWindow"), "required": .bool(false), "secure": .bool(false), "placeholder": .string("e.g. 1000000 or 1m")]),
         ]))
 
         // Each refusal names the field and never what was typed.
@@ -237,6 +238,8 @@ struct AccountDeskTests {
             [.apiKey: "sk-SECRET", .baseURL: "ftp://example.invalid", .defaultModel: "m"],
             [.apiKey: "sk-SECRET", .baseURL: "https://user:pw@example.invalid", .defaultModel: "m"],
             [.apiKey: "sk SECRET", .baseURL: "https://example.invalid", .defaultModel: "m"],
+            [.apiKey: "sk-SECRET", .baseURL: "https://example.invalid", .defaultModel: "m", .contextWindow: "plenty"],
+            [.apiKey: "sk-SECRET", .baseURL: "https://example.invalid", .defaultModel: "m", .contextWindow: "12"],
             [.apiKey: "sk-SECRET", .baseURL: "https://example.invalid", .defaultModel: "m", .callbackURL: "x"],
         ]
         for values in refusals {
@@ -252,7 +255,7 @@ struct AccountDeskTests {
 
         try await desk.respond(AgentSignInRespondRequest(taskID: task, fields: [
             .apiKey: " sk-SECRET\n", .baseURL: "https://llm.example.invalid/v1", .defaultModel: "test-model",
-            .imageModel: "image-model",
+            .imageModel: "image-model", .contextWindow: "1m",
         ]))
         try await recorder.waitFor { $0.state != nil }
         #expect(recorder.state == .succeeded)
@@ -262,6 +265,8 @@ struct AccountDeskTests {
         #expect(stored.extras["baseUrl"] == .string("https://llm.example.invalid/v1"))
         #expect(stored.extras["defaultModel"] == .string("test-model"))
         #expect(stored.extras["imageModel"] == .string("image-model"))
+        // Typed as `1m`, kept as the number kwwk sizes a session from.
+        #expect(stored.extras[AgentSignInField.contextWindow.rawValue] == .string("1000000"))
         #expect(!recorder.transcript.contains("SECRET"))
 
         let account = await desk.list().accounts.first { $0.provider == .openAICompatible }

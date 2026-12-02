@@ -130,4 +130,25 @@ struct ProviderModelsTests {
         #expect(!ProviderModels.usesAPIKey(.githubCopilot, credentials: credentials))
         #expect(ProviderModels.usesAPIKey(.anthropic, credentials: credentials))
     }
+
+    @Test
+    func `the list's published context windows are read under every name they use`() {
+        let models: [[String: Any]] = [
+            ["id": "a", "context_length": 1_000_000],
+            ["id": "b", "max_model_len": 250_000],
+            ["id": "models/gemini-x", "inputTokenLimit": 2_000_000],
+            ["id": "c", "top_provider": ["context_length": 256_000]],
+            ["id": "d", "limit": ["context": 128_000]],
+            ["id": "e"],
+            ["id": "f", "context_length": 12],
+            ["id": "g", "context_length": "1m"],
+        ]
+        #expect(ProviderModels.windows(in: models) == [
+            "a": 1_000_000, "b": 250_000, "gemini-x": 2_000_000,
+            "c": 256_000, "d": 128_000, "g": 1_000_000,
+        ])
+        #expect(ProviderModels.windows(in: [["id": "x", "context_length": 0]]) == [:])
+        #expect(ProviderModels.windows(in: [["name": "models/only-name", "context_window": 500_000]])
+            == ["only-name": 500_000])
+    }
 }
