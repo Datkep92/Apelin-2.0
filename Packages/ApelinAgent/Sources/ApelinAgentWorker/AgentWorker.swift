@@ -664,13 +664,23 @@ actor EventRelay {
             return [("message", .object(["text": .string(text)]))]
         case let .received(tokens):
             return [("received", .object(["tokens": .number(Double(tokens))]))]
-        case let .usage(input, output, cacheRead, cacheWrite):
-            return [("usage", .object([
+        case let .usage(input, output, cacheRead, cacheWrite, contextWindow, compactThreshold):
+            // The window and the compaction share are what the app's footer
+            // reads the room left from; a record that names neither is
+            // written without them, as one from before they existed was.
+            var counted: [String: ApelinCore.JSONValue] = [
                 "input": .number(Double(input)),
                 "output": .number(Double(output)),
                 "cacheRead": .number(Double(cacheRead)),
                 "cacheWrite": .number(Double(cacheWrite)),
-            ]))]
+            ]
+            if let contextWindow {
+                counted["contextWindow"] = .number(Double(contextWindow))
+            }
+            if let compactThreshold {
+                counted["compactThreshold"] = .number(compactThreshold)
+            }
+            return [("usage", .object(counted))]
         case let .toolCallStarted(call):
             return [("toolCall", .object([
                 "id": .string(call.id),

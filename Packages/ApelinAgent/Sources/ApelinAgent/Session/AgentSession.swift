@@ -48,6 +48,11 @@ public actor AgentSession {
     /// asked only `maximumTitleMisses` times, not once a message.
     private var titleMisses = 0
     static let maximumTitleMisses = 3
+    /// The share of the model's window at which the conversation is compacted
+    /// (`agent.autoCompact`). The one figure the compaction reads and that a
+    /// `usage` record carries to the app, so its footer says the room left is
+    /// running out at the point the session compacts, not at a second guess.
+    static let autoCompactThreshold = 0.7
     /// The project's context went with a message that started a run.
     private var projectContextGiven = false
     private var aborted = false
@@ -212,7 +217,10 @@ public actor AgentSession {
             sessionId: configuration.id,
             cwd: root.path,
             maxTurns: configuration.maxTurns,
-            autoCompact: AgentAutoCompactOptions(threshold: 0.7, config: NativeCompactionFallback.configuration),
+            autoCompact: AgentAutoCompactOptions(
+                threshold: Self.autoCompactThreshold,
+                config: NativeCompactionFallback.configuration,
+            ),
             authResolver: resolved.authResolver,
         ))
         agent.state.serviceTier = configuration.serviceTier
@@ -1281,7 +1289,9 @@ public actor AgentSession {
     /// one: what the app reads to say how much of the prompt was a cache hit
     /// (`usage`). Both Anthropic and the OpenAI-compatible routes leave
     /// `input` without the cached part, which `cacheRead` counts, so the
-    /// prompt is the two together.
+    /// prompt is the two together. The window it went into is the run's model's
+    /// own, and the share of it the session compacts at travels with it so the
+    /// app warns the user at the point this session acts, not at a guess.
     private func recordUsage(_ usage: Usage) async {
         guard usage.input > 0 || usage.output > 0 || usage.cacheRead > 0 || usage.cacheWrite > 0
         else { return }
@@ -1290,6 +1300,8 @@ public actor AgentSession {
             output: usage.output,
             cacheRead: usage.cacheRead,
             cacheWrite: usage.cacheWrite,
+            contextWindow: agent.state.model.contextWindow,
+            compactThreshold: Self.autoCompactThreshold,
         ))
     }
 

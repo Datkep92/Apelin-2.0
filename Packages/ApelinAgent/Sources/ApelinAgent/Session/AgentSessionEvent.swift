@@ -49,8 +49,20 @@ public enum AgentSessionEvent: Sendable, Hashable, Codable {
     /// (`cacheRead`) and how much it wrote into that cache (`cacheWrite`),
     /// and what it wrote back (`output`). One per model message, so the app
     /// measures caching from the provider's own count instead of guessing;
-    /// a route that reports nothing records no event.
-    case usage(input: Int, output: Int, cacheRead: Int, cacheWrite: Int)
+    /// a route that reports nothing records no event. `contextWindow` is the
+    /// prompt size the run's model answers within and `compactThreshold` the
+    /// share of it at which the session compacts the conversation, which the
+    /// app reads to say how much room is left; a log written before the app
+    /// asked for them has neither, and both being optional is what keeps it
+    /// readable (`SessionEventLog`).
+    case usage(
+        input: Int,
+        output: Int,
+        cacheRead: Int,
+        cacheWrite: Int,
+        contextWindow: Int? = nil,
+        compactThreshold: Double? = nil
+    )
     case toolCallStarted(ToolCallRecord)
     case toolCallFinished(ToolResultRecord)
     /// The session is waiting: nothing runs until `approve` answers, and an

@@ -50,9 +50,10 @@ struct ChatTranscript {
     /// The run's output so far, from its latest `received`.
     private var receivedTokens: Int?
     /// The provider's own count for the run's latest request: the prompt it
-    /// read and how much of that prompt its cache answered, from its
-    /// `usage`. Nil before the first one and once the run has ended.
-    private var usage: (input: Int, cacheRead: Int)?
+    /// read, how much of that prompt its cache answered, and the window the
+    /// run's model answers within with the share of it the session compacts at,
+    /// from its `usage`. Nil before the first one and once the run has ended.
+    private var usage: ProviderUsage?
     /// Where the message streaming now began among `rows`, and the row it
     /// answered then, from its `messageStarted` until anything but its
     /// stream comes: a `messageDiscarded` (kwwk asks for it again) takes
@@ -270,18 +271,25 @@ struct ChatTranscript {
                 receivedTokens = payload?["tokens"]?.doubleValue.map { Int($0) }
             case "usage":
                 // What the provider itself counted for the request it just
-                // answered, as the cache hit rate is measured.
+                // answered, as the cache hit rate is measured, with the window
+                // the run's model answers within: an older agent names neither
+                // it nor the share it compacts at.
                 if let input = payload?["input"]?.doubleValue.map({ Int($0) }),
                    let read = payload?["cacheRead"]?.doubleValue.map({ Int($0) })
                 {
-                    usage = (input: input, cacheRead: read)
+                    usage = ProviderUsage(
+                        input: input,
+                        cacheRead: read,
+                        contextWindow: payload?["contextWindow"]?.doubleValue.map { Int($0) },
+                        compactThreshold: payload?["compactThreshold"]?.doubleValue,
+                    )
                 }
             case "finished":
                 finishThinking(at: event.time)
                 assistant = nil
                 isWorking = false
                 receivedTokens = nil
-                keepCacheNote()
+                keepRunNote()
             case "compactionStarted":
                 isCompacting = true
             case "compactionFinished":
@@ -297,7 +305,7 @@ struct ChatTranscript {
                     isWorking = false
                     isCompacting = false
                     receivedTokens = nil
-                    keepCacheNote()
+                    keepRunNote()
                 }
             default: break
             }
@@ -418,13 +426,14 @@ struct ChatTranscript {
         rows[summary].receivedSettles = true
     }
 
-    /// The run that just ended leaves what the provider counted for its caching
-    /// on the summary it made, where it stays: the fold merges a run's
-    /// thoughts into the row the first of them made, so the figure goes on
-    /// the row still there, and the next run counts from nothing.
-    private mutating func keepCacheNote() {
+    /// The run that just ended leaves what its own counts said — how much of
+    /// its prompt the cache answered, how much of the model's window it took
+    /// up — on the summary it made, where it stays: the fold merges a run's
+    /// thoughts into the row the first of them made, so the note goes on the
+    /// row still there, and the next run counts from nothing.
+    private mutating func keepRunNote() {
         defer { usage = nil }
-        guard let note = cacheNote else { return }
+        guard let note = runNote else { return }
         // The last summary there is: the run that just ended always began one
         // (`messageStarted`), and a note exists only once a request answered.
         guard let index = rows.lastIndex(where: {
@@ -432,18 +441,30 @@ struct ChatTranscript {
             return false
         })
         else { return }
-        rows[index].cacheNote = note
+        rows[index].runNote = note
     }
 
-    /// How much of the run's prompt the provider answered from its own cache,
-    /// as the summary says it: from its own count, nil when it reported none
-    /// or nothing of the prompt was cached.
-    private var cacheNote: String? {
-        guard let usage, usage.cacheRead > 0 else { return nil }
+    /// What the run's own counts say, as the summary puts it: how much of its
+    /// prompt the provider answered from its own cache, and how much of the
+    /// model's window the prompt took up, as "82% cached · Context 42k / 1M".
+    /// Either part stands alone; nil when neither has anything to say, as for a
+    /// route that reported no count or a model that named no window.
+    private var runNote: String? {
+        guard let usage else { return nil }
         let prompt = usage.input + usage.cacheRead
-        guard prompt > 0 else { return nil }
-        let share = "\(usage.cacheRead * 100 / prompt)%"
-        return String(localized: "\(share) cached")
+        var parts: [String] = []
+        if usage.cacheRead > 0, prompt > 0 {
+            let share = "\(usage.cacheRead * 100 / prompt)%"
+            parts.append(String(localized: "\(share) cached"))
+        }
+        if let room = ContextBudget.note(
+            used: prompt,
+            window: usage.contextWindow,
+            compactThreshold: usage.compactThreshold,
+        ) {
+            parts.append(room)
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     /// The running summary that stands in under `row` until the turn shows
@@ -470,7 +491,7 @@ struct ChatTranscript {
                     combined[summary].text = [combined[summary].text, message.text].filter { !$0.isEmpty }
                         .joined(separator: "\n\n")
                     combined[summary].trace.append(message)
-                    combined[summary].cacheNote = combined[summary].cacheNote ?? message.cacheNote
+                    combined[summary].runNote = combined[summary].runNote ?? message.runNote
                 } else {
                     guard !isEmpty || Self.callFollows(messages, index) else { break }
                     summary = combined.count
@@ -490,7 +511,7 @@ struct ChatTranscript {
                 }
                 if let summary {
                     combined[summary].trace.append(message)
-                    combined[summary].cacheNote = combined[summary].cacheNote ?? message.cacheNote
+                    combined[summary].runNote = combined[summary].runNote ?? message.runNote
                     if case let .thinking(seconds, _) = combined[summary].role {
                         let calls = combined[summary].trace.count(where: { $0.role == .tool })
                         combined[summary].role = .thinking(seconds: seconds, tools: calls)
@@ -678,4 +699,19 @@ struct ChatTranscript {
             bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15],
         ))
     }
+}
+
+/// What the provider itself counted for a run's latest request, with the room
+/// the run's model left: the share of its window at which the session compacts
+/// the conversation is the agent's own figure, read from its `usage` record.
+private struct ProviderUsage {
+    /// The prompt the provider read, without the part its cache answered.
+    var input: Int
+    /// The part of that prompt the provider's cache answered.
+    var cacheRead: Int
+    /// The prompt size the run's model answers within, when the agent said it.
+    var contextWindow: Int?
+    /// The share of that window at which the session compacts the
+    /// conversation, when the agent said it.
+    var compactThreshold: Double?
 }

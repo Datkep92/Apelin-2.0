@@ -72,11 +72,13 @@ struct ChatMessage: Identifiable, Hashable {
     /// The summary's count belongs to a reply the run is writing after it:
     /// the figure settles in half a second, not five (`TokenClimb`).
     var receivedSettles = false
-    /// On a summary whose run has ended, what the provider itself said about
-    /// that run's caching (`ChatTranscript`): shown after the title, as "82%
-    /// cached". Nil while the run goes, and for a run that cached nothing or
-    /// whose route reported no counts.
-    var cacheNote: String?
+    /// On a summary whose run has ended, what the app itself read from that
+    /// run's own counts (`ChatTranscript`): how much of its prompt the
+    /// provider answered from its cache and how much of the model's window the
+    /// prompt took up, shown after the title, as "82% cached · Context 42k / 1M
+    /// · near compaction". Nil while the run goes, and for a run whose route
+    /// reported no counts and whose model named no window.
+    var runNote: String?
     /// An approval of a command that runs as root (`ApprovalCardText`):
     /// the card says so, and Approve checks the device owner first.
     var runsAsRoot = false
@@ -121,11 +123,11 @@ struct ChatMessage: Identifiable, Hashable {
             : String(localized: "Thought for \(seconds) seconds and called \(tools) tools")
     }
 
-    /// `activityTitle` with what the provider said about the run's cache after
-    /// it, as "Thought for 3 seconds · 82% cached".
+    /// `activityTitle` with what the run's own counts said after it, as
+    /// "Thought for 3 seconds · 82% cached · Context 42k / 1M".
     private func noted(_ title: String) -> String {
-        guard let cacheNote, !cacheNote.isEmpty else { return title }
-        return title.isEmpty ? cacheNote : "\(title) · \(cacheNote)"
+        guard let runNote, !runNote.isEmpty else { return title }
+        return title.isEmpty ? runNote : "\(title) · \(runNote)"
     }
 
     var approvalTitle: String {
@@ -141,5 +143,60 @@ struct ChatMessage: Identifiable, Hashable {
         self.role = role
         self.text = text
         self.attachments = attachments
+    }
+}
+
+/// How much of a run's model window its prompt took up, as a summary's footer
+/// puts it: "Context 42k / 1M", and, from the share at which the session
+/// compacts the conversation, that the room left is nearly gone.
+enum ContextBudget {
+    /// `tokens` short enough to read in a one-line footer, in the reader's own
+    /// digits: 850, 42k, 1,2M. Below a thousand the figure is exact; above it
+    /// the thousands and the millions are rounded, because a footer says how
+    /// big the prompt is, not exactly how many tokens it held.
+    static func short(_ tokens: Int, locale: Locale = .current) -> String {
+        let millions = 1_000_000
+        if tokens < 1000 {
+            return decimal(Double(tokens), digits: 0, locale: locale)
+        }
+        if tokens < millions {
+            let thousands = Int((Double(tokens) / 1000).rounded())
+            if thousands < 1000 {
+                return decimal(Double(thousands), digits: 0, locale: locale) + "k"
+            }
+        }
+        return decimal(Double(tokens) / Double(millions), digits: 1, locale: locale) + "M"
+    }
+
+    /// What the footer says about a prompt of `used` tokens in a model that
+    /// answers within `window`; nil when the model named no window, because a
+    /// size the app guessed would be a lie.
+    ///
+    /// From `compactThreshold` of the window the session compacts the
+    /// conversation, so the line says the room is running out too: "Context
+    /// 720k / 1M · near compaction".
+    static func note(
+        used: Int,
+        window: Int?,
+        compactThreshold: Double?,
+        locale: Locale = .current,
+    ) -> String? {
+        guard let window, window > 0, used > 0 else { return nil }
+        let room = String(localized: "Context \(short(used, locale: locale)) / \(short(window, locale: locale))")
+        guard let compactThreshold, compactThreshold > 0, Double(used) / Double(window) >= compactThreshold
+        else { return room }
+        return "\(room) · \(String(localized: "near compaction"))"
+    }
+
+    /// `value` in the reader's decimal sign, without grouping, at most `digits`
+    /// decimal places.
+    private static func decimal(_ value: Double, digits: Int, locale: Locale) -> String {
+        let formatter = NumberFormatter()
+        formatter.locale = locale
+        formatter.numberStyle = .decimal
+        formatter.usesGroupingSeparator = false
+        formatter.minimumFractionDigits = 0
+        formatter.maximumFractionDigits = digits
+        return formatter.string(from: value as NSNumber) ?? "\(Int(value.rounded()))"
     }
 }

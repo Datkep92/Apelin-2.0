@@ -1109,3 +1109,75 @@ checkModelCandidates()
 checkChatContentSearch()
 
 try checkProjectFileSearch()
+
+// The footer a finished run leaves says how much of the model's window its
+// prompt took up, beside the cache share, and warns when compaction is near.
+let english = Locale(identifier: "en_US")
+precondition(ContextBudget.short(850, locale: english) == "850")
+precondition(ContextBudget.short(42_000, locale: english) == "42k")
+precondition(ContextBudget.short(186_400, locale: english) == "186k")
+precondition(ContextBudget.short(999_600, locale: english) == "1M")
+precondition(ContextBudget.short(1_000_000, locale: english) == "1M")
+precondition(ContextBudget.short(1_200_000, locale: english) == "1.2M")
+precondition(ContextBudget.short(1_200_000, locale: Locale(identifier: "vi_VN")) == "1,2M")
+precondition(ContextBudget.short(999, locale: english) == "999")
+
+let sized = ContextBudget.note(used: 42_000, window: 1_000_000, compactThreshold: 0.7, locale: english)
+precondition(sized == "Context 42k / 1M")
+precondition(
+    ContextBudget.note(used: 42_000, window: nil, compactThreshold: 0.7, locale: english) == nil,
+    "A model that names no window gets no size",
+)
+precondition(
+    ContextBudget.note(used: 98_000, window: 1_000_000, compactThreshold: nil, locale: english) == "Context 98k / 1M",
+    "An agent that names no threshold still gets the size",
+)
+precondition(
+    ContextBudget.note(used: 700_000, window: 1_000_000, compactThreshold: 0.7, locale: english)
+        == "Context 700k / 1M · near compaction",
+    "At the threshold the footer says compaction is near",
+)
+precondition(
+    ContextBudget.note(used: 699_000, window: 1_000_000, compactThreshold: 0.7, locale: english) == "Context 699k / 1M",
+    "Below the threshold it does not",
+)
+
+let usagePayload: [String: JSONValue] = [
+    "input": .number(60_000),
+    "cacheRead": .number(40_000),
+    "cacheWrite": .number(0),
+    "output": .number(1_200),
+]
+let countedEvents = [
+    event(1, "messageStarted"),
+    event(2, "thinking", ["text": .string("Weighing it")]),
+    event(3, "usage", usagePayload),
+    event(4, "message", ["text": .string("Answer")]),
+    event(5, "finished"),
+]
+func summaryNote(_ events: [TaskEvent]) -> String? {
+    ChatTranscript(events: events) { _ in nil }.messages.first { message in
+        if case .thinking = message.role { return true }
+        return false
+    }?.runNote
+}
+precondition(
+    summaryNote(countedEvents) == "40% cached",
+    "An agent that names no window leaves only the cache share",
+)
+var windowPayload = usagePayload
+windowPayload["contextWindow"] = .number(1_000_000)
+windowPayload["compactThreshold"] = .number(0.7)
+let windowedEvents = [
+    event(1, "messageStarted"),
+    event(2, "thinking", ["text": .string("Weighing it")]),
+    event(3, "usage", windowPayload),
+    event(4, "message", ["text": .string("Answer")]),
+    event(5, "finished"),
+]
+precondition(
+    summaryNote(windowedEvents) == "40% cached \u{00B7} Context 100k / 1M",
+    "The footer joins the cache share and the window with a middle dot",
+)
+precondition(summaryNote(Array(windowedEvents.prefix(4))) == nil, "A run that has not ended shows no note")
+print("ok: context budget formatting, the run footer and an older usage event")
