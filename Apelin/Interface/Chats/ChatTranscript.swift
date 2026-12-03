@@ -282,6 +282,7 @@ struct ChatTranscript {
                         cacheRead: read,
                         contextWindow: payload?["contextWindow"]?.doubleValue.map { Int($0) },
                         compactThreshold: payload?["compactThreshold"]?.doubleValue,
+                        windowEstimated: ProviderUsage.isEstimate(payload?["windowSource"]?.stringValue),
                     )
                 }
             case "finished":
@@ -461,6 +462,7 @@ struct ChatTranscript {
             used: prompt,
             window: usage.contextWindow,
             compactThreshold: usage.compactThreshold,
+            estimated: usage.windowEstimated,
         ) {
             parts.append(room)
         }
@@ -714,4 +716,15 @@ private struct ProviderUsage {
     /// The share of that window at which the session compacts the
     /// conversation, when the agent said it.
     var compactThreshold: Double?
+    /// Whether that window is a guess the footer marks with `~`: the reader
+    /// typed it, or the model's own stand-in answered. A figure the endpoint
+    /// published, or one it taught by refusing a prompt, is not a guess, and so
+    /// is a log written before the source travelled.
+    var windowEstimated: Bool = false
+
+    /// Whether the agent's own name for the figure's source is a guess
+    /// (`ModelContextWindow.Source.estimated`, by its wire name).
+    static func isEstimate(_ source: String?) -> Bool {
+        source == "declared" || source == "default"
+    }
 }

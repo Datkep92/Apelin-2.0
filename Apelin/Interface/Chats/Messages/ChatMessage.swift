@@ -174,15 +174,19 @@ enum ContextBudget {
     ///
     /// From `compactThreshold` of the window the session compacts the
     /// conversation, so the line says the room is running out too: "Context
-    /// 720k / 1M · near compaction".
+    /// 720k / 1M · near compaction". A window the app never had confirmed —
+    /// one the reader typed, or the model's own stand-in — is marked with `~`,
+    /// as "Context 42k / ~131k".
     static func note(
         used: Int,
         window: Int?,
         compactThreshold: Double?,
+        estimated: Bool = false,
         locale: Locale = .current,
     ) -> String? {
         guard let window, window > 0, used > 0 else { return nil }
-        let room = String(localized: "Context \(short(used, locale: locale)) / \(short(window, locale: locale))")
+        let figure = estimated ? "~\(short(window, locale: locale))" : short(window, locale: locale)
+        let room = String(localized: "Context \(short(used, locale: locale)) / \(figure)")
         guard let compactThreshold, compactThreshold > 0, Double(used) / Double(window) >= compactThreshold
         else { return room }
         return "\(room) · \(String(localized: "near compaction"))"

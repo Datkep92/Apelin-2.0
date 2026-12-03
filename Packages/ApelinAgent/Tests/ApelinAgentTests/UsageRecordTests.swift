@@ -15,7 +15,7 @@ struct UsageRecordTests {
     /// what the provider counted for it.
     @Test func aLogWrittenBeforeTheWindowStillReads() throws {
         let event = try Self.decode(#"{"usage":{"input":100,"output":5,"cacheRead":900,"cacheWrite":0}}"#)
-        guard case let .usage(input, output, cacheRead, cacheWrite, contextWindow, compactThreshold) = event
+        guard case let .usage(input, output, cacheRead, cacheWrite, contextWindow, compactThreshold, windowSource) = event
         else {
             Issue.record("a usage record read as \(event)")
             return
@@ -26,6 +26,7 @@ struct UsageRecordTests {
         #expect(cacheWrite == 0)
         #expect(contextWindow == nil, "a record with no window names none")
         #expect(compactThreshold == nil)
+        #expect(windowSource == nil, "a record from before the source names none")
     }
 
     /// The window and the compaction share survive the log: the app reads the
@@ -38,18 +39,20 @@ struct UsageRecordTests {
             cacheWrite: 1_000,
             contextWindow: 1_000_000,
             compactThreshold: AgentSession.autoCompactThreshold,
+            windowSource: .learned,
         )
         let read = try JSONDecoder().decode(
             AgentSessionEvent.self,
             from: JSONEncoder().encode(written),
         )
         #expect(read == written)
-        guard case let .usage(_, _, _, _, contextWindow, compactThreshold) = read else {
+        guard case let .usage(_, _, _, _, contextWindow, compactThreshold, windowSource) = read else {
             Issue.record("a usage record read as \(read)")
             return
         }
         #expect(contextWindow == 1_000_000)
         #expect(compactThreshold == AgentSession.autoCompactThreshold)
+        #expect(windowSource == .learned, "a learned window stays learned")
     }
 
     /// The session builds its compaction with this share, and the record the
@@ -67,5 +70,6 @@ struct UsageRecordTests {
         )), as: UTF8.self)
         #expect(!json.contains("contextWindow"))
         #expect(!json.contains("compactThreshold"))
+        #expect(!json.contains("windowSource"))
     }
 }

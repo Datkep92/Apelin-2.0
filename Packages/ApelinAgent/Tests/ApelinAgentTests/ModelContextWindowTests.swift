@@ -103,4 +103,64 @@ struct ModelContextWindowTests {
         #expect(ModelContextWindow.declaredExtra == AgentSignInField.contextWindow.rawValue)
         #expect(ModelContextWindow.declaredExtra == "contextWindow")
     }
+
+    @Test
+    func `a learned window round-trips and wins over the published and declared ones`() throws {
+        let json = try #require(ModelContextWindow.encoded(["hy4-flash-free": 65_536]))
+        let credentials = OAuthCredentials(access: "key", refresh: "", expires: .max, extras: [
+            ModelContextWindow.learnedExtra: .string(json),
+            ModelContextWindow.discoveredExtra: .string(#"{"hy4-flash-free":1000000}"#),
+            ModelContextWindow.declaredExtra: .string("250k"),
+        ])
+        #expect(ModelContextWindow.learned(in: credentials) == ["hy4-flash-free": 65_536])
+        #expect(ModelContextWindow.applying(to: Self.model("hy4-flash-free"), credentials: credentials).contextWindow == 65_536)
+        #expect(ModelContextWindow.source(for: Self.model("hy4-flash-free"), credentials: credentials) == .learned)
+        // the figure is kept per model: another one still takes the declared
+        #expect(ModelContextWindow.applying(to: Self.model("other"), credentials: credentials).contextWindow == 250_000)
+    }
+
+    @Test
+    func `the source says whose figure the model carries`() {
+        let credentials = OAuthCredentials(access: "key", refresh: "", expires: .max, extras: [
+            ModelContextWindow.discoveredExtra: .string(#"{"published":1000000}"#),
+            ModelContextWindow.declaredExtra: .string("250k"),
+        ])
+        #expect(ModelContextWindow.source(for: Self.model("published"), credentials: credentials) == .provider)
+        #expect(ModelContextWindow.source(for: Self.model("unlisted"), credentials: credentials) == .declared)
+        #expect(ModelContextWindow.source(for: Self.model("unlisted"), credentials: nil) == .fallback)
+        #expect(ModelContextWindow.Source.learned.estimated == false)
+        #expect(ModelContextWindow.Source.provider.estimated == false)
+        #expect(ModelContextWindow.Source.declared.estimated)
+        #expect(ModelContextWindow.Source.fallback.estimated)
+        #expect(ModelContextWindow.Source.fallback.rawValue == "default")
+    }
+
+    @Test
+    func `a model kwwk's catalog lists carries its provider's figure`() throws {
+        let listed = try #require(ModelsCatalog.model(provider: "deepseek", id: "deepseek-flash"))
+        #expect(ModelContextWindow.source(for: listed, credentials: nil) == .provider)
+        let aliased = try #require(DeepSeekProvider.catalogModel(for: "deepseek-v4-flash"))
+        #expect(ModelContextWindow.source(for: aliased, credentials: nil) == .provider)
+    }
+
+    @Test(arguments: [
+        ("This model's maximum context length is 131072 tokens.", 131_072),
+        ("prompt is too long: 213456 tokens > 200000 maximum", 200_000),
+        ("The input exceeds the maximum number of tokens allowed (65536).", 65_536),
+        ("This request exceeds the context window of 1,000,000 tokens.", 1_000_000),
+    ])
+    func `a refusal names the window it enforced`(message: String, tokens: Int) {
+        #expect(ModelContextWindow.limit(inMessage: message) == tokens)
+    }
+
+    @Test(arguments: [
+        "",
+        "Rate limit reached for this model.",
+        "Your prompt was 213456 tokens long.",
+        "The context length is unknown.",
+        "Upstream returned 500.",
+    ])
+    func `what says nothing about a ceiling teaches nothing`(message: String) {
+        #expect(ModelContextWindow.limit(inMessage: message) == nil)
+    }
 }

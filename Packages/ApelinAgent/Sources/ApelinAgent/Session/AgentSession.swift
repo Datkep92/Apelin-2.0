@@ -37,6 +37,10 @@ public actor AgentSession {
     /// sign-in keep that resolution: resolving again exchanges some
     /// providers' tokens over the network, before the message is recorded.
     private var resolvedFrom: (provider: ProviderConfiguration, credentials: OAuthCredentials?)
+    /// Where the saved sign-in is written back when a turn teaches the model's
+    /// real context window (`ModelContextWindow.learnedExtra`): the same source
+    /// the run's model was resolved from.
+    private var credentials: any CredentialSource
     private var titleTask: Task<Void, Never>?
     /// The plan the model is working to, and where `plan_update` writes it.
     /// The conversation's plan bar reads and steers the same one, so the two
@@ -103,6 +107,16 @@ public actor AgentSession {
     private var ownCalls: [String: (tool: AgentToolName, arguments: KWWKAI.JSONValue)] = [:]
     /// What the current run has received, for the app's counter.
     private var output = OutputTally()
+    /// Where the run's model window figure comes from, which the usage event
+    /// carries so the app marks a guess as one (`ModelContextWindow.Source`).
+    private var windowSource: ModelContextWindow.Source = .fallback
+    /// A window this turn's own overflow taught: the figure the endpoint named,
+    /// with the failure it named it in. Consumed by `runEnded`, which cuts the
+    /// conversation down to it and asks the same turn again — one retry a turn.
+    private var overflowRetry: (tokens: Int, failure: String)?
+    /// Whether this turn already used that retry, so a second overflow is the
+    /// reader's to see instead of a loop.
+    private var overflowRetried = false
 
     /// Opens a session. When `sessions/<id>/` already exists, its transcript
     /// is resumed and its event sequence continues; approvals that were left
@@ -230,7 +244,9 @@ public actor AgentSession {
         // a conversation with nothing in it named nothing that went stale
         restartUntold = configuration.hostRestarted && !transcript.isEmpty
         resolvedFrom = (configuration.provider, resolved.credentials)
+        windowSource = ModelContextWindow.source(for: resolved.model, credentials: resolved.credentials)
         self.configuration = configuration
+        self.credentials = credentials
         runChoice = configuration.runChoice
         self.log = log
         self.agent = agent
@@ -310,6 +326,8 @@ public actor AgentSession {
         let resolved = try await ProviderResolver.resolve(provider, credentials: credentials)
         guard runTask == nil else { return }
         agent.state.model = resolved.model
+        windowSource = ModelContextWindow.source(for: resolved.model, credentials: resolved.credentials)
+        self.credentials = credentials
         agent.state.thinkingLevel = thinking
         agent.state.serviceTier = serviceTier
         agent.authResolver = resolved.authResolver
@@ -722,6 +740,10 @@ public actor AgentSession {
             return
         }
         aborted = false
+        // a new turn may learn the window its own overflow names, once — and
+        // never inherits a retry an aborted run left behind
+        overflowRetried = false
+        overflowRetry = nil
         let agent = agent
         let opening = withProjectContext(prompt, repository: repository)
         runTask = Task { [weak self] in
@@ -1136,50 +1158,24 @@ public actor AgentSession {
             guard case let .assistant(assistant) = message else { break }
             output.endMessage(reported: assistant.usage.output)
             await recordOutput(messageEnded: true)
+            if assistant.stopReason == .error, !aborted,
+               let tokens = ModelContextWindow.limit(inMessage: assistant.errorMessage ?? "")
+            {
+                // The endpoint's own refusal named the window the model really
+                // answers within, so this conversation was sized by a figure
+                // that was too big. Kept, and the reply given up rather than
+                // shown empty: `runEnded` cuts the conversation down to the
+                // figure and asks the same turn again, once.
+                await learn(tokens, failure: assistant.errorMessage ?? "")
+                if overflowRetry != nil {
+                    await record(.messageDiscarded)
+                    break
+                }
+            }
             await recordUsage(assistant.usage)
             await record(.messageFinished(text: Self.text(of: assistant.content)))
             if assistant.stopReason == .error {
-                let raw = assistant.errorMessage ?? ""
-                let lowered = raw.lowercased()
-                let spentWords = [
-                    "rate limit", "rate-limit", "rate_limit",
-                    "ratelimit", "too many requests", "resource exhausted",
-                    "resource_exhausted", "quota", "usage limit", "retry-after",
-                    "allowance", "free usage", "free tier", "free allowance",
-                    "free plan", "exhausted", "depleted", "spent", "used up",
-                    "insufficient", "budget", "token harbor", "tokenharbor",
-                ]
-                func containsWholeCode(_ code: String, in text: String) -> Bool {
-                    var index = text.startIndex
-                    while let found = text[index...].range(of: code) {
-                        let before = found.lowerBound == text.startIndex
-                            ? nil : text[text.index(before: found.lowerBound)]
-                        let after = found.upperBound == text.endIndex
-                            ? nil : text[found.upperBound]
-                        if !(before?.isNumber ?? false) && !(after?.isNumber ?? false) {
-                            return true
-                        }
-                        index = found.upperBound
-                    }
-                    return false
-                }
-                let isRateLimited = spentWords.contains { lowered.contains($0) }
-                    || containsWholeCode("429", in: lowered)
-                    || containsWholeCode("402", in: lowered)
-                let message: String
-                if ImageRefusal.matches(raw) {
-                    // The model reads text only, and the reader's image is the
-                    // reason: the provider's own sentence says nothing about
-                    // what to do with it.
-                    message = ImageRefusal.message
-                } else if isRateLimited {
-                    message = "Rate limit / quota reached for this model. Try again, or switch models."
-                } else {
-                    message = assistant.errorMessage.map(ErrorDescription.localized)
-                        ?? "The model provider returned an error. Try again."
-                }
-                await record(.error(message: message))
-                await record(.modelFailed(message: message, choice: runChoice))
+                await recordFailure(assistant.errorMessage ?? "")
             }
         case .streamRewind:
             // kwwk gave up the message it was streaming; the next one replaces it
@@ -1302,6 +1298,7 @@ public actor AgentSession {
             cacheWrite: usage.cacheWrite,
             contextWindow: agent.state.model.contextWindow,
             compactThreshold: Self.autoCompactThreshold,
+            windowSource: windowSource,
         ))
     }
 
@@ -1310,6 +1307,86 @@ public actor AgentSession {
             return
         }
         await record(.error(message: error.localizedDescription))
+    }
+
+    /// What the reader is told when the model's request failed: the provider's
+    /// own sentence, named for an image refusal or a spent allowance so the
+    /// reader knows what there is to do about it.
+    private func recordFailure(_ raw: String) async {
+        let lowered = raw.lowercased()
+        let spentWords = [
+            "rate limit", "rate-limit", "rate_limit",
+            "ratelimit", "too many requests", "resource exhausted",
+            "resource_exhausted", "quota", "usage limit", "retry-after",
+            "allowance", "free usage", "free tier", "free allowance",
+            "free plan", "exhausted", "depleted", "spent", "used up",
+            "insufficient", "budget", "token harbor", "tokenharbor",
+        ]
+        func containsWholeCode(_ code: String, in text: String) -> Bool {
+            var index = text.startIndex
+            while let found = text[index...].range(of: code) {
+                let before = found.lowerBound == text.startIndex
+                    ? nil : text[text.index(before: found.lowerBound)]
+                let after = found.upperBound == text.endIndex
+                    ? nil : text[found.upperBound]
+                if !(before?.isNumber ?? false) && !(after?.isNumber ?? false) {
+                    return true
+                }
+                index = found.upperBound
+            }
+            return false
+        }
+        let isRateLimited = spentWords.contains { lowered.contains($0) }
+            || containsWholeCode("429", in: lowered)
+            || containsWholeCode("402", in: lowered)
+        let message: String
+        if ImageRefusal.matches(raw) {
+            // The model reads text only, and the reader's image is the
+            // reason: the provider's own sentence says nothing about
+            // what to do with it.
+            message = ImageRefusal.message
+        } else if isRateLimited {
+            message = "Rate limit / quota reached for this model. Try again, or switch models."
+        } else {
+            message = raw.isEmpty
+                ? "The model provider returned an error. Try again."
+                : ErrorDescription.localized(raw)
+        }
+        await record(.error(message: message))
+        await record(.modelFailed(message: message, choice: runChoice))
+    }
+
+    /// Keeps the window this turn's own overflow named, for the configuration's
+    /// saved provider and the model that overflowed, and gives the run that
+    /// figure so `runEnded` can cut the conversation down to it and ask again.
+    ///
+    /// The figure was paid for in a failed request, so it is taken whatever the
+    /// guess was. Writing it down is what makes it last past this turn: a store
+    /// that cannot be written to says so in the chat, since the reader would
+    /// otherwise be shown a figure this reply alone goes by.
+    private func learn(_ tokens: Int, failure: String) async {
+        guard overflowRetry == nil, !overflowRetried, ModelContextWindow.valid(tokens) else { return }
+        overflowRetry = (tokens, failure)
+        agent.state.model = ModelContextWindow.applying(tokens, to: agent.state.model)
+        windowSource = .learned
+        let modelID = agent.state.model.id
+        guard !modelID.isEmpty, let storeID = configuration.provider.storeID,
+              let stored = try? await credentials.credentials(for: storeID)
+        else {
+            await record(.error(message: "This model's real context window cannot be saved here, so it applies to this conversation only."))
+            return
+        }
+        var windows = ModelContextWindow.learned(in: stored)
+        guard windows[modelID] != tokens else { return }
+        windows[modelID] = tokens
+        guard let encoded = ModelContextWindow.encoded(windows) else { return }
+        var updated = stored
+        updated.extras[ModelContextWindow.learnedExtra] = .string(encoded)
+        do {
+            try await credentials.store(updated, for: storeID)
+        } catch {
+            await record(.error(message: "This model's real context window could not be saved, so it applies to this conversation only. \(error.localizedDescription)"))
+        }
     }
 
     /// Returns once a run whose loop has returned has recorded its end.
@@ -1323,6 +1400,32 @@ public actor AgentSession {
     /// (`carryOver`).
     private func runEnded(carrying carried: [UUID] = []) async {
         runEnding = true
+        // The endpoint's own refusal taught this turn the window the model
+        // really answers within: the conversation is cut down to it and the
+        // same turn is asked again, once. A compaction that does not happen is
+        // the failure the reader is shown, and the turn ends as any other
+        // failed turn would — never silently, the reply it lost was empty.
+        if let retry = overflowRetry, !aborted {
+            overflowRetry = nil
+            overflowRetried = true
+            // the reply that failed is not what this turn was answered with
+            if case let .assistant(failed)? = agent.state.messages.last, failed.stopReason == .error {
+                agent.state.messages.removeLast()
+            }
+            await record(.compactionStarted)
+            let outcome = await Self.runCompaction(agent, sessionID: id)
+            await compactionEnded(outcome)
+            guard case .compacted = outcome, !aborted else {
+                if !aborted {
+                    await recordFailure(retry.failure)
+                }
+                await runEnded(carrying: carried)
+                return
+            }
+            runEnding = false
+            runTask = carryOver(carried)
+            return
+        }
         let lastFinishedWithError: Bool = if case let .assistant(message)? = agent.state.messages.last {
             message.stopReason == .error
         } else {

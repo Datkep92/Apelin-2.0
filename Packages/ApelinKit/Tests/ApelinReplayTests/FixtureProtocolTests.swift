@@ -293,9 +293,14 @@ final class FixtureProtocolTests: XCTestCase {
             "error": Shape(required: ["message": .string]),
             "usage": Shape(
                 required: fields("input", "output", "cacheRead", "cacheWrite", as: .number),
-                // The model's window and the compaction share: read by the
-                // app's footer, and absent from a capture made before them.
-                optional: ["contextWindow": .number, "compactThreshold": .number],
+                // The model's window, the compaction share and where that
+                // figure came from: read by the app's footer, and absent from
+                // a capture made before them.
+                optional: [
+                    "contextWindow": .number,
+                    "compactThreshold": .number,
+                    "windowSource": .words(["learned", "provider", "declared", "default"]),
+                ],
             ),
             "finished": Shape(required: ["reason": .words(["completed", "aborted", "failed"])]),
             "state": state([:]),

@@ -54,14 +54,17 @@ public enum AgentSessionEvent: Sendable, Hashable, Codable {
     /// share of it at which the session compacts the conversation, which the
     /// app reads to say how much room is left; a log written before the app
     /// asked for them has neither, and both being optional is what keeps it
-    /// readable (`SessionEventLog`).
+    /// readable (`SessionEventLog`). `windowSource` names where that figure
+    /// came from, so the app marks a guess as one (`ModelContextWindow.Source`);
+    /// a log written before it travelled has none.
     case usage(
         input: Int,
         output: Int,
         cacheRead: Int,
         cacheWrite: Int,
         contextWindow: Int? = nil,
-        compactThreshold: Double? = nil
+        compactThreshold: Double? = nil,
+        windowSource: ModelContextWindow.Source? = nil
     )
     case toolCallStarted(ToolCallRecord)
     case toolCallFinished(ToolResultRecord)

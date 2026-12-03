@@ -1125,6 +1125,16 @@ precondition(ContextBudget.short(999, locale: english) == "999")
 let sized = ContextBudget.note(used: 42_000, window: 1_000_000, compactThreshold: 0.7, locale: english)
 precondition(sized == "Context 42k / 1M")
 precondition(
+    ContextBudget.note(used: 42_000, window: 131_000, compactThreshold: 0.7, estimated: true, locale: english)
+        == "Context 42k / ~131k",
+    "A window the app never had confirmed is marked as a guess",
+)
+precondition(
+    ContextBudget.note(used: 700_000, window: 1_000_000, compactThreshold: 0.7, estimated: true, locale: english)
+        == "Context 700k / ~1M · near compaction",
+    "An estimated window still says compaction is near",
+)
+precondition(
     ContextBudget.note(used: 42_000, window: nil, compactThreshold: 0.7, locale: english) == nil,
     "A model that names no window gets no size",
 )
@@ -1178,6 +1188,43 @@ let windowedEvents = [
 precondition(
     summaryNote(windowedEvents) == "40% cached \u{00B7} Context 100k / 1M",
     "The footer joins the cache share and the window with a middle dot",
+)
+var guessedPayload = windowPayload
+guessedPayload["windowSource"] = .string("default")
+let guessedEvents = [
+    event(1, "messageStarted"),
+    event(2, "thinking", ["text": .string("Weighing it")]),
+    event(3, "usage", guessedPayload),
+    event(4, "message", ["text": .string("Answer")]),
+    event(5, "finished"),
+]
+precondition(
+    summaryNote(guessedEvents) == "40% cached \u{00B7} Context 100k / ~1M",
+    "A stand-in window is marked with a tilde",
+)
+guessedPayload["windowSource"] = .string("declared")
+let declaredEvents = [
+    event(1, "messageStarted"),
+    event(2, "thinking", ["text": .string("Weighing it")]),
+    event(3, "usage", guessedPayload),
+    event(4, "message", ["text": .string("Answer")]),
+    event(5, "finished"),
+]
+precondition(
+    summaryNote(declaredEvents) == "40% cached \u{00B7} Context 100k / ~1M",
+    "A window the reader typed is marked too",
+)
+guessedPayload["windowSource"] = .string("learned")
+let learnedEvents = [
+    event(1, "messageStarted"),
+    event(2, "thinking", ["text": .string("Weighing it")]),
+    event(3, "usage", guessedPayload),
+    event(4, "message", ["text": .string("Answer")]),
+    event(5, "finished"),
+]
+precondition(
+    summaryNote(learnedEvents) == "40% cached \u{00B7} Context 100k / 1M",
+    "A window the endpoint taught is no guess",
 )
 precondition(summaryNote(Array(windowedEvents.prefix(4))) == nil, "A run that has not ended shows no note")
 print("ok: context budget formatting, the run footer and an older usage event")

@@ -82,17 +82,23 @@ public enum DeepSeekProvider {
     /// Only documented aliases inherit Flash's capabilities. Unknown IDs keep
     /// their original configuration, and the selected wire ID is never renamed.
     static func applyingCatalog(to original: Model) -> Model {
-        let catalogID: String = switch original.id {
-        case "deepseek-v4-flash", "deepseek-v4-flash-vision-exp": defaultModel
-        default: original.id
-        }
-        guard var model = ModelsCatalog.model(provider: "deepseek", id: catalogID) else { return original }
+        guard var model = catalogModel(for: original.id) else { return original }
         model.id = original.id
         model.api = original.api
         model.provider = original.provider
         model.baseURL = original.baseURL
         model.headers = original.headers
         return model
+    }
+
+    /// The catalog model an identifier stands for: a documented alias maps to
+    /// Flash, and any other ID only when the catalog lists it.
+    static func catalogModel(for id: String) -> Model? {
+        let catalogID: String = switch id {
+        case "deepseek-v4-flash", "deepseek-v4-flash-vision-exp": defaultModel
+        default: id
+        }
+        return ModelsCatalog.model(provider: "deepseek", id: catalogID)
     }
 
     static func extra(_ key: String, in credentials: OAuthCredentials) -> String? {
