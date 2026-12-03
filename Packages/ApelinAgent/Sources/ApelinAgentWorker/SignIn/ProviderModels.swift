@@ -51,14 +51,22 @@ enum ProviderModels {
         return models
     }
 
+    /// Every model the catalog lists, with the levels kwwk says it takes. A
+    /// model that does not reason at all keeps an entry of `off` alone, which
+    /// is how the app tells "the catalog says no" from "the catalog says
+    /// nothing" — the second is a model of an endpoint that publishes no
+    /// catalog, and those are assumed to take an effort
+    /// (`AgentReasoningEffort.assumedLevels`).
     static func reasoningEfforts(
         _ provider: AgentProvider,
         credentials: OAuthCredentials,
     ) -> [String: [AgentReasoningEffort]] {
         guard let catalog = catalogKey(provider, credentials: credentials) else { return [:] }
-        return Dictionary(uniqueKeysWithValues: ModelsCatalog.models(for: catalog).filter(\.reasoning).map { model in
-            (model.id, supportedThinkingLevels(model).compactMap { AgentReasoningEffort(rawValue: $0.rawValue) })
-        })
+        var efforts: [String: [AgentReasoningEffort]] = [:]
+        for model in ModelsCatalog.models(for: catalog) where efforts[model.id] == nil {
+            efforts[model.id] = supportedThinkingLevels(model).compactMap { AgentReasoningEffort(rawValue: $0.rawValue) }
+        }
+        return efforts
     }
 
     /// The tiers Apelin offers that the catalog lists for each of the

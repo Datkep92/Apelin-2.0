@@ -798,9 +798,25 @@ struct ComposerModelSelection: Codable, Equatable {
     /// The tiers the model offers, from the same snapshot; absent in a
     /// selection saved before there were any.
     var supportedTiers: [AgentServiceTier]?
+    /// The levels are assumed, not listed: the model is one its provider's
+    /// catalog says nothing about, so Apelin offers the ordinary OpenAI ones
+    /// (`AgentReasoningEffort.assumedLevels`) and sends nothing until the
+    /// reader picks. Absent in a selection saved before this existed.
+    var effortsAssumed: Bool = false
     /// The effort sent: the reader's where the model offers it, else High,
     /// else its strongest; nil for a model that offers none.
     var effort: AgentReasoningEffort? {
+        // An assumed model takes the reader's word alone: no field on the
+        // wire until they pick a level, and none again when they pick
+        // Default. Nothing here is a level the endpoint is guessed to take —
+        // until the control is touched the request stays exactly what it was.
+        if effortsAssumed {
+            guard ComposerModelPreferences.effortPicked,
+                  let chosen = ComposerModelPreferences.effort,
+                  supportedEfforts.contains(chosen)
+            else { return nil }
+            return chosen
+        }
         if let chosen = ComposerModelPreferences.effort, supportedEfforts.contains(chosen) {
             return chosen
         }
@@ -830,7 +846,7 @@ struct ComposerModelSelection: Codable, Equatable {
 
 extension ComposerModelSelection {
     private enum CodingKeys: String, CodingKey {
-        case provider, model, profileID, supportedEfforts, supportedTiers
+        case provider, model, profileID, supportedEfforts, supportedTiers, effortsAssumed
     }
 
     /// A snapshot a later build wrote an effort or a tier this one cannot name
@@ -843,6 +859,7 @@ extension ComposerModelSelection {
         profileID = try container.decodeIfPresent(String.self, forKey: .profileID)
         supportedEfforts = (try? container.decode([AgentReasoningEffort].self, forKey: .supportedEfforts)) ?? []
         supportedTiers = try? container.decodeIfPresent([AgentServiceTier].self, forKey: .supportedTiers)
+        effortsAssumed = (try? container.decodeIfPresent(Bool.self, forKey: .effortsAssumed)) ?? false
     }
 }
 
@@ -853,20 +870,33 @@ extension ComposerModelSelection {
 enum ComposerModelPreferences {
     private static let effortKey = "composer.reasoningEffort"
     private static let tierKey = "composer.serviceTier"
+    /// What `effortKey` holds for a reader who picked Default — send no
+    /// level at all — so that pick is told apart from a key never written,
+    /// which is what keeps an assumed model from quietly falling back to a
+    /// guessed level.
+    private static let defaultEffort = "default"
     /// What `tierKey` holds for a reader who picked Standard, so the pick
     /// is told apart from a key never written.
     private static let standardTier = "standard"
 
-    /// Nil until the reader picks one.
+    /// Nil until the reader picks one, and nil again when they pick Default.
     static var effort: AgentReasoningEffort? {
         get {
-            UserDefaults.standard.string(forKey: effortKey).flatMap(AgentReasoningEffort.init(rawValue:))
-                ?? legacy?.effort
+            guard let saved = UserDefaults.standard.string(forKey: effortKey) else { return legacy?.effort }
+            guard saved != defaultEffort else { return nil }
+            return AgentReasoningEffort(rawValue: saved)
         }
         set {
-            UserDefaults.standard.set(newValue?.rawValue, forKey: effortKey)
+            UserDefaults.standard.set(newValue?.rawValue ?? defaultEffort, forKey: effortKey)
             NotificationCenter.default.post(name: .composerModelSelectionChanged, object: nil)
         }
+    }
+
+    /// Whether the reader has picked on the effort control at all: false
+    /// until a pick is saved, true once they chose Default as well. A model
+    /// whose levels are assumed sends one only after a pick.
+    static var effortPicked: Bool {
+        UserDefaults.standard.object(forKey: effortKey) != nil
     }
 
     /// Nil is the standard tier.

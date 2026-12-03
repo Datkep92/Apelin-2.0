@@ -827,7 +827,11 @@ final class ChatController: UIViewController {
         composer.modelBar.setModelsLabel(selection?.model)
         let keys = keyChoices(for: selection)
         composer.modelBar.setKeys(keys.keys, selected: keys.current)
-        composer.modelBar.setEfforts(selection?.supportedEfforts ?? [], selected: selection?.effort)
+        composer.modelBar.setEfforts(
+            selection?.supportedEfforts ?? [],
+            selected: selection?.effort,
+            offersDefault: selection?.effortsAssumed ?? false,
+        )
         composer.modelBar.setTiers(selection?.supportedTiers ?? [], selected: selection?.tier)
     }
 

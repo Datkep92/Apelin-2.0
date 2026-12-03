@@ -129,6 +129,41 @@ struct DeepSeekProviderTests {
         #expect(!String(decoding: data, as: UTF8.self).contains("image omitted"))
         #expect(root["model"] as? String == "deepseek-flash")
     }
+
+    @Test
+    func `an uncatalogued compatible model takes a level only once one is chosen`() async throws {
+        let base = "https://llm.example.invalid"
+        let key = OAuthCredentials(access: "key", refresh: "", expires: .max, extras: ["baseUrl": .string(base)])
+        let source = DeliveredCredentialSource([CredentialProviderID.openAICompatible: key])
+        let resolved = try await ProviderResolver.resolve(.openAICompatible(model: "custom-model"), credentials: source)
+        // kwwk registers a model it cannot find as one that does not reason at
+        // all, and then no level could ever be sent. Apelin marks it as taking
+        // one, with `off` mapped to an explicit null: the request stays what it
+        // was until the reader picks.
+        #expect(resolved.model.reasoning)
+        #expect(resolved.model.thinkingLevelMap?["off"] == .some(nil))
+        let auth = try #require(try await resolved.authResolver?(resolved.model, nil))
+        func requestBody(_ level: String) async throws -> String {
+            let client = ImageRequestCapture()
+            let provider = OpenAICompletionsProvider(client: client, defaultAPIKey: "another-account-key")
+            let stream = provider.stream(
+                model: resolved.model,
+                context: Context(messages: [.user(UserMessage(text: "Hi"))]),
+                options: StreamOptions(
+                    maxTokens: 32,
+                    resolvedAuth: auth,
+                    reasoning: ThinkingLevel(rawValue: level),
+                    verbose: false,
+                ),
+            )
+            for await _ in stream {}
+            let request = try #require(await client.request)
+            return String(decoding: try #require(request.body), as: UTF8.self)
+        }
+        let off = try await requestBody("off")
+        #expect(!off.contains("reasoning"), "Default sends no level: \(off)")
+        #expect(try await requestBody("low") != off, "a chosen one reaches the request")
+    }
 }
 
 private actor ImageRequestCapture: HTTPClient {

@@ -180,6 +180,31 @@ public enum AgentReasoningEffort: String, Codable, Sendable, CaseIterable {
     case off, minimal, low, medium, high, xhigh, max
 }
 
+extension AgentReasoningEffort {
+    /// What the effort control offers for a model no catalog lists, on a
+    /// provider whose wire takes the level anyway
+    /// (`AgentProvider.offersAssumedReasoningEfforts`): the ordinary OpenAI
+    /// names, `minimal` through `high`. `off` is left out on purpose — the
+    /// model's own default is what the control sends as nothing at all until
+    /// the reader picks a level, so an endpoint that does not take the field
+    /// is never sent one.
+    public static let assumedLevels: [AgentReasoningEffort] = [.minimal, .low, .medium, .high]
+}
+
+extension AgentProvider {
+    /// Whether a model this provider serves that no catalog lists still takes
+    /// a reasoning effort. OpenAI's own API and an OpenAI-compatible endpoint
+    /// both read `reasoning_effort`, so their uncatalogued models are offered
+    /// the effort control (`AgentReasoningEffort.assumedLevels`) instead of
+    /// being left without one.
+    public var offersAssumedReasoningEfforts: Bool {
+        switch self {
+        case .openAI, .openAICompatible: true
+        default: false
+        }
+    }
+}
+
 /// The processing tiers Apelin offers above the provider's standard one,
 /// by kwwk's `ServiceTier` names: `priority` (Codex's Fast) and
 /// `ultrafast`. A model is offered only those its provider's catalog lists

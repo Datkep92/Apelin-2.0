@@ -33,6 +33,10 @@ struct ProviderModelsTests {
         let efforts = ProviderModels.reasoningEfforts(.anthropic, credentials: credentials)
         #expect(efforts["deepseek-v4-pro"]?.contains(.high) == true)
         #expect(efforts["custom-unknown"] == nil)
+        // Every model the catalog names has an entry, even one that does not
+        // reason: that `off` is what tells it apart from a model the catalog
+        // says nothing about, the one Apelin assumes levels for.
+        #expect(efforts.values.allSatisfy { !$0.isEmpty }, "\(efforts)")
     }
 
     @Test

@@ -30,7 +30,7 @@ final class ComposerModelBar: ComposerSectionView {
         text: String(localized: "Models"),
         image: UIImage(systemName: "checklist"),
     )
-    var onEffortChanged: ((AgentReasoningEffort) -> Void)?
+    var onEffortChanged: ((AgentReasoningEffort?) -> Void)?
     var onTierChanged: ((AgentServiceTier?) -> Void)?
     var onRetry: (() -> Void)?
     var onModelsTapped: (() -> Void)?
@@ -129,16 +129,23 @@ final class ComposerModelBar: ComposerSectionView {
         }
     }
 
-    func setEfforts(_ efforts: [AgentReasoningEffort], selected: AgentReasoningEffort?) {
+    /// The level a prompt sends, or Default where none is sent: the state an
+    /// assumed model starts in, the row that returns it there, and nil for a
+    /// model that offers no levels at all (its control is hidden).
+    func setEfforts(_ efforts: [AgentReasoningEffort], selected: AgentReasoningEffort?, offersDefault: Bool = false) {
         updateControls { [self] in
             setControl(effortButton, visible: !efforts.isEmpty)
-            effortButton.setText(Self.title(for: selected ?? .high))
+            effortButton.setText(Self.effortTitle(for: selected))
             effortButton.accessibilityLabel = String(localized: "Reasoning Effort")
-            effortButton.accessibilityValue = Self.title(for: selected ?? .high)
+            effortButton.accessibilityValue = Self.effortTitle(for: selected)
         }
-        effortButton.menu = UIMenu(children: efforts.map { effort in
-            UIAction(title: Self.title(for: effort), state: effort == selected ? .on : .off) { [weak self] _ in
-                self?.setEfforts(efforts, selected: effort)
+        var rows: [AgentReasoningEffort?] = efforts.map { $0 }
+        if offersDefault {
+            rows.insert(nil, at: 0)
+        }
+        effortButton.menu = UIMenu(children: rows.map { effort in
+            UIAction(title: Self.effortTitle(for: effort), state: effort == selected ? .on : .off) { [weak self] _ in
+                self?.setEfforts(efforts, selected: effort, offersDefault: offersDefault)
                 self?.onEffortChanged?(effort)
             }
         })
@@ -190,6 +197,12 @@ final class ComposerModelBar: ComposerSectionView {
         } else {
             UIView.performWithoutAnimation(update)
         }
+    }
+
+    /// The control's title: the level sent, or Default where nothing is.
+    private static func effortTitle(for effort: AgentReasoningEffort?) -> String {
+        guard let effort else { return String(localized: "Default") }
+        return title(for: effort)
     }
 
     private static func title(for effort: AgentReasoningEffort) -> String {

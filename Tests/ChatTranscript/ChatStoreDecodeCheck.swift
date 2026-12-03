@@ -79,6 +79,7 @@ func checkChatStoreDecode() async throws {
         "an effort this build cannot name costs that snapshot, not the model",
     )
     precondition(retry.remaining[1].profileID == "cfg-2", "a saved configuration keeps its id")
+    precondition(!retry.remaining[0].effortsAssumed, "a selection saved before levels were assumed is not one")
     precondition(retry.cooldowns?.count == 1, "and the cooldowns read")
     precondition(retry.ordered == nil && retry.askedByReader == nil, "a field a later build added costs nothing")
 

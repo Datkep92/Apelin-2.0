@@ -137,6 +137,26 @@ func checkModelCandidates() {
     loud.supportedEfforts = [.low, .high, .max]
     precondition(loud.retryKey == spareSelection.retryKey, "effort and speed are not the cooldown's")
 
+    // A model its provider's catalog says nothing about still gets the
+    // ordinary levels on an OpenAI-compatible key, and starts at Default:
+    // no level is sent until the reader picks one, and Default takes it out
+    // again. A model the catalog lists as not reasoning offers none, and
+    // another brand's key assumes nothing.
+    let assumed = ModelCandidate(account: first, model: "m").selection
+    precondition(assumed.effortsAssumed, "an uncatalogued compatible model is assumed to reason")
+    precondition(assumed.supportedEfforts == AgentReasoningEffort.assumedLevels, "\(assumed.supportedEfforts)")
+    var quiet = assumed
+    quiet.effortsAssumed = false
+    quiet.supportedEfforts = []
+    precondition(quiet.effort == nil, "a listed model that does not reason sends nothing")
+    precondition(!ModelCandidate(account: stranger, model: "m").selection.effortsAssumed, "another brand's catalog is not guessed at")
+    let previousEffort = ComposerModelPreferences.effort
+    ComposerModelPreferences.effort = .low
+    precondition(ModelCandidate(account: first, model: "m").selection.effort == .low, "a level the reader picks is sent")
+    ComposerModelPreferences.effort = nil
+    precondition(ModelCandidate(account: first, model: "m").selection.effort == nil, "and Default sends none")
+    ComposerModelPreferences.effort = previousEffort
+
     var state = ModelRetryState(remaining: [spareSelection, farSelection], text: "")
     let now = Date()
     precondition(state.nextCandidate(readerAsked: false, now: now)?.retryKey == spareSelection.retryKey, "the next candidate is the first left")

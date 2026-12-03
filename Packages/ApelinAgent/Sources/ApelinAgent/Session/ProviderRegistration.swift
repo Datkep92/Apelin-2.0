@@ -36,7 +36,7 @@ public enum ProviderRegistration {
         let official = DeepSeekProvider.isOfficial(credentials)
         var model = official
             ? DeepSeekProvider.applyingCatalog(to: resolved.model)
-            : resolved.model
+            : assumedReasoning(resolved.model)
         // Uncatalogued endpoints register as text-only. Their model decides
         // whether images work; do not drop them before the request is sent.
         if !official && !model.input.contains(.image) {
@@ -67,6 +67,27 @@ public enum ProviderRegistration {
             providerSlots: resolved.providerSlots,
             authResolvers: resolved.authResolvers,
         )
+    }
+
+    /// A model on an endpoint that is not the provider's own and is in no
+    /// catalog: kwwk's generic Chat Completions login registers it as not
+    /// reasoning at all, which leaves the reader's effort unreachable — the
+    /// control is hidden and nothing is ever sent. Mark it as taking an
+    /// effort, with `off` mapped to an explicit null: the level Apelin sends
+    /// until the reader picks one puts no field on the wire, so the request
+    /// stays exactly what it was, and only a level the reader chooses adds
+    /// `reasoning_effort` (or whatever shape their endpoint's format names).
+    static func assumedReasoning(_ model: Model) -> Model {
+        guard !model.reasoning else { return model }
+        var model = model
+        model.reasoning = true
+        // An explicit null keeps the key with no level: kwwk reads that as
+        // "this model has no off switch", so `off` sends no field at all
+        // rather than a disabled-thinking flag a relay may reject.
+        var levels = model.thinkingLevelMap ?? [:]
+        levels["off"] = .some(nil)
+        model.thinkingLevelMap = levels
+        return model
     }
 }
 

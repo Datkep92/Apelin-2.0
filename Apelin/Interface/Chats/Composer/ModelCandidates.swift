@@ -14,13 +14,25 @@ extension ModelCandidate {
     /// catalog says it offers. The reader's effort and speed are kept apart
     /// (`ComposerModelPreferences`), so a model that lacks them does not
     /// lose them.
+    ///
+    /// A model the catalog says nothing about, on a provider whose wire takes
+    /// a level anyway (`AgentProvider.offersAssumedReasoningEfforts`), is
+    /// offered the ordinary ones and starts at Default — nothing sent until
+    /// the reader picks, which is what that model did before the control
+    /// existed. A model the catalog lists keeps exactly what it lists, so one
+    /// that does not reason is still offered no control.
     var selection: ComposerModelSelection {
-        ComposerModelSelection(
+        let listed = account.reasoningEfforts?[model]
+        let assumed = listed == nil && account.provider.offersAssumedReasoningEfforts
+        return ComposerModelSelection(
             provider: account.provider,
             model: model,
             profileID: account.profileID,
-            supportedEfforts: (account.reasoningEfforts?[model] ?? []).filter { [.low, .high, .max].contains($0) },
+            supportedEfforts: assumed
+                ? AgentReasoningEffort.assumedLevels
+                : (listed ?? []).filter { [.low, .high, .max].contains($0) },
             supportedTiers: account.serviceTiers?[model] ?? [],
+            effortsAssumed: assumed,
         )
     }
 }
