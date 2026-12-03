@@ -29,6 +29,21 @@ struct CompactionFallbackTests {
             rawStopReason: "refusal",
         )))
         #expect(!NativeCompactionFallback.returnedNoSummary(CancellationError()))
+        // a relay that refuses the parameter the native request carries is
+        // not a failed chat: kwwk's own summary can still run
+        #expect(NativeCompactionFallback.returnedNoSummary(ProviderFailure(
+            message: "{\"detail\":\"Unsupported parameter: metadata\"}",
+            httpStatus: 400,
+        )))
+        // but a 400 about anything else stays an error
+        #expect(!NativeCompactionFallback.returnedNoSummary(ProviderFailure(
+            message: "{\"error\":\"Invalid value for 'messages'\"}",
+            httpStatus: 400,
+        )))
+        #expect(!NativeCompactionFallback.returnedNoSummary(ProviderFailure(
+            message: "{\"detail\":\"Unsupported parameter: metadata\"}",
+            httpStatus: 401,
+        )))
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -64,6 +79,20 @@ struct CompactionFallbackTests {
             return
         }
         #expect(refusal.contains("invalid x-api-key"))
+
+        let unsupported: NativeCompactionFn = { _, _, _, _ in
+            throw ProviderFailure(
+                message: "{\"detail\":\"Unsupported parameter: metadata\"}",
+                httpStatus: 400,
+            )
+        }
+        faux.setResponses([.message(fauxAssistantMessage("The user built a tweak; the hook loads."))])
+        let fellBack = await Self.compact(model: model, native: NativeCompactionFallback.compact(unsupported))
+        guard case let .success(summarised) = fellBack else {
+            Issue.record("a refused parameter failed the compaction: \(fellBack)")
+            return
+        }
+        #expect(CompactionRecap.summary(of: summarised.messages) == "The user built a tweak; the hook loads.")
     }
 
     @Test
