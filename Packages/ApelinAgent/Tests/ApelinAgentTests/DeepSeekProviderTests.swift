@@ -143,7 +143,7 @@ struct DeepSeekProviderTests {
         #expect(resolved.model.reasoning)
         #expect(resolved.model.thinkingLevelMap?["off"] == .some(nil))
         let auth = try #require(try await resolved.authResolver?(resolved.model, nil))
-        func requestBody(_ level: String) async throws -> String {
+        func requestBody(_ level: ReasoningLevel?) async throws -> String {
             let client = ImageRequestCapture()
             let provider = OpenAICompletionsProvider(client: client, defaultAPIKey: "another-account-key")
             let stream = provider.stream(
@@ -152,7 +152,7 @@ struct DeepSeekProviderTests {
                 options: StreamOptions(
                     maxTokens: 32,
                     resolvedAuth: auth,
-                    reasoning: ThinkingLevel(rawValue: level),
+                    reasoning: level,
                     verbose: false,
                 ),
             )
@@ -160,9 +160,9 @@ struct DeepSeekProviderTests {
             let request = try #require(await client.request)
             return String(decoding: try #require(request.body), as: UTF8.self)
         }
-        let off = try await requestBody("off")
+        let off = try await requestBody(nil)
         #expect(!off.contains("reasoning"), "Default sends no level: \(off)")
-        #expect(try await requestBody("low") != off, "a chosen one reaches the request")
+        #expect(try await requestBody(.low) != off, "a chosen one reaches the request")
     }
 }
 
