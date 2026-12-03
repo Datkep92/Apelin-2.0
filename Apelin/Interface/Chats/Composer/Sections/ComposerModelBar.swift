@@ -28,7 +28,7 @@ final class ComposerModelBar: ComposerSectionView {
     /// the conversation.
     private let modelsButton = ComposerBlockButton(
         text: String(localized: "Models"),
-        image: UIImage(systemName: "checklist"),
+        image: UIImage(systemName: "list.bullet"),
     )
     var onEffortChanged: ((AgentReasoningEffort?) -> Void)?
     var onTierChanged: ((AgentServiceTier?) -> Void)?
