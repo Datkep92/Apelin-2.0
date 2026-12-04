@@ -71,6 +71,7 @@ public enum AgentWorker {
                         credentials: try await AgentWorker.credentials(
                             provider: provider,
                             profileID: prompt.profileID,
+                            tuning: prompt.tuning,
                         ),
                     )
                     await state.modelChoice.set(
@@ -275,14 +276,24 @@ public enum AgentWorker {
     static func credentials(
         provider: AgentProvider?,
         profileID: String?,
+        tuning: AgentModelTuning? = nil,
         keychain: KeychainCredentialSource = KeychainCredentialSource(accessGroup: keychainAccessGroup),
     ) async throws -> any CredentialSource {
         let provider = provider ?? .githubCopilot
-        guard let profileID, profileID != provider.storeID else { return keychain }
-        guard let stored = try await keychain.credentials(for: profileID) else {
-            throw ApelinError(.denied, "The configuration this chat uses is gone; pick a model again.")
+        let source: any CredentialSource
+        if let profileID, profileID != provider.storeID {
+            guard let stored = try await keychain.credentials(for: profileID) else {
+                throw ApelinError(.denied, "The configuration this chat uses is gone; pick a model again.")
+            }
+            source = DeliveredCredentialSource([provider.storeID: stored])
+        } else {
+            source = keychain
         }
-        return DeliveredCredentialSource([provider.storeID: stored])
+        // What the reader tuned for this model rides on a copy of the saved
+        // sign-in, so kwwk's registration, the context window and the image
+        // tool read it and the keychain keeps what it had.
+        guard let tuning, !tuning.isEmpty else { return source }
+        return TuningCredentialSource(base: source, storeID: provider.storeID, tuning: tuning)
     }
 }
 
@@ -338,6 +349,7 @@ actor WorkerState {
         let credentials = try await AgentWorker.credentials(
             provider: open.provider,
             profileID: open.profileID,
+            tuning: open.tuning,
             keychain: keychain,
         )
 

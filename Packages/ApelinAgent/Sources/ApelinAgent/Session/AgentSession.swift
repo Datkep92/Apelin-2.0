@@ -276,16 +276,14 @@ public actor AgentSession {
         resolved: ResolvedProvider,
     ) -> ImageGeneration.Credential? {
         guard let stored = resolved.credentials else { return nil }
-        let configured: String? = switch stored.extras["baseUrl"] {
-        case let .string(value)?: value
-        default: nil
-        }
-        let base: String? = configured ?? resolved.model.baseURL
+        // An image endpoint of its own wins over the chat one: a relay for
+        // words and one for pictures can differ, per configuration and per
+        // model (the tuning writes `imageBaseUrl`).
+        let base: String? = Self.extra(AgentTuningExtra.imageBaseURL, in: stored)
+            ?? Self.extra(AgentSignInField.baseURL.rawValue, in: stored)
+            ?? resolved.model.baseURL
         guard let base, let endpoint = ImageGeneration.Credential.endpoint(baseURL: base) else { return nil }
-        let imageModel: String? = switch stored.extras[AgentSignInField.imageModel.rawValue] {
-        case let .string(value)?: value.isEmpty ? nil : value
-        default: nil
-        }
+        let imageModel = Self.extra(AgentSignInField.imageModel.rawValue, in: stored)
         let storeID = provider.storeID ?? ""
         let field: String
         let value: String
@@ -305,6 +303,12 @@ public actor AgentSession {
             headerValue: value,
             defaultModel: imageModel ?? provider.modelID,
         )
+    }
+
+    /// A string extra of a saved sign-in, an empty one read as none.
+    private static func extra(_ name: String, in credentials: OAuthCredentials) -> String? {
+        guard case let .string(value)? = credentials.extras[name], !value.isEmpty else { return nil }
+        return value
     }
 
     /// Model changes take effect between runs, never halfway through a tool turn.

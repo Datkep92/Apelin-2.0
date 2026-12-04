@@ -213,6 +213,45 @@ public enum AgentServiceTier: String, Codable, Sendable, CaseIterable {
     case priority, ultrafast
 }
 
+/// What the reader tuned for the model in use, sent with every run that
+/// model answers: the window its context is sized from, and the endpoints
+/// and image model of its own, where the saved configuration's are not what
+/// this model should use.
+///
+/// It travels with `agentOpen` and `agentPrompt` instead of being written
+/// into the saved sign-in, so a figure the reader tries applies from the
+/// next message on, and leaves the configuration, its key and every other
+/// model of it exactly as they were. A field left nil keeps what the
+/// configuration says, which is the state before the reader tuned anything.
+public struct AgentModelTuning: Codable, Sendable, Equatable {
+    /// The context window in tokens, within `ModelContextWindow.validRange`.
+    public var contextWindow: Int?
+    /// The Base URL this model's chat requests go to.
+    public var textEndpoint: String?
+    /// The Base URL this model's image requests go to.
+    public var imageEndpoint: String?
+    /// The model images are generated with in this conversation.
+    public var imageModel: String?
+
+    public init(
+        contextWindow: Int? = nil,
+        textEndpoint: String? = nil,
+        imageEndpoint: String? = nil,
+        imageModel: String? = nil,
+    ) {
+        self.contextWindow = contextWindow
+        self.textEndpoint = textEndpoint
+        self.imageEndpoint = imageEndpoint
+        self.imageModel = imageModel
+    }
+
+    /// Nothing tuned: the saved configuration's own values are used, as
+    /// they were before the control existed.
+    public var isEmpty: Bool {
+        contextWindow == nil && textEndpoint == nil && imageEndpoint == nil && imageModel == nil
+    }
+}
+
 public struct AgentOpenRequest: OperationRequest {
     public typealias Response = AgentOpenResponse
     public static let operation = AppOperation.agentOpen
@@ -237,6 +276,8 @@ public struct AgentOpenRequest: OperationRequest {
     public var asksBeforeScreen: Bool?
     public var reasoningEffort: AgentReasoningEffort?
     public var serviceTier: AgentServiceTier?
+    /// What the reader tuned for this model; nil keeps the configuration's.
+    public var tuning: AgentModelTuning?
     /// A first prompt, submitted as soon as the session is open.
     public var prompt: String?
     /// End the session (its task) when the first run finishes: `succeeded`
@@ -267,6 +308,7 @@ public struct AgentOpenRequest: OperationRequest {
         asksBeforeScreen: Bool? = nil,
         reasoningEffort: AgentReasoningEffort? = nil,
         serviceTier: AgentServiceTier? = nil,
+        tuning: AgentModelTuning? = nil,
         prompt: String? = nil,
         closeWhenFinished: Bool? = nil,
         title: String? = nil,
@@ -283,6 +325,7 @@ public struct AgentOpenRequest: OperationRequest {
         self.asksBeforeScreen = asksBeforeScreen
         self.reasoningEffort = reasoningEffort
         self.serviceTier = serviceTier
+        self.tuning = tuning
         self.prompt = prompt
         self.closeWhenFinished = closeWhenFinished
         self.title = title
@@ -337,6 +380,9 @@ public struct AgentPromptRequest: OperationRequest {
     public var profileID: String?
     public var reasoningEffort: AgentReasoningEffort?
     public var serviceTier: AgentServiceTier?
+    /// What the reader tuned for this model; nil keeps the configuration's.
+    /// Sent with every message, so a change applies to the next one.
+    public var tuning: AgentModelTuning?
     public var attachments: [AgentInputAttachment]?
     public var approvalMode: ApprovalMode?
     /// Ask Before Using the Screen (`ScreenConsent`), as the app has it now;
@@ -363,6 +409,7 @@ public struct AgentPromptRequest: OperationRequest {
         profileID: String? = nil,
         reasoningEffort: AgentReasoningEffort? = nil,
         serviceTier: AgentServiceTier? = nil,
+        tuning: AgentModelTuning? = nil,
         approvalMode: ApprovalMode? = nil,
         asksBeforeScreen: Bool? = nil,
         fromSessionID: String? = nil,
@@ -376,6 +423,7 @@ public struct AgentPromptRequest: OperationRequest {
         self.profileID = profileID
         self.reasoningEffort = reasoningEffort
         self.serviceTier = serviceTier
+        self.tuning = tuning
         self.attachments = attachments
         self.approvalMode = approvalMode
         self.asksBeforeScreen = asksBeforeScreen

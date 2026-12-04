@@ -595,6 +595,7 @@ final class ChatRuntime {
                 profileID: selection?.profileID,
                 reasoningEffort: selection?.effort,
                 serviceTier: selection?.tier,
+                tuning: selection.flatMap(ModelTuningStore.tuning(for:)),
                 approvalMode: AgentPermissions.mode,
                 asksBeforeScreen: AgentPermissions.asksBeforeScreen,
             ),
@@ -804,6 +805,7 @@ final class ChatRuntime {
             asksBeforeScreen: AgentPermissions.asksBeforeScreen,
             reasoningEffort: selected?.effort,
             serviceTier: selected?.tier,
+            tuning: selected.flatMap(ModelTuningStore.tuning(for:)),
         )
         if request.temporaryID != nil {
             try DataFolder.app.makeLevels(to: DataFolder.app.root.appendingPathComponent("Temporary/" + id.uuidString))

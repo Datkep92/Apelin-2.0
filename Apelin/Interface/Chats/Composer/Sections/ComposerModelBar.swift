@@ -30,10 +30,18 @@ final class ComposerModelBar: ComposerSectionView {
         text: String(localized: "Models"),
         image: UIImage(systemName: "list.bullet"),
     )
+    /// The settings of the model shown: its context window, the endpoints its
+    /// words and pictures go to, and its image model — per model, so a figure
+    /// set here never reaches another, and never leaves this device.
+    private let configButton = ComposerBlockButton(
+        text: String(localized: "Model Settings"),
+        image: UIImage(systemName: "slider.horizontal.3"),
+    )
     var onEffortChanged: ((AgentReasoningEffort?) -> Void)?
     var onTierChanged: ((AgentServiceTier?) -> Void)?
     var onRetry: (() -> Void)?
     var onModelsTapped: (() -> Void)?
+    var onConfigTapped: (() -> Void)?
     /// The key the reader picked, which sends the model shown from now on.
     var onKeyChanged: ((AgentAccount) -> Void)?
     private var keyIDs: [String] = []
@@ -44,7 +52,7 @@ final class ComposerModelBar: ComposerSectionView {
 
     override func initializeViews() {
         super.initializeViews()
-        for control in [button, keyButton, effortButton, tierButton, modelsButton, retryButton, stopButton] {
+        for control in [button, keyButton, effortButton, tierButton, modelsButton, configButton, retryButton, stopButton] {
             addSubview(control)
         }
         keyButton.showsMenuAsPrimaryAction = true
@@ -58,6 +66,10 @@ final class ComposerModelBar: ComposerSectionView {
         setControl(modelsButton, visible: true)
         modelsButton.accessibilityLabel = String(localized: "Manage Models")
         modelsButton.addAction(UIAction { [weak self] _ in self?.onModelsTapped?() }, for: .touchUpInside)
+        configButton.tintColor = .secondaryLabel
+        setControl(configButton, visible: true)
+        configButton.accessibilityLabel = String(localized: "Model Settings")
+        configButton.addAction(UIAction { [weak self] _ in self?.onConfigTapped?() }, for: .touchUpInside)
         retryButton.tintColor = .systemOrange
         retryButton.borderColor = .systemOrange.withAlphaComponent(0.5)
         setControl(retryButton, visible: false)
@@ -227,7 +239,7 @@ final class ComposerModelBar: ComposerSectionView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let secondaryControls = [keyButton, effortButton, tierButton, modelsButton, retryButton, stopButton]
+        let secondaryControls = [keyButton, effortButton, tierButton, modelsButton, configButton, retryButton, stopButton]
         let spacing: CGFloat = 8
         let modelMin: CGFloat = 44
         let visibleSecondaries = secondaryControls.filter(\.isUserInteractionEnabled)
@@ -251,7 +263,7 @@ final class ComposerModelBar: ComposerSectionView {
         if bounds.width > (modelWidth + otherWidth + spacing) {
             x = (bounds.width - modelWidth - otherWidth) / 2
         }
-        for control in [button, keyButton, effortButton, tierButton, modelsButton, retryButton, stopButton] {
+        for control in [button, keyButton, effortButton, tierButton, modelsButton, configButton, retryButton, stopButton] {
             let width = control === button ? modelWidth : control.intrinsicContentSize.width
             control.frame = directionalFrame(
                 CGRect(x: x, y: 0, width: width, height: control.intrinsicContentSize.height),

@@ -103,6 +103,7 @@ final class ChatController: UIViewController {
     private var readingPlace: (row: ChatMessage.ID, fraction: CGFloat)?
     private var lastLayoutWidth: CGFloat = 0
     private var modelLoader: Task<Void, Never>?
+    private var tuningLoader: Task<Void, Never>?
     private var selectionCheck: Task<Void, Never>?
     private var attachmentImport: ComposerAttachmentImport?
     private var modelButton: UIButton {
@@ -196,6 +197,7 @@ final class ChatController: UIViewController {
             Task { await self?.runtime.retryFailedMessage(id) }
         }
         composer.modelBar.onModelsTapped = { [weak self] in self?.showModelActivation() }
+        composer.modelBar.onConfigTapped = { [weak self] in self?.showModelTuning() }
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(updateModelSelection),
@@ -1012,6 +1014,40 @@ final class ChatController: UIViewController {
                 guard !Task.isCancelled, presentedViewController == nil else { return }
                 presentNotice(title: "Accounts Unavailable", message: error.readableMessage)
             }
+        }
+    }
+
+    /// Opens `ModelTuningController` for the model the composer sends with:
+    /// its context window, the endpoints its words and pictures go to, and
+    /// its image model — set without leaving the conversation, and kept to
+    /// that model. What the saved configuration says is read first so each
+    /// field can show it without the reader typing anything.
+    private func showModelTuning() {
+        guard presentedViewController == nil else { return }
+        guard let selection = barSelection else {
+            presentNotice(
+                title: "Model Settings",
+                message: "Choose a model first, then open its settings.",
+            )
+            return
+        }
+        tuningLoader?.cancel()
+        tuningLoader = Task { [weak self] in
+            guard let self else { return }
+            let configuration = try? await ApelinService.app.agentAPIConfiguration(
+                provider: selection.provider,
+                profileID: selection.profileID,
+            )
+            guard !Task.isCancelled, presentedViewController == nil else { return }
+            let page = ModelTuningController(
+                selection: selection,
+                tuning: ModelTuningStore.tuning(for: selection),
+                configuration: configuration?.values ?? [:],
+            )
+            page.onSave = { tuned in
+                ModelTuningStore.set(tuned, for: selection)
+            }
+            presentPageAsFormSheet(page)
         }
     }
 }
