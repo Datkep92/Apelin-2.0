@@ -104,6 +104,18 @@ public actor SessionPlan {
         return next
     }
 
+    /// Forgets the plan on the model's own word: a `plan_update` sent with no
+    /// steps does what the user's Clear does, and says so in the log the same
+    /// way. Answers whether there was a plan to clear.
+    @discardableResult
+    public func clear() async -> Bool {
+        guard plan != nil else { return false }
+        plan = nil
+        await save(nil)
+        await record(.planCleared)
+        return true
+    }
+
     /// What the user asked for in the bar. Answers the plan as it stands
     /// afterwards: nil once cleared, and nil for a session that never had
     /// one.
@@ -111,9 +123,7 @@ public actor SessionPlan {
     public func apply(_ action: AgentPlanAction) async -> AgentPlan? {
         guard let current = plan else { return nil }
         if action == .clear {
-            plan = nil
-            await save(nil)
-            await record(.planCleared)
+            await clear()
             return nil
         }
         var next = current

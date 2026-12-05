@@ -95,4 +95,9 @@ struct PlanArgumentsTests {
         #expect(answer.contains("[!] 1. A [a] — the build stopped at a write error"))
         #expect(answer.contains("[-] 2. B [b] — the user settled it another way"))
     }
+
+    @Test
+    func `no steps is read as none, which the tool clears the plan with`() throws {
+        #expect(try PlanArguments.steps(in: ["steps": []]).isEmpty)
+    }
 }

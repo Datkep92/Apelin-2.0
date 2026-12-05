@@ -414,8 +414,9 @@ final class ChatPlanBar: UIView {
         guard isExpanded else { return }
 
         // Completed (done) steps first, so finished work sits at the top and
-        // the step now running leads the rest. Each row keeps its original
-        // step number for updates and detail sheets.
+        // the work still to do — the step now running among it — keeps its
+        // own order below. Each row keeps its original step number for
+        // updates and detail sheets, so the numbers need not run in order.
         var renderedButtons: [UIButton] = []
         for (index, step) in plan.steps.enumerated() {
             let button = UIButton(type: .system)

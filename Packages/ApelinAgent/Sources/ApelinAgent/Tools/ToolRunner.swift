@@ -442,9 +442,16 @@ actor ToolRunner {
             // No host request either: the plan is the session's own record.
             // It is written here, the `plan` event goes to the log with the
             // rest, and a broken rule comes back to the model as the tool's
-            // error, saying what to write instead.
+            // error, saying what to write instead. No steps at all is the one
+            // way the model forgets the plan — what the user's Clear does.
             guard let plan else { throw ToolDeniedError(message: "This session has no plan.") }
             let steps = try PlanArguments.steps(in: arguments)
+            if steps.isEmpty {
+                let had = await plan.clear()
+                return text(had
+                    ? "Plan cleared: this conversation is on no plan now. Write a new one with plan_update when the next work begins."
+                    : "There was no plan to clear.")
+            }
             do {
                 return text(PlanArguments.answer(try await plan.update(steps)))
             } catch let violation as AgentPlanViolation {

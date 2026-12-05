@@ -9,7 +9,8 @@ import KWWKAI
 /// (`SessionPlan`): these are only the two translations at the tool's edge.
 enum PlanArguments {
     /// The steps, in the order sent. A step is `pending` when it names no
-    /// status, which is how a plan is written before any of it is done.
+    /// status, which is how a plan is written before any of it is done. An
+    /// empty list is read as none, which the tool turns into clearing the plan.
     static func steps(in arguments: JSONValue) throws -> [AgentPlanStep] {
         guard case let .object(fields) = arguments, case let .array(items)? = fields["steps"] else {
             throw ToolArgumentError("plan_update needs steps: the whole plan, an array of steps, each with id, title and status.")

@@ -244,6 +244,17 @@ struct SessionPlanTests {
     }
 
     @Test
+    func `the model clears its own plan with no steps`() async throws {
+        let (plan, log) = makePlan()
+        _ = try await plan.update([step("read", "Read ToolRunner")])
+        #expect(await plan.clear() == true)
+        #expect(await plan.current() == nil)
+        #expect(log.all.last == .planCleared)
+        #expect(await plan.clear() == false, "there is nothing left to clear")
+        #expect(log.all.count == 2, "a second clear writes nothing")
+    }
+
+    @Test
     func `a session that never had a plan answers none`() async throws {
         let (plan, log) = makePlan()
         let current = await plan.current()

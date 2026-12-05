@@ -16,7 +16,9 @@ public struct AgentPlan: Codable, Sendable, Hashable {
     public var steps: [AgentPlanStep]
     /// Whether the plan is going, stopped by the user, or ended.
     public var state: AgentPlanState
-    /// How many times the plan was written; the bar ignores an older one.
+    /// How many times the plan was written: the app draws the last `plan`
+    /// event in the session's log, so this is a record of the writing, not
+    /// what decides which plan stands.
     public var revision: Int
     public var updatedAt: Date
 
