@@ -1,6 +1,7 @@
 import ListViewKit
 import Litext
 import MarkdownView
+import OSLog
 import UIKit
 
 /// User messages use FlowDown's trailing, accent-tinted bubble geometry.
@@ -74,11 +75,17 @@ final class ChatMessageRow: ListRowView {
     var onDoubleTap: ((ChatMessage) -> Void)?
     private let longPress = UILongPressGestureRecognizer(target: self, action: #selector(handleLongPress(_:)))
     private let doubleTap = UITapGestureRecognizer(target: self, action: #selector(handleDoubleTap(_:)))
+    /// Lets these run beside a selectable label's own recognisers, so a press
+    /// on a user message's words is the message's, not a text selection.
+    private let gestures = MessageGestureDelegate()
     /// The last message `show` set, while the row is on screen: the long
     /// press runs on it, who is receiving it.
     private var shownMessage: ChatMessage?
     private static let sizingMarkdown = ChatMarkdownView()
     private static let sizingLabel = TextLabelView()
+    /// What a press on a message did, for `apelin_log_read` while a gesture
+    /// is being checked on the device.
+    static let gestureLog = Logger(subsystem: "wiki.qaq.apelin", category: "chat")
     var onAttachmentLayoutChanged: (() -> Void)?
     var onPreview: ((ComposerAttachment) -> Void)?
     var onPreviewImages: (([ComposerAttachment], UUID) -> Void)?
@@ -99,6 +106,8 @@ final class ChatMessageRow: ListRowView {
         addGestureRecognizer(longPress)
         doubleTap.numberOfTapsRequired = 2
         addGestureRecognizer(doubleTap)
+        longPress.delegate = gestures
+        doubleTap.delegate = gestures
         senderLabel.font = Self.senderFont
         senderLabel.adjustsFontForContentSizeCategory = true
         senderLabel.textColor = .secondaryLabel
@@ -165,8 +174,6 @@ final class ChatMessageRow: ListRowView {
         attachments = []
         attachmentsView.show([], trailing: false, animated: false)
         onAttachmentLayoutChanged = nil
-        onLongPress = nil
-        onDoubleTap = nil
         onPreview = nil
         onPreviewImages = nil
         onOpenURL = nil
@@ -176,6 +183,7 @@ final class ChatMessageRow: ListRowView {
     /// and its send again, and the rest.
     @objc private func handleLongPress(_ gesture: UILongPressGestureRecognizer) {
         guard gesture.state == .ended else { return }
+        ChatMessageRow.gestureLog.notice("message press: long press on \(String(describing: shownMessage?.role))")
         guard let message = shownMessage, message.role == .user else { return }
         onLongPress?(message)
     }
@@ -183,6 +191,7 @@ final class ChatMessageRow: ListRowView {
     /// A double tap on a user message: copied at once, no menu.
     @objc private func handleDoubleTap(_ gesture: UITapGestureRecognizer) {
         guard gesture.state == .ended else { return }
+        ChatMessageRow.gestureLog.notice("message press: double tap on \(String(describing: shownMessage?.role))")
         guard let message = shownMessage, message.role == .user else { return }
         onDoubleTap?(message)
     }
@@ -192,8 +201,12 @@ final class ChatMessageRow: ListRowView {
         isUser = message.role == .user
         label.attributedText = Self.attributedText(message.text)
         // A user message's own actions are the row's: its words are not
-        // selectable, so a long press opens them instead of a text selection.
+        // selectable, and the label's own recognisers go quiet, so a press on
+        // them reaches the row instead of starting a text selection.
         label.isSelectable = !isUser
+        for recognizer in label.gestureRecognizers ?? [] {
+            recognizer.isEnabled = !isUser
+        }
         label.accessibilityLabel = message.text
         // A message the run has not taken yet waits faded, and settles in
         // place once it does.
@@ -395,5 +408,16 @@ extension ChatMessageRow: TextLabelViewDelegate {
         suggestedActions: [UIMenuElement],
     ) -> UIMenu? {
         ChatSelectionMenu.menu(for: label, selection: selection, suggestedActions: suggestedActions)
+    }
+}
+
+/// Lets a row's own recognisers run beside the ones a selectable text label
+/// installed for itself (`ChatMessageRow`'s long press and double tap).
+private final class MessageGestureDelegate: NSObject, UIGestureRecognizerDelegate {
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer,
+    ) -> Bool {
+        true
     }
 }
