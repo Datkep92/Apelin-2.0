@@ -198,6 +198,7 @@ final class ChatController: UIViewController {
         }
         composer.modelBar.onModelsTapped = { [weak self] in self?.showModelActivation() }
         composer.modelBar.onConfigTapped = { [weak self] in self?.showModelTuning() }
+        composer.modelBar.onContextTapped = { [weak self] in self?.showChatContext() }
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(updateModelSelection),
@@ -656,6 +657,7 @@ final class ChatController: UIViewController {
             showPlan()
             let transcript = runtime.transcript(chat.id)
             updateMessages(transcript.messages)
+            composer.modelBar.setContext(transcript.contextUsage)
             quietWatch.wake(at: transcript.quietDeadline) { [weak self] in self?.refreshRuntime() }
             if summary.isWorking != chat.isWorking {
                 // the session stopped (or came back) with no event that redraws the request
@@ -1052,6 +1054,22 @@ final class ChatController: UIViewController {
             }
             presentPageAsFormSheet(page)
         }
+    }
+
+    /// The figures behind the composer's context ring: what the last request
+    /// counted and the room its model left, with the compaction the chat's
+    /// menu also offers. A conversation no model has answered yet has no
+    /// figures, and the ring is not tappable then.
+    private func showChatContext() {
+        guard presentedViewController == nil, let id = chat?.id else { return }
+        let page = ChatContextController(
+            usage: runtime.transcript(id).contextUsage,
+            canCompact: runtime.canCompact(id),
+        ) { [weak self] in
+            guard let self else { return }
+            ChatActions.compactContext(id, runtime: self.runtime, from: self)
+        }
+        presentPageAsFormSheet(page)
     }
 }
 

@@ -53,7 +53,11 @@ struct ChatTranscript {
     /// read, how much of that prompt its cache answered, and the window the
     /// run's model answers within with the share of it the session compacts at,
     /// from its `usage`. Nil before the first one and once the run has ended.
-    private var usage: ProviderUsage?
+    private var usage: ChatContextUsage?
+    /// The last count the conversation heard, kept after its run ends: the
+    /// context ring in the composer draws it, and the sheet behind that ring
+    /// lists it, until the next request answers with a count of its own.
+    private(set) var contextUsage: ChatContextUsage?
     /// Where the message streaming now began among `rows`, and the row it
     /// answered then, from its `messageStarted` until anything but its
     /// stream comes: a `messageDiscarded` (kwwk asks for it again) takes
@@ -277,13 +281,17 @@ struct ChatTranscript {
                 if let input = payload?["input"]?.doubleValue.map({ Int($0) }),
                    let read = payload?["cacheRead"]?.doubleValue.map({ Int($0) })
                 {
-                    usage = ProviderUsage(
+                    let counted = ChatContextUsage(
                         input: input,
                         cacheRead: read,
+                        output: payload?["output"]?.doubleValue.map { Int($0) } ?? 0,
+                        cacheWrite: payload?["cacheWrite"]?.doubleValue.map { Int($0) } ?? 0,
                         contextWindow: payload?["contextWindow"]?.doubleValue.map { Int($0) },
                         compactThreshold: payload?["compactThreshold"]?.doubleValue,
-                        windowEstimated: ProviderUsage.isEstimate(payload?["windowSource"]?.stringValue),
+                        windowEstimated: ChatContextUsage.isEstimate(payload?["windowSource"]?.stringValue),
                     )
+                    usage = counted
+                    contextUsage = counted
                 }
             case "finished":
                 finishThinking(at: event.time)
@@ -704,27 +712,4 @@ struct ChatTranscript {
 }
 
 /// What the provider itself counted for a run's latest request, with the room
-/// the run's model left: the share of its window at which the session compacts
-/// the conversation is the agent's own figure, read from its `usage` record.
-private struct ProviderUsage {
-    /// The prompt the provider read, without the part its cache answered.
-    var input: Int
-    /// The part of that prompt the provider's cache answered.
-    var cacheRead: Int
-    /// The prompt size the run's model answers within, when the agent said it.
-    var contextWindow: Int?
-    /// The share of that window at which the session compacts the
-    /// conversation, when the agent said it.
-    var compactThreshold: Double?
-    /// Whether that window is a guess the footer marks with `~`: the reader
-    /// typed it, or the model's own stand-in answered. A figure the endpoint
-    /// published, or one it taught by refusing a prompt, is not a guess, and so
-    /// is a log written before the source travelled.
-    var windowEstimated: Bool = false
-
-    /// Whether the agent's own name for the figure's source is a guess
-    /// (`ModelContextWindow.Source.estimated`, by its wire name).
-    static func isEstimate(_ source: String?) -> Bool {
-        source == "declared" || source == "default"
-    }
-}
+/// the run's model left, lives in `ChatContextUsage`.

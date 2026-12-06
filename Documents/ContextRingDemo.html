@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Apelin — Nút tròn ngữ cảnh phiên chat (bản duyệt)</title>
+<style>
+  :root{
+    --blue:#0A84FF; --orange:#FF9F0A; --red:#FF453A; --green:#30D158;
+    --bg:#F2F2F7; --page:#E5E5EA;
+    --card:rgba(255,255,255,.86); --bar:rgba(249,249,249,.92);
+    --label:#1C1C1E; --secondary:#636366; --tertiary:#8E8E93;
+    --sep:rgba(60,60,67,.16); --track:rgba(120,120,128,.20);
+    --fill:rgba(120,120,128,.14); --bubbleMe:#0A84FF;
+    --shadow:0 10px 30px rgba(0,0,0,.12);
+  }
+  @media (prefers-color-scheme:dark){
+    :root{
+      --bg:#000; --page:#1C1C1E;
+      --card:rgba(28,28,30,.92); --bar:rgba(22,22,24,.94);
+      --label:#F5F5F7; --secondary:#AEAEB2; --tertiary:#636366;
+      --sep:rgba(255,255,255,.12); --track:rgba(255,255,255,.16);
+      --fill:rgba(255,255,255,.10); --shadow:0 10px 30px rgba(0,0,0,.5);
+    }
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;font-family:-apple-system,"SF Pro Text",system-ui,sans-serif}
+  body{background:linear-gradient(180deg,var(--bg),var(--page));color:var(--label);padding:20px 16px 60px;min-height:100vh}
+  header{max-width:1120px;margin:0 auto 22px}
+  h1{font-size:21px;margin:0 0 6px;font-weight:700}
+  .intro{color:var(--secondary);font-size:13px;line-height:1.55;margin:0;max-width:760px}
+  .row{display:flex;gap:22px;flex-wrap:wrap;justify-content:center;align-items:flex-start;max-width:1120px;margin:0 auto}
+  .item{width:340px}
+  .cap{font-size:14px;font-weight:650;margin:0 0 3px}
+  .cap em{font-style:normal;color:var(--tertiary);font-weight:500;font-size:12.5px}
+  .sub{font-size:12.5px;color:var(--secondary);line-height:1.5;margin:0 0 10px;min-height:38px}
+
+  /* ---------- phone ---------- */
+  .phone{
+    position:relative;border-radius:36px;overflow:hidden;background:var(--bg);
+    border:1px solid var(--sep);box-shadow:var(--shadow);
+    height:660px;display:flex;flex-direction:column;
+  }
+  .status{height:26px;display:flex;align-items:center;justify-content:space-between;padding:0 20px;font-size:11px;font-weight:600;color:var(--label)}
+  .nav{
+    display:flex;align-items:center;gap:10px;padding:6px 14px 10px;
+    background:var(--bar);border-bottom:1px solid var(--sep);
+  }
+  .nav .back{color:var(--blue);font-size:17px;flex:none}
+  .nav .t{flex:1;min-width:0}
+  .nav .t b{display:block;font-size:14px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .nav .t span{display:block;font-size:11px;color:var(--secondary);margin-top:1px}
+  .nav .dots{color:var(--tertiary);font-size:16px;flex:none}
+
+  .chat{flex:1;overflow:hidden;padding:12px 12px 4px;display:flex;flex-direction:column;gap:9px}
+  .b{max-width:80%;padding:8px 12px;border-radius:16px;font-size:13px;line-height:1.45}
+  .b.me{align-self:flex-end;background:var(--bubbleMe);color:#fff;border-bottom-right-radius:5px}
+  .b.ai{align-self:flex-start;background:var(--fill);border-bottom-left-radius:5px}
+  .b.tool{align-self:flex-start;background:transparent;border:1px solid var(--sep);color:var(--secondary);font-size:12px;border-radius:11px;padding:6px 10px}
+  .summary{align-self:flex-start;font-size:11px;color:var(--tertiary);padding-left:2px}
+  .summary b{color:var(--secondary);font-weight:600}
+
+  /* composer */
+  .composer-wrap{padding:6px 10px 12px;background:var(--bg)}
+  .composer{
+    display:flex;align-items:flex-end;gap:9px;padding:7px 8px 7px 12px;border-radius:23px;
+    background:var(--card);border:1px solid var(--sep);box-shadow:0 2px 10px rgba(0,0,0,.06);
+  }
+  .field{flex:1;font-size:13.5px;color:var(--tertiary);padding:8px 0}
+  .plus{width:26px;height:26px;border-radius:13px;background:var(--fill);color:var(--secondary);display:grid;place-items:center;font-size:15px;flex:none;margin-bottom:1px}
+  .send{width:30px;height:30px;border-radius:15px;background:var(--blue);display:grid;place-items:center;flex:none}
+  .send i{display:block;width:0;height:0;border-left:7px solid #fff;border-top:5px solid transparent;border-bottom:5px solid transparent;margin-left:2px}
+
+  /* ---------- the ring ---------- */
+  .ring{position:relative;display:inline-grid;place-items:center;flex:none;cursor:pointer}
+  .ring svg{position:absolute;inset:0;transform:rotate(-90deg)}
+  .ring .pct{font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.3px;line-height:1}
+  svg circle{fill:none;stroke-width:2.6}
+  svg circle.tr{stroke:var(--track)}
+  svg circle.bar{stroke:var(--blue);stroke-linecap:round}
+  .ring.warn svg circle.bar{stroke:var(--orange)} .ring.warn .pct{color:var(--orange)}
+  .ring.danger svg circle.bar{stroke:var(--red)} .ring.danger .pct{color:var(--red)}
+  .ring.s22{width:22px;height:22px} .ring.s22 .pct{font-size:8.5px}
+  .ring.s28{width:28px;height:28px} .ring.s28 .pct{font-size:9.5px}
+  .ring.s30{width:30px;height:30px}
+  .ring.bare .pct{display:none}
+  .ring.hollow svg circle.bar{display:none}
+
+  /* ---------- pill button row inside composer ---------- */
+  .pills{display:flex;gap:7px;align-items:center;padding:7px 4px 1px 4px;overflow:hidden}
+  .pill{
+    display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 9px;border-radius:13px;
+    background:var(--fill);color:var(--label);font-size:11.5px;font-weight:600;white-space:nowrap;flex:none;
+  }
+  .pill i{font-style:normal;font-size:11px;color:var(--secondary);line-height:1}
+  .pill.grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;justify-content:flex-start}
+  .composer.tall{flex-direction:column;align-items:stretch;gap:0;padding:6px 8px 8px}
+  .composer.tall .top{display:flex;align-items:flex-end;gap:9px;padding:1px 0 0 4px}
+  .composer.tall .top .field{flex:1}
+
+  /* ---------- sheets ---------- */
+  .panel{max-width:1120px;margin:56px auto 0}
+  .panel h2{font-size:16px;margin:0 0 4px}
+  .panel p{font-size:12.5px;color:var(--secondary);margin:0 0 14px;line-height:1.5}
+  .sheet{width:340px;border-radius:18px;overflow:hidden;background:var(--card);border:1px solid var(--sep);box-shadow:var(--shadow)}
+  .sheet .hd{padding:13px 16px 9px;border-bottom:1px solid var(--sep)}
+  .sheet .hd b{font-size:14px}
+  .sheet .hd span{display:block;font-size:11.5px;color:var(--secondary);margin-top:3px}
+  .sheet .r{display:flex;justify-content:space-between;gap:12px;padding:9px 16px;font-size:13px;border-bottom:1px solid var(--sep)}
+  .sheet .r:last-of-type{border-bottom:0}
+  .sheet .r span{color:var(--label)} .sheet .r b{font-weight:600;font-variant-numeric:tabular-nums}
+  .sheet .r b.dim{color:var(--secondary);font-weight:500}
+  .sheet .act{padding:12px 16px;text-align:center;color:var(--blue);font-weight:650;font-size:13.5px;border-top:1px solid var(--sep)}
+  .bar-demo{display:flex;align-items:center;gap:14px;flex-wrap:wrap;background:var(--card);border:1px solid var(--sep);border-radius:16px;padding:14px 18px;box-shadow:var(--shadow)}
+  .state{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--secondary)}
+  .k{font-size:12.5px;color:var(--secondary);line-height:1.6;max-width:760px;margin:26px auto 0}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Apelin — nút tròn ngữ cảnh phiên chat</h1>
+  <p class="intro">
+    Bản minh hoạ để duyệt. Vòng cung = phần ngữ cảnh đã dùng (token của lượt vừa rồi ÷ cửa sổ ngữ cảnh của model).
+    Xanh khi còn thoải mái, cam khi gần mức tự nén, đỏ khi sắp tràn; bấm vào mở bảng chi tiết.
+  </p>
+</header>
+
+<div class="row">
+
+  <!-- 1 -->
+  <div class="item">
+    <p class="cap">① Trong ô nhập, trái nút gửi <em>· giống Claude desktop</em></p>
+    <p class="sub">22 điểm, số % ở giữa. Luôn thấy, không chiếm chỗ.</p>
+    <div class="phone">
+      <div class="status"><span>23:51</span><span>Sóng · Wi‑Fi · 100%</span></div>
+      <div class="nav">
+        <span class="back">‹</span>
+        <div class="t"><b>Xây dựng plugin</b><span>mô hình · 42k / 1M</span></div>
+        <span class="dots">⋯</span>
+      </div>
+      <div class="chat">
+        <div class="b me">Thêm cổng kiểm tra đường dẫn launchd giúp tôi.</div>
+        <div class="b ai">Đã thêm và chạy bộ kiểm — 10/10 xanh.</div>
+        <div class="b tool">✻ Đã dùng 3 công cụ · 12 giây</div>
+        <div class="summary"><b>82%</b> từ cache · Ngữ cảnh 42k / 1M</div>
+      </div>
+      <div class="composer-wrap">
+        <div class="composer">
+          <span class="plus">＋</span>
+          <div class="field">Nhập tin nhắn…</div>
+          <div class="ring s22" title="42% ngữ cảnh">
+            <svg viewBox="0 0 22 22"><circle class="tr" cx="11" cy="11" r="9"></circle><circle class="bar" cx="11" cy="11" r="9" stroke-dasharray="56.5" stroke-dashoffset="32.8"></circle></svg>
+            <span class="pct">42</span>
+          </div>
+          <div class="send"><i></i></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2 -->
+  <div class="item">
+    <p class="cap">② Trên thanh tiêu đề <em>· giống Codex</em></p>
+    <p class="sub">28 điểm cạnh tên phiên, dòng phụ ghi “42k / 1M”.</p>
+    <div class="phone">
+      <div class="status"><span>23:51</span><span>Sóng · Wi‑Fi · 100%</span></div>
+      <div class="nav">
+        <span class="back">‹</span>
+        <div class="t"><b>Xây dựng plugin</b><span>mô hình · 42k / 1M</span></div>
+        <div class="ring s28" title="42% ngữ cảnh">
+          <svg viewBox="0 0 28 28"><circle class="tr" cx="14" cy="14" r="12"></circle><circle class="bar" cx="14" cy="14" r="12" stroke-dasharray="75.4" stroke-dashoffset="43.7"></circle></svg>
+          <span class="pct">42%</span>
+        </div>
+        <span class="dots">⋯</span>
+      </div>
+      <div class="chat">
+        <div class="b me">Thêm cổng kiểm tra đường dẫn launchd giúp tôi.</div>
+        <div class="b ai">Đã thêm và chạy bộ kiểm — 10/10 xanh.</div>
+        <div class="b tool">✻ Đã dùng 3 công cụ · 12 giây</div>
+        <div class="summary"><b>82%</b> từ cache · Ngữ cảnh 42k / 1M</div>
+      </div>
+      <div class="composer-wrap">
+        <div class="composer">
+          <span class="plus">＋</span>
+          <div class="field">Nhập tin nhắn…</div>
+          <div class="send"><i></i></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3 -->
+  <div class="item">
+    <p class="cap">③ Vòng trần, không số <em>· gọn nhất</em></p>
+    <p class="sub">30 điểm, chỉ vòng cung đổi màu; chạm mới hiện số.</p>
+    <div class="phone">
+      <div class="status"><span>23:51</span><span>Sóng · Wi‑Fi · 100%</span></div>
+      <div class="nav">
+        <span class="back">‹</span>
+        <div class="t"><b>Xây dựng plugin</b><span>mô hình</span></div>
+        <span class="dots">⋯</span>
+      </div>
+      <div class="chat">
+        <div class="b me">Thêm cổng kiểm tra đường dẫn launchd giúp tôi.</div>
+        <div class="b ai">Đã thêm và chạy bộ kiểm — 10/10 xanh.</div>
+        <div class="b tool">✻ Đã dùng 3 công cụ · 12 giây</div>
+        <div class="summary"><b>82%</b> từ cache · Ngữ cảnh 42k / 1M</div>
+      </div>
+      <div class="composer-wrap">
+        <div class="composer">
+          <span class="plus">＋</span>
+          <div class="field">Nhập tin nhắn…</div>
+          <div class="ring s30 bare" title="42% ngữ cảnh">
+            <svg viewBox="0 0 30 30"><circle class="tr" cx="15" cy="15" r="13"></circle><circle class="bar" cx="15" cy="15" r="13" stroke-dasharray="81.7" stroke-dashoffset="47.4"></circle></svg>
+          </div>
+          <div class="send"><i></i></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="panel" style="margin-top:46px">
+  <h2>④ Vòng tròn nằm trong hàng nút bấm <span>— Sếp chọn hướng này</span></h2>
+  <p>Ô nhập có thêm hàng nút viên bên dưới: chọn model, mức suy nghĩ, tốc độ, danh sách model, cài đặt model.
+     Vòng ngữ cảnh đứng cùng hàng, sát mép phải — nó là một nút như các nút kia, chỉ khác là vẽ vòng thay vì chữ.</p>
+  <div class="row" style="justify-content:flex-start">
+
+    <!-- 4a: ring at the end of the row -->
+    <div class="item">
+      <p class="cap">④a Vòng ở cuối hàng <em>· 26 điểm, bằng chiều cao nút</em></p>
+      <p class="sub">Đọc như một nút cuối dãy; cả hàng thẳng một đường cơ sở.</p>
+      <div class="phone">
+        <div class="status"><span>23:58</span><span>Sóng · Wi‑Fi · 100%</span></div>
+        <div class="nav"><span class="back">‹</span><div class="t"><b>Xây dựng plugin</b><span>mô hình · 42k / 1M</span></div><span class="dots">⋯</span></div>
+        <div class="chat">
+          <div class="b me">Thêm cổng kiểm tra đường dẫn launchd giúp tôi.</div>
+          <div class="b ai">Đã thêm và chạy bộ kiểm — 10/10 xanh.</div>
+          <div class="b tool">✻ Đã dùng 3 công cụ · 12 giây</div>
+          <div class="summary"><b>82%</b> từ cache · Ngữ cảnh 42k / 1M</div>
+        </div>
+        <div class="composer-wrap">
+          <div class="composer tall">
+            <div class="top">
+              <span class="plus">＋</span>
+              <div class="field">Nhập tin nhắn…</div>
+              <div class="send"><i></i></div>
+            </div>
+            <div class="pills">
+              <span class="pill grow"><i>◎</i> GPT-5.1</span>
+              <span class="pill"><i>◔</i> Cao</span>
+              <span class="pill"><i>list</i> Models</span>
+              <span class="ring s28" title="42% ngữ cảnh">
+                <svg viewBox="0 0 28 28"><circle class="tr" cx="14" cy="14" r="12"></circle><circle class="bar" cx="14" cy="14" r="12" stroke-dasharray="75.4" stroke-dashoffset="43.7"></circle></svg>
+                <span class="pct">42</span>
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4b: ring at the head of the row, before the buttons -->
+    <div class="item">
+      <p class="cap">④b Vòng ở đầu hàng <em>· ngay dưới ô nhập</em></p>
+      <p class="sub">Đứng trước các nút, đọc như “mức ngữ cảnh” rồi mới tới công cụ.</p>
+      <div class="phone">
+        <div class="status"><span>23:58</span><span>Sóng · Wi‑Fi · 100%</span></div>
+        <div class="nav"><span class="back">‹</span><div class="t"><b>Xây dựng plugin</b><span>mô hình · 42k / 1M</span></div><span class="dots">⋯</span></div>
+        <div class="chat">
+          <div class="b me">Thêm cổng kiểm tra đường dẫn launchd giúp tôi.</div>
+          <div class="b ai">Đã thêm và chạy bộ kiểm — 10/10 xanh.</div>
+          <div class="b tool">✻ Đã dùng 3 công cụ · 12 giây</div>
+          <div class="summary"><b>82%</b> từ cache · Ngữ cảnh 42k / 1M</div>
+        </div>
+        <div class="composer-wrap">
+          <div class="composer tall">
+            <div class="top">
+              <span class="plus">＋</span>
+              <div class="field">Nhập tin nhắn…</div>
+              <div class="send"><i></i></div>
+            </div>
+            <div class="pills">
+              <span class="ring s28 warn" title="72% ngữ cảnh">
+                <svg viewBox="0 0 28 28"><circle class="tr" cx="14" cy="14" r="12"></circle><circle class="bar" cx="14" cy="14" r="12" stroke-dasharray="75.4" stroke-dashoffset="21.1"></circle></svg>
+                <span class="pct">72</span>
+              </span>
+              <span class="pill grow"><i>◎</i> GPT-5.1</span>
+              <span class="pill"><i>◔</i> Cao</span>
+              <span class="pill"><i>⚡</i> Nhanh</span>
+              <span class="pill"><i>list</i> Models</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4c: near-full row state with Stop -->
+    <div class="item">
+      <p class="cap">④c Lúc đang chạy <em>· nút Dừng chen vào hàng</em></p>
+      <p class="sub">Vòng cam 72%, các nút phụ tự thu về icon, nút Dừng hiện ra.</p>
+      <div class="phone">
+        <div class="status"><span>23:58</span><span>Sóng · Wi‑Fi · 100%</span></div>
+        <div class="nav"><span class="back">‹</span><div class="t"><b>Xây dựng plugin</b><span>đang trả lời…</span></div><span class="dots">⋯</span></div>
+        <div class="chat">
+          <div class="b me">Thêm cổng kiểm tra đường dẫn launchd giúp tôi.</div>
+          <div class="b ai">Đã thêm và chạy bộ kiểm — 10/10 xanh.</div>
+          <div class="b ai" style="opacity:.6">Đang đọc tệp kiểm tra…</div>
+        </div>
+        <div class="composer-wrap">
+          <div class="composer tall">
+            <div class="top">
+              <span class="plus">＋</span>
+              <div class="field">Nhập tin nhắn…</div>
+              <div class="send" style="background:var(--red)"><i style="border:0;width:8px;height:8px;background:#fff;border-radius:1.5px;margin:0"></i></div>
+            </div>
+            <div class="pills">
+              <span class="pill grow"><i>◎</i> GPT-5.1</span>
+              <span class="pill"><i>◔</i></span>
+              <span class="pill" style="color:var(--red)"><i style="color:var(--red)">■</i> Dừng</span>
+              <span class="ring s28 warn" title="72% ngữ cảnh">
+                <svg viewBox="0 0 28 28"><circle class="tr" cx="14" cy="14" r="12"></circle><circle class="bar" cx="14" cy="14" r="12" stroke-dasharray="75.4" stroke-dashoffset="21.1"></circle></svg>
+                <span class="pct">72</span>
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <p class="k" style="margin-left:0">
+    Nếu hàng nút chật (máy nhỏ, chữ lớn), các nút phụ tự thu về icon như app đang làm — vòng tròn giữ nguyên kích thước,
+    không bao giờ bị đẩy ra ngoài. Chạm vòng mở đúng bảng chi tiết bên dưới; nhấn giữ hiện nhanh “Ngữ cảnh 42k / 1M”.
+  </p>
+</div>
+
+<div class="panel">
+  <h2>Trạng thái của vòng</h2>
+  <p>Đổi màu theo mức đã dùng; chưa có lượt trả lời nào thì vòng để rỗng — không hiện 0%.</p>
+  <div class="bar-demo">
+    <div class="state"><span class="ring s30 bare hollow"><svg viewBox="0 0 30 30"><circle class="tr" cx="15" cy="15" r="13"></circle><circle class="bar" cx="15" cy="15" r="13" stroke-dasharray="0 999"></circle></svg></span> chưa có số liệu</div>
+    <div class="state"><span class="ring s30"><svg viewBox="0 0 30 30"><circle class="tr" cx="15" cy="15" r="13"></circle><circle class="bar" cx="15" cy="15" r="13" stroke-dasharray="81.7" stroke-dashoffset="75.2"></circle></svg></span> 8% · xanh</div>
+    <div class="state"><span class="ring s30"><svg viewBox="0 0 30 30"><circle class="tr" cx="15" cy="15" r="13"></circle><circle class="bar" cx="15" cy="15" r="13" stroke-dasharray="81.7" stroke-dashoffset="47.4"></circle></svg></span> 42% · xanh</div>
+    <div class="state"><span class="ring s30 warn"><svg viewBox="0 0 30 30"><circle class="tr" cx="15" cy="15" r="13"></circle><circle class="bar" cx="15" cy="15" r="13" stroke-dasharray="81.7" stroke-dashoffset="22.9"></circle></svg></span> 72% · cam, sắp nén</div>
+    <div class="state"><span class="ring s30 danger"><svg viewBox="0 0 30 30"><circle class="tr" cx="15" cy="15" r="13"></circle><circle class="bar" cx="15" cy="15" r="13" stroke-dasharray="81.7" stroke-dashoffset="4.9"></circle></svg></span> 94% · đỏ</div>
+  </div>
+</div>
+
+<div class="panel">
+  <h2>Bảng chi tiết khi chạm vào vòng</h2>
+  <p>Hiện tại app chỉ in một dòng chữ nhỏ dưới câu trả lời; phần chi tiết này gom lại một chỗ.</p>
+  <div class="sheet">
+    <div class="hd"><b>Ngữ cảnh phiên</b><span>42k trên 1M token · còn 58%</span></div>
+    <div class="r"><span>Đã dùng</span><b>42%</b></div>
+    <div class="r"><span>Token vào (lượt trước)</span><b>38 210</b></div>
+    <div class="r"><span>Đọc từ cache</span><b>34 002 · 82%</b></div>
+    <div class="r"><span>Token ra</span><b>1 940</b></div>
+    <div class="r"><span>Cửa sổ ngữ cảnh</span><b class="dim">~1M (nhà cung cấp)</b></div>
+    <div class="r"><span>Tự nén khi</span><b>80% · ~800k</b></div>
+    <div class="act">Nén hội thoại ngay</div>
+  </div>
+</div>
+
+<p class="k">
+  Cửa sổ do Sếp tự nhập hoặc do app đoán sẽ có dấu “~” trước số (42k / ~131k) để không nhận là số thật.
+  Số ở giữa vòng luôn là phần trăm làm tròn; VoiceOver đọc “Ngữ cảnh phiên, 42 phần trăm, còn 58 phần trăm”.
+</p>
+
+</body>
+</html>

@@ -42,6 +42,10 @@ final class ComposerModelBar: ComposerSectionView {
     var onRetry: (() -> Void)?
     var onModelsTapped: (() -> Void)?
     var onConfigTapped: (() -> Void)?
+    /// The conversation's context, drawn as a ring at the end of the row: the
+    /// one control here that shows a figure rather than naming a setting.
+    let contextButton = ContextRingButton()
+    var onContextTapped: (() -> Void)?
     /// The key the reader picked, which sends the model shown from now on.
     var onKeyChanged: ((AgentAccount) -> Void)?
     private var keyIDs: [String] = []
@@ -55,6 +59,8 @@ final class ComposerModelBar: ComposerSectionView {
         for control in [button, keyButton, effortButton, tierButton, modelsButton, configButton, retryButton, stopButton] {
             addSubview(control)
         }
+        addSubview(contextButton)
+        contextButton.addAction(UIAction { [weak self] _ in self?.onContextTapped?() }, for: .touchUpInside)
         keyButton.showsMenuAsPrimaryAction = true
         keyButton.tintColor = .secondaryLabel
         setControl(keyButton, visible: false)
@@ -242,8 +248,11 @@ final class ComposerModelBar: ComposerSectionView {
         let secondaryControls = [keyButton, effortButton, tierButton, modelsButton, configButton, retryButton, stopButton]
         let spacing: CGFloat = 8
         let modelMin: CGFloat = 44
+        // The ring keeps its size whatever the row does around it: it has no
+        // title to fold away, and a crowded row takes the width from them.
+        let ring = ContextRingButton.side + spacing
         let visibleSecondaries = secondaryControls.filter(\.isUserInteractionEnabled)
-        let fullOtherWidth = visibleSecondaries.reduce(CGFloat.zero) { $0 + $1.titledIntrinsicWidth + spacing }
+        let fullOtherWidth = visibleSecondaries.reduce(CGFloat.zero) { $0 + $1.titledIntrinsicWidth + spacing } + ring
         let needsCompact = bounds.width < (fullOtherWidth + modelMin + spacing)
         if needsCompact != compactMode {
             compactMode = needsCompact
@@ -254,7 +263,7 @@ final class ComposerModelBar: ComposerSectionView {
         let otherWidth: CGFloat
         if compactMode {
             let iconOnlyWidth: CGFloat = 8 + 16 + 8
-            otherWidth = visibleSecondaries.reduce(CGFloat.zero) { sum, _ in sum + iconOnlyWidth + spacing }
+            otherWidth = visibleSecondaries.reduce(CGFloat.zero) { sum, _ in sum + iconOnlyWidth + spacing } + ring
         } else {
             otherWidth = fullOtherWidth
         }
@@ -263,6 +272,7 @@ final class ComposerModelBar: ComposerSectionView {
         if bounds.width > (modelWidth + otherWidth + spacing) {
             x = (bounds.width - modelWidth - otherWidth) / 2
         }
+        let rowHeight = button.intrinsicContentSize.height
         for control in [button, keyButton, effortButton, tierButton, modelsButton, configButton, retryButton, stopButton] {
             let width = control === button ? modelWidth : control.intrinsicContentSize.width
             control.frame = directionalFrame(
@@ -272,5 +282,16 @@ final class ComposerModelBar: ComposerSectionView {
                 x += width + spacing
             }
         }
+        contextButton.frame = directionalFrame(CGRect(
+            x: x,
+            y: (rowHeight - ContextRingButton.side) / 2,
+            width: ContextRingButton.side,
+            height: ContextRingButton.side,
+        ))
+    }
+
+    /// Takes the conversation's latest count: nil while it has none.
+    func setContext(_ usage: ChatContextUsage?) {
+        contextButton.setUsage(usage)
     }
 }
