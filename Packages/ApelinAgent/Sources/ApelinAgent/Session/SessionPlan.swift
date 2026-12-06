@@ -1,6 +1,22 @@
 import ApelinProtocol
 import Foundation
 
+/// One step's own change, as `plan_update` names it apart from the whole
+/// plan: the step's id, where it now stands, and what says so. It is what a
+/// step moving from `pending` to `running` and then to `done` is sent as, so
+/// the plan grows with the work instead of being rewritten at its ends.
+public struct AgentPlanChange: Sendable, Hashable {
+    public var id: String
+    public var status: AgentPlanStepStatus
+    public var evidence: String?
+
+    public init(id: String, status: AgentPlanStepStatus, evidence: String? = nil) {
+        self.id = id
+        self.status = status
+        self.evidence = evidence
+    }
+}
+
 /// The session's plan, and the only place one is written: the steps of the
 /// work the model is doing, where each one stands, and what it may write
 /// next. The model reaches it through `plan_update`; the user through the
@@ -71,6 +87,47 @@ public actor SessionPlan {
     /// ended step it cannot back. The violation's `message` is what the model
     /// is told.
     public func update(_ steps: [AgentPlanStep]) async throws -> AgentPlan {
+        try await write(steps)
+    }
+
+    /// Moves the steps `changes` names, and only those: the way one step is
+    /// marked `running` the moment its work starts and settled the moment it
+    /// ends, without restating the plan. The same rules hold — an ended step
+    /// never moves, `done` needs evidence naming a tool that ran here — and
+    /// the plan that comes out is written exactly as `update` writes one, so
+    /// the app's plan bar follows each step as it moves.
+    public func change(_ changes: [AgentPlanChange]) async throws -> AgentPlan {
+        guard !changes.isEmpty else {
+            throw AgentPlanViolation(message: "plan_update was sent changes with no step in it: name the step or steps that moved, and where they now stand.")
+        }
+        guard let current = plan else {
+            throw AgentPlanViolation(message: "This conversation is on no plan yet: write the whole plan with steps first, then move one step with changes.")
+        }
+        var steps = current.steps
+        for change in changes {
+            let id = change.id.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let index = steps.firstIndex(where: { $0.id == id }) else {
+                let known = steps.map(\.id).joined(separator: ", ")
+                throw AgentPlanViolation(message: "The plan has no step \"\(id)\" (it has: \(known)). Write the whole plan with steps to add one.")
+            }
+            var step = steps[index]
+            step.status = change.status
+            let evidence = change.evidence?.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let evidence, !evidence.isEmpty {
+                step.evidence = evidence
+            } else if !change.status.isSettled {
+                // What a step being done now carries is where it stands, not
+                // what an earlier state of it said.
+                step.evidence = nil
+            }
+            steps[index] = step
+        }
+        return try await write(steps)
+    }
+
+    /// The one place a plan is written: the rules, the revision, the file
+    /// beside the transcript, and the `plan` event the app's bar follows.
+    private func write(_ steps: [AgentPlanStep]) async throws -> AgentPlan {
         let steps = try AgentPlanRules.validate(steps)
         let previous = plan
         if previous?.state == .paused {

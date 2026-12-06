@@ -255,6 +255,47 @@ struct SessionPlanTests {
     }
 
     @Test
+    func `a step that moves is written on its own, so the bar follows each one`() async throws {
+        let (plan, log) = makePlan()
+        let written = try await plan.update([step("one", "Read ToolRunner"), step("two", "Change it")])
+
+        let running = try await plan.change([AgentPlanChange(id: "two", status: .running)])
+        #expect(running.steps.map(\.status) == [.pending, .running])
+        #expect(running.steps.map(\.title) == ["Read ToolRunner", "Change it"], "a change keeps every title")
+        #expect(running.revision == written.revision + 1)
+
+        await plan.noteRan(.fileRead)
+        let done = try await plan.change([
+            AgentPlanChange(id: "one", status: .running),
+            AgentPlanChange(id: "two", status: .done, evidence: "file_read: showed ToolRunner.swift"),
+        ])
+        #expect(done.steps.map(\.status) == [.running, .done])
+        #expect(done.steps[1].evidence == "file_read: showed ToolRunner.swift")
+        #expect(done.steps[0].evidence == nil, "a step being done now carries nothing from before")
+        // One plan event per transition: that is what the app's bar draws, so
+        // the steps arrive one at a time instead of in one jump at the end.
+        #expect(log.all == [.plan(written), .plan(running), .plan(done)])
+        #expect(log.plans.count == 3, "and each one is the plan a restart reads back")
+    }
+
+    @Test
+    func `a change names a step the plan has, and moves it by the same rules`() async throws {
+        let (plan, _) = makePlan()
+        let noneYet = await refusal { try await plan.change([AgentPlanChange(id: "one", status: .running)]) }
+        #expect(noneYet?.message.contains("no plan") == true, "a step is moved in a plan that exists")
+
+        _ = try await plan.update([step("one", "Read ToolRunner")])
+        let unknown = await refusal { try await plan.change([AgentPlanChange(id: "nope", status: .running)]) }
+        #expect(unknown?.message.contains("nope") == true, "the refusal names the id that is not there")
+
+        let claimed = await refusal { try await plan.change([AgentPlanChange(id: "one", status: .done, evidence: "looks fine")]) }
+        #expect(claimed?.message.contains("tool") == true, "done still needs a tool that ran here")
+
+        let nothing = await refusal { try await plan.change([]) }
+        #expect(nothing != nil, "a change with no step is a call that says nothing")
+    }
+
+    @Test
     func `a session that never had a plan answers none`() async throws {
         let (plan, log) = makePlan()
         let current = await plan.current()

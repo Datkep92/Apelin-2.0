@@ -33,16 +33,55 @@ enum PlanArguments {
         }
     }
 
+    /// Whether the arguments name the whole plan (`steps`), as against a
+    /// step's own change (`changes`). Read before `changes` is applied, so a
+    /// call carrying both is refused rather than half taken.
+    static func carriesSteps(_ arguments: JSONValue) -> Bool {
+        guard case let .object(fields) = arguments else { return false }
+        return fields["steps"] != nil
+    }
+
+    /// The steps `changes` names, or nil when the arguments carry none: the
+    /// mid-plan form of `plan_update`, where only the steps that moved are
+    /// sent and the rest of the plan stands as it was. The plan these land
+    /// on is the session's own (`SessionPlan.change`), which refuses an id
+    /// the plan does not hold.
+    static func changes(in arguments: JSONValue) throws -> [AgentPlanChange]? {
+        guard case let .object(fields) = arguments, case let .array(items)? = fields["changes"] else {
+            return nil
+        }
+        return try items.map { item in
+            guard case let .object(fields) = item else {
+                throw ToolArgumentError("Every step in changes is an object with the id of a step the plan has, and its status.")
+            }
+            guard let id = string(fields["id"]), !id.isEmpty else {
+                throw ToolArgumentError("Every step in changes needs the id of a step the plan already holds.")
+            }
+            guard let raw = string(fields["status"]) else {
+                throw ToolArgumentError("Step \"\(id)\" in changes needs a status: where it now stands.")
+            }
+            guard let status = AgentPlanStepStatus(rawValue: raw) else {
+                throw ToolArgumentError("Step \"\(id)\" has status \"\(raw)\": use one of \(AgentPlanStepStatus.allCases.map(\.rawValue).joined(separator: ", ")).")
+            }
+            return AgentPlanChange(id: id, status: status, evidence: string(fields["evidence"]))
+        }
+    }
+
     /// What the model reads back: the plan as it now stands, one line a
-    /// step, so a wrong status in a long list is visible where it was made.
-    static func answer(_ plan: AgentPlan) -> String {
-        var lines = ["Plan written: \(plan.progressLine)"]
+    /// step, so a wrong status in a long list is visible where it was made —
+    /// and, while steps are left to do, the one line that keeps the bar
+    /// moving with the work instead of at the start and the end of it.
+    static func answer(_ plan: AgentPlan, changed: Bool = false) -> String {
+        var lines = ["\(changed ? "Plan updated" : "Plan written"): \(plan.progressLine)"]
         for (index, step) in plan.steps.enumerated() {
             var line = "\(step.status.mark) \(index + 1). \(step.title) [\(step.id)]"
             if let evidence = step.evidence {
                 line += " — \(evidence)"
             }
             lines.append(line)
+        }
+        if plan.state == .active, plan.steps.contains(where: { !$0.status.isSettled }) {
+            lines.append("Send changes again the moment the next step starts (running) or settles (done, with evidence naming the tool that ran): name only the steps that moved.")
         }
         return lines.joined(separator: "\n")
     }

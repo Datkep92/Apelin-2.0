@@ -445,6 +445,20 @@ actor ToolRunner {
             // error, saying what to write instead. No steps at all is the one
             // way the model forgets the plan — what the user's Clear does.
             guard let plan else { throw ToolDeniedError(message: "This session has no plan.") }
+            // Two forms, never both in one call: `changes` moves the steps
+            // that moved since the last write — how the bar follows the work —
+            // and `steps` writes the whole plan, which is how one is first
+            // written and how it is rewritten for other work.
+            if let changes = try PlanArguments.changes(in: arguments) {
+                guard !PlanArguments.carriesSteps(arguments) else {
+                    throw ToolArgumentError("Send either steps (the whole plan) or changes (the steps that moved), not both.")
+                }
+                do {
+                    return text(PlanArguments.answer(try await plan.change(changes), changed: true))
+                } catch let violation as AgentPlanViolation {
+                    throw ToolDeniedError(message: violation.message)
+                }
+            }
             let steps = try PlanArguments.steps(in: arguments)
             if steps.isEmpty {
                 let had = await plan.clear()

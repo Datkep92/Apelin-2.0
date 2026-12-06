@@ -79,6 +79,7 @@ struct PlanArgumentsTests {
         [x] 1. Read ToolRunner [one] — file_read: 240 lines
         [>] 2. Change it [two]
         [ ] 3. Build [three]
+        Send changes again the moment the next step starts (running) or settles (done, with evidence naming the tool that ran): name only the steps that moved.
         """)
 
         let ended = AgentPlan(
@@ -99,5 +100,58 @@ struct PlanArgumentsTests {
     @Test
     func `no steps is read as none, which the tool clears the plan with`() throws {
         #expect(try PlanArguments.steps(in: ["steps": []]).isEmpty)
+    }
+
+    @Test
+    func `the steps that moved are read apart from the whole plan`() throws {
+        #expect(try PlanArguments.changes(in: ["steps": []]) == nil, "a call without changes carries none")
+        let changes = try PlanArguments.changes(in: [
+            "changes": [
+                ["id": "two", "status": "running"],
+                ["id": "one", "status": "done", "evidence": "file_read: 240 lines"],
+            ],
+        ])
+        #expect(changes?.map(\.id) == ["two", "one"])
+        #expect(changes?.map(\.status) == [.running, .done])
+        #expect(changes?[0].evidence == nil)
+        #expect(changes?[1].evidence == "file_read: 240 lines")
+        #expect(PlanArguments.carriesSteps(["changes": [["id": "one", "status": "running"]]]) == false)
+        #expect(PlanArguments.carriesSteps(["steps": []]), "an empty steps list is still the whole plan, clearing it")
+    }
+
+    @Test
+    func `what is not a change is refused with what to send instead`() {
+        let refused: [(JSONValue, String)] = [
+            (["changes": ["one"]], "object with the id"),
+            (["changes": [["status": "running"]]], "needs the id"),
+            (["changes": [["id": "", "status": "running"]]], "needs the id"),
+            (["changes": [["id": "one"]]], "needs a status"),
+            (["changes": [["id": "one", "status": "half done"]]], "half done"),
+        ]
+        for (arguments, expected) in refused {
+            do {
+                _ = try PlanArguments.changes(in: arguments)
+                Issue.record("\(arguments) should have been refused")
+            } catch let error as ToolArgumentError {
+                #expect(error.message.contains(expected), "\(error.message) should say \(expected)")
+            } catch {
+                Issue.record("refused with \(error), not a tool argument error")
+            }
+        }
+    }
+
+    @Test
+    func `the answer to a change says what moved and keeps nudging`() {
+        let plan = AgentPlan(
+            steps: [
+                AgentPlanStep(id: "one", title: "Read ToolRunner", status: .done, evidence: "file_read: 240 lines"),
+                AgentPlanStep(id: "two", title: "Change it", status: .running),
+            ],
+            revision: 4,
+            updatedAt: Date(timeIntervalSince1970: 1_800_000_000),
+        )
+        let answer = PlanArguments.answer(plan, changed: true)
+        #expect(answer.hasPrefix("Plan updated: 1/2 · Change it"))
+        #expect(answer.contains("Send changes again"), "the model is told to write the next step as it moves")
     }
 }

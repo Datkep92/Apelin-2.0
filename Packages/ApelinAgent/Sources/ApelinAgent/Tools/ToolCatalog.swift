@@ -113,7 +113,7 @@ public extension AgentToolName {
 
     var summary: String {
         switch self {
-        case .planUpdate: "Write the plan you are carrying out: the steps in the order you will do them, with where each one stands, so the user watches the work go by instead of waiting blind, and so you go on from the right step after a long conversation is summarised, the model changes, or the user opens this chat again. Send the whole plan every time — a plan replaces the one before it — with every step, including the ones that already ended, and keep a step's status and evidence once it ended: a step only moves to done with evidence naming the tool that really ran and what it answered. At most \(AgentPlanRules.maximumSteps) steps, at most one of them running, each with its own short id and a one-line title. Write the plan after you have read what the user wants and before the first step's own work, mark the step running as you start it and settled as you finish it, and write it again when the user asks for something else. The user can pause, resume or cancel the plan from the bar. Send no steps — an empty list — to clear the plan and take it off the bar when the work is done."
+        case .planUpdate: "Write the plan you are carrying out: the steps in the order you will do them, with where each one stands, so the user watches the work go by instead of waiting blind, and so you go on from the right step after a long conversation is summarised, the model changes, or the user opens this chat again. The plan bar follows every call, so send one at each transition: `changes` naming the one step that just started (running) or settled (done, failed, skipped) — not only at the start and the end of the work. Write the whole plan in `steps` the first time, and again when the work becomes something else. A step only moves to done with evidence naming the tool that really ran and what it answered, and a step that ended stays ended. At most \(AgentPlanRules.maximumSteps) steps, at most one of them running, each with its own short id and a one-line title. Write the plan after you have read what the user wants and before the first step's own work, mark the step running as you start it and settled as you finish it, and write it again when the user asks for something else. Send no steps — an empty list — to clear the plan and take it off the bar when the work is done. The user can pause, resume or cancel the plan from the bar."
         case .fileWrite: "Create a file or replace its whole content, inside the project. What it replaces is copied first, and the result names the copy and the file's sha256; pass expected_sha256, from an earlier result, to refuse the write when the file has changed since."
         case .fileEdit: "Replace an exact snippet of a project file with new text; returns a diff. The snippet must occur exactly once unless replace_all is set. What it replaces is copied first, the result names the copy and the file's sha256, and expected_sha256 refuses an edit of a file that changed since it was read."
         case .fileCreate: "Create a new project file; fails if it already exists."
@@ -204,7 +204,7 @@ public extension AgentToolName {
             Schema.object([
                 "steps": .object([
                     "type": "array",
-                    "description": .string("The whole plan, in the order you will do it, at most \(AgentPlanRules.maximumSteps) steps. A plan replaces the one before it, so send every step every time, ended ones included. Send an empty array to clear the plan."),
+                    "description": .string("The whole plan, in the order you will do it, at most \(AgentPlanRules.maximumSteps) steps. A plan replaces the one before it, so send every step every time, ended ones included. Send an empty array to clear the plan. Write the plan this way first; to move a step mid-work, send changes instead."),
                     "items": .object([
                         "type": "object",
                         "properties": .object([
@@ -221,7 +221,25 @@ public extension AgentToolName {
                         "additionalProperties": false,
                     ]),
                 ]),
-            ], required: ["steps"])
+                "changes": .object([
+                    "type": "array",
+                    "description": .string("The steps that moved since the last write, and only those: send it the moment a step starts or settles, so the plan bar follows the work instead of jumping from the first step to the last. The rest of the plan stands as it is, and a step not in it keeps its title."),
+                    "items": .object([
+                        "type": "object",
+                        "properties": .object([
+                            "id": Schema.string("The id of a step the plan already holds."),
+                            "status": .object([
+                                "type": "string",
+                                "enum": .array(AgentPlanStepStatus.allCases.map { .string($0.rawValue) }),
+                                "description": .string("Where the step stands now: running \(AgentPlanStepStatus.running.mark), done \(AgentPlanStepStatus.done.mark) with evidence, failed \(AgentPlanStepStatus.failed.mark), skipped \(AgentPlanStepStatus.skipped.mark) with a reason, or pending \(AgentPlanStepStatus.pending.mark)."),
+                            ]),
+                            "evidence": Schema.string("What says so for a step that ended: for done, the tool that really ran and what it answered; for skipped or failed, why. At most \(AgentPlanRules.maximumEvidenceCharacters) characters."),
+                        ]),
+                        "required": .array(["id", "status"]),
+                        "additionalProperties": false,
+                    ]),
+                ]),
+            ], required: [])
         case .skillList, .templateList, .projectList, .gitStatus, .gitInit, .gitReadSettings, .toolchainList, .sdkList:
             Schema.object([:], required: [])
         case .memoryList:
