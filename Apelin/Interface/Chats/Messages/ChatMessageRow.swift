@@ -84,9 +84,9 @@ final class ChatMessageRow: ListRowView {
     var onResend: ((ChatMessage) -> Void)?
     private let copyButton = UIButton(type: .system)
     private let resendButton = UIButton(type: .system)
-    private static let actionSide: CGFloat = 28
+    private static let actionSide: CGFloat = 24
     /// Between the two buttons, one above the other.
-    private static let actionGap: CGFloat = 4
+    private static let actionGap: CGFloat = 2
     /// Between the buttons' column and the bubble.
     private static let actionSpacing: CGFloat = 6
     /// What the two buttons take on a user message's row, before its bubble:
@@ -221,11 +221,13 @@ final class ChatMessageRow: ListRowView {
         var configuration = UIButton.Configuration.plain()
         configuration.image = UIImage(
             systemName: symbol,
-            withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold),
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: 10, weight: .regular),
         )
         configuration.contentInsets = .zero
         button.configuration = configuration
-        button.tintColor = .secondaryLabel
+        // Small and quiet: a faded grey rather than the label's own colour, so
+        // the message's words stay what the eye lands on.
+        button.tintColor = UIColor.secondaryLabel.withAlphaComponent(0.55)
         button.accessibilityLabel = String(localized: label)
         button.addTarget(self, action: action, for: .touchUpInside)
         button.isHidden = true
@@ -383,8 +385,8 @@ final class ChatMessageRow: ListRowView {
             ))
             label.frame = bubble.frame.insetBy(dx: Self.textPadding, dy: Self.textPadding)
             // The two buttons stand stacked in one column, outside the bubble
-            // and before it, its bottom level with the row's, so the bubble
-            // keeps its width and the row its height.
+            // and before it, the column's bottom level with the row's, so the
+            // bubble keeps its width and the row its height for a long message.
             let side = Self.actionSide
             let buttonsY = content.maxY - Self.actionStackHeight
             let buttonsX = max(
