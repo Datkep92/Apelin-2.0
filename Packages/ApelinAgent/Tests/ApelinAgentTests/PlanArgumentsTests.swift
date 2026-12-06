@@ -28,11 +28,11 @@ struct PlanArgumentsTests {
     }
 
     @Test
-    func `what is not a plan is refused with what to send instead`() {
+    func `what is not a plan is refused with what to send instead`() throws {
         // No steps at all is not a mistake: it is the model forgetting the
         // plan, which the tool turns into clearing it.
-        #expect(try? PlanArguments.steps(in: [:]).isEmpty == true)
-        #expect(try? PlanArguments.steps(in: ["steps": .null]).isEmpty == true)
+        #expect(try PlanArguments.steps(in: [:]).isEmpty)
+        #expect(try PlanArguments.steps(in: ["steps": .null]).isEmpty)
         let refused: [(JSONValue, String)] = [
             (["steps": "one"], "must be an array"),
             (["steps": [["title": "No id"]]], "needs an id"),
