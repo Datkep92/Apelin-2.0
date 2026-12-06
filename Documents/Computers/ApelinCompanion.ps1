@@ -1,7 +1,7 @@
 ﻿# ApelinCompanion.ps1
-# Tro thu "May tinh" cho app Apelin tren Windows 10/11.
-# Chay: bam chuot phai tep nay -> Run with PowerShell. Khong can cai them, khong can quyen admin.
-# Moi thu trong mot tep. Giao thuc: Documents/Computers/PROTOCOL.md (ban 1).
+# Trợ thủ "Máy tính" cho app Apelin trên Windows 10/11.
+# Chạy: bấm chuột phải tệp này → Run with PowerShell. Không cần cài thêm, không cần quyền admin.
+# Mọi thứ trong một tệp. Giao thức: Documents/Computers/PROTOCOL.md (bản 1).
 
 $ErrorActionPreference = 'Stop'
 $OutputEncoding = New-Object System.Text.UTF8Encoding -ArgumentList $false
@@ -11,7 +11,7 @@ $PortTcp = 47778
 $PortUdp = 47779
 $MaxFrame = 16777216
 
-# ---------- thu muc du lieu ----------
+# ---------- thư mục dữ liệu ----------
 $DataDir = Join-Path $env:LOCALAPPDATA 'Apelin'
 if (-not (Test-Path -LiteralPath $DataDir)) { [void][IO.Directory]::CreateDirectory($DataDir) }
 $IdFile = Join-Path $DataDir 'id.txt'
@@ -19,7 +19,7 @@ $DevFile = Join-Path $DataDir 'devices.json'
 $Root = Join-Path (Join-Path $env:USERPROFILE 'Documents') 'Apelin'
 if (-not (Test-Path -LiteralPath $Root)) { [void][IO.Directory]::CreateDirectory($Root) }
 
-# ---------- guid on dinh cua may ----------
+# ---------- guid ổn định của máy ----------
 $MachineId = ''
 if (Test-Path -LiteralPath $IdFile) {
     try { $MachineId = ([IO.File]::ReadAllText($IdFile)).Trim() } catch { $MachineId = '' }
@@ -29,7 +29,7 @@ if ($MachineId -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA
     try { [IO.File]::WriteAllText($IdFile, $MachineId, (New-Object System.Text.UTF8Encoding -ArgumentList $false)) } catch { }
 }
 
-# ---------- token da ghep doi ----------
+# ---------- token đã ghép đôi ----------
 $Paired = @{}
 if (Test-Path -LiteralPath $DevFile) {
     try {
@@ -43,7 +43,7 @@ if (Test-Path -LiteralPath $DevFile) {
     } catch { }
 }
 
-# ---------- ham dung chung (phien chinh) ----------
+# ---------- hàm dùng chung (phiên chính) ----------
 function New-Code {
     return (Get-Random -Minimum 0 -Maximum 1000000).ToString('000000')
 }
@@ -83,7 +83,7 @@ function Get-LiveConn {
 function Send-Push([string]$op, [string]$cmd) {
     $c = Get-LiveConn
     if ($null -eq $c) {
-        Write-Host 'Chua co dien thoai nao ket noi. Mo app Apelin -> May tinh truoc.' -ForegroundColor DarkYellow
+        Write-Host 'Chưa có điện thoại nào kết nối. Mở app Apelin → Máy tính trước.' -ForegroundColor DarkYellow
         return
     }
     $rid = [guid]::NewGuid().ToString()
@@ -96,7 +96,7 @@ function Send-Push([string]$op, [string]$cmd) {
         $S.PushPending[$rid] = $label
         [void]$c.Out.Add($msg)
     } finally { [Threading.Monitor]::Exit($S.Lock) }
-    Write-Host ('Da nho dien thoai chay: {0} - cho tra loi...' -f $label)
+    Write-Host ('Đã nhờ điện thoại chạy: {0} — chờ trả lời…' -f $label)
 }
 
 function Handle-Command([string]$text) {
@@ -105,16 +105,16 @@ function Handle-Command([string]$text) {
     if ($t -match '(?i)^push\s+run\s+(.+)$') { Send-Push 'run' $Matches[1].Trim(); return }
     if ($t -match '(?i)^push\s+info\s*$') { Send-Push 'info' ''; return }
     if ($t -match '(?i)^(ma|code)\s*$') {
-        Write-Host ('Ma ghep doi: {0}' -f $S.Code) -ForegroundColor Yellow
+        Write-Host ('Mã ghép đôi: {0}' -f $S.Code) -ForegroundColor Yellow
         return
     }
-    if ($t -match '(?i)^ip\s*$') { Write-Host ('IP may: {0}' -f $LocalIp); return }
-    Write-Host 'Lenh: push run <lenh> | push info | ma | ip | Esc de thoat'
+    if ($t -match '(?i)^ip\s*$') { Write-Host ('IP máy: {0}' -f $LocalIp); return }
+    Write-Host 'Lệnh: push run <lệnh> | push info | ma | ip | Esc để thoát'
 }
 
 # =====================================================================
-# Phan chay trong runspace rieng cho tung ket noi TCP
-# (viet duoi dang chuoi de dua sang runspace khac)
+# Phần chạy trong runspace riêng cho từng kết nối TCP
+# (viết dưới dạng chuỗi để đưa sang runspace khác)
 # =====================================================================
 $WorkerText = @'
 param($client, $state, $cs)
@@ -125,7 +125,7 @@ $mutex = New-Object object
 $buf = New-Object byte[] 65536
 $pending = New-Object 'System.Collections.Generic.List[byte]'
 $lastRecv = [DateTime]::UtcNow
-$script:job = $null
+$script:jobs = @{}
 $script:put = $null
 
 function Push-Log([string]$m) {
@@ -150,7 +150,7 @@ function Send-Frame($obj) {
     } finally { [Threading.Monitor]::Exit($mutex) }
 }
 
-# So sanh khong lo thoi gian: OR tung byte, khong dung -eq cho tung ky tu
+# So sánh không lộ thời gian: OR từng byte, không dùng -eq cho từng ký tự
 function Test-Same([string]$a, [string]$b) {
     if ($null -eq $a -or $null -eq $b) { return $false }
     $ba = [Text.Encoding]::ASCII.GetBytes($a)
@@ -172,12 +172,12 @@ function New-Code {
     return (Get-Random -Minimum 0 -Maximum 1000000).ToString('000000')
 }
 
-# Duong dan chi trong thu muc chia se: giai duong dan that roi so tien to
+# Đường dẫn chỉ trong thư mục chia sẻ: giải đường dẫn thật rồi so tiền tố
 function Get-SafePath([string]$p) {
     $rootFull = [IO.Path]::GetFullPath($state.Root)
     $sepStr = [string][IO.Path]::DirectorySeparatorChar
     if ([string]::IsNullOrWhiteSpace($p)) { return $rootFull }
-    if ($p.Contains('..')) { throw 'duong dan co ".." khong duoc phep' }
+    if ($p.Contains('..')) { throw 'đường dẫn có ".." không được phép' }
     if ([IO.Path]::IsPathRooted($p)) { $full = [IO.Path]::GetFullPath($p) }
     else { $full = [IO.Path]::GetFullPath([IO.Path]::Combine($rootFull, $p)) }
     $rootWithSep = $rootFull
@@ -185,7 +185,7 @@ function Get-SafePath([string]$p) {
     $fullWithSep = $full
     if (-not $fullWithSep.EndsWith($sepStr)) { $fullWithSep = $fullWithSep + $sepStr }
     if (-not $fullWithSep.StartsWith($rootWithSep, [StringComparison]::OrdinalIgnoreCase)) {
-        throw 'duong dan nam ngoai thu muc chia se'
+        throw 'đường dẫn nằm ngoài thư mục chia sẻ'
     }
     return $full
 }
@@ -214,10 +214,10 @@ function Save-Devices {
     } finally { [Threading.Monitor]::Exit($state.Lock) }
     $text = ([ordered]@{ devices = $list.ToArray() }) | ConvertTo-Json -Depth 6
     try { [IO.File]::WriteAllText($state.DevFile, $text, (New-Object System.Text.UTF8Encoding -ArgumentList $false)) }
-    catch { Push-Log ('Khong luu duoc devices.json: ' + $_.Exception.Message) }
+    catch { Push-Log ('Không lưu được devices.json: ' + $_.Exception.Message) }
 }
 
-# Chay lenh qua cmd.exe /c, gop stdout + stderr, doc khong chan
+# Chạy lệnh qua cmd.exe /c, gộp stdout + stderr, đọc không chặn
 function Start-Cmd($rid, $op, $req) {
     $cap = 3600
     if ($op -eq 'job') { $cap = 86400 }
@@ -230,7 +230,7 @@ function Start-Cmd($rid, $op, $req) {
     $cmd = ''
     if ($req.PSObject.Properties['cmd']) { $cmd = [string]$req.cmd }
     if ([string]::IsNullOrWhiteSpace($cmd)) {
-        Send-Frame ([ordered]@{ t = 'res'; id = $rid; ok = $false; error = 'thieu cmd' })
+        Send-Frame ([ordered]@{ t = 'res'; id = $rid; ok = $false; error = 'thiếu cmd' })
         return $null
     }
     $psi = New-Object System.Diagnostics.ProcessStartInfo
@@ -246,7 +246,7 @@ function Start-Cmd($rid, $op, $req) {
         $wd = [string]$req.cwd
         if (-not [string]::IsNullOrWhiteSpace($wd)) {
             if (-not (Test-Path -LiteralPath $wd)) {
-                Send-Frame ([ordered]@{ t = 'res'; id = $rid; ok = $false; error = 'cwd khong ton tai: ' + $wd })
+                Send-Frame ([ordered]@{ t = 'res'; id = $rid; ok = $false; error = 'cwd không tồn tại: ' + $wd })
                 return $null
             }
             $psi.WorkingDirectory = $wd
@@ -256,7 +256,7 @@ function Start-Cmd($rid, $op, $req) {
     $proc.StartInfo = $psi
     try { [void]$proc.Start() }
     catch {
-        Send-Frame ([ordered]@{ t = 'res'; id = $rid; ok = $false; error = 'khong chay duoc: ' + $_.Exception.Message })
+        Send-Frame ([ordered]@{ t = 'res'; id = $rid; ok = $false; error = 'không chạy được: ' + $_.Exception.Message })
         return $null
     }
     $j = @{
@@ -274,14 +274,14 @@ function Start-Cmd($rid, $op, $req) {
     }
     $j.TOut = $proc.StandardOutput.ReadAsync($j.COut, 0, 8192)
     $j.TErr = $proc.StandardError.ReadAsync($j.CErr, 0, 8192)
-    Push-Log ('Dien thoai nho chay (' + $op + '): ' + $cmd)
+    Push-Log ('Điện thoại nhờ chạy (' + $op + '): ' + $cmd)
     return $j
 }
 
 function Do-List($rid, $path) {
     try {
         $safe = Get-SafePath $path
-        if (-not (Test-Path -LiteralPath $safe)) { throw 'khong tim thay: ' + $path }
+        if (-not (Test-Path -LiteralPath $safe)) { throw 'không tìm thấy: ' + $path }
         $entries = New-Object System.Collections.ArrayList
         foreach ($it in @(Get-ChildItem -LiteralPath $safe -Force -ErrorAction Stop)) {
             $isdir = [bool]$it.PSIsContainer
@@ -299,7 +299,7 @@ function Do-Get($rid, $path) {
     $fs = $null
     try {
         $safe = Get-SafePath $path
-        if (-not (Test-Path -LiteralPath $safe -PathType Leaf)) { throw 'khong phai tep: ' + $path }
+        if (-not (Test-Path -LiteralPath $safe -PathType Leaf)) { throw 'không phải tệp: ' + $path }
         $fi = Get-Item -LiteralPath $safe
         $len = [int64]$fi.Length
         Send-Frame ([ordered]@{ t = 'res'; id = $rid; ok = $true; size = $len; name = $fi.Name })
@@ -311,7 +311,7 @@ function Do-Get($rid, $path) {
             Send-Frame ([ordered]@{ t = 'chunk'; id = $rid; data = [Convert]::ToBase64String($b, 0, $n) })
         }
         Send-Frame ([ordered]@{ t = 'eof'; id = $rid })
-        Push-Log ('Da gui tep: ' + $fi.Name + ' (' + $len + ' byte)')
+        Push-Log ('Đã gửi tệp: ' + $fi.Name + ' (' + $len + ' byte)')
     } catch {
         Send-Frame ([ordered]@{ t = 'res'; id = $rid; ok = $false; error = $_.Exception.Message })
     } finally {
@@ -321,7 +321,7 @@ function Do-Get($rid, $path) {
 
 function Do-Put($rid, $path, $req) {
     try {
-        if ([string]::IsNullOrWhiteSpace($path)) { throw 'thieu duong dan' }
+        if ([string]::IsNullOrWhiteSpace($path)) { throw 'thiếu đường dẫn' }
         $safe = Get-SafePath $path
         $dir = [IO.Path]::GetDirectoryName($safe)
         if (-not [string]::IsNullOrEmpty($dir) -and -not (Test-Path -LiteralPath $dir)) {
@@ -329,7 +329,7 @@ function Do-Put($rid, $path, $req) {
         }
         $fs = [IO.File]::Open($safe, [IO.FileMode]::Create, [IO.FileAccess]::Write, [IO.FileShare]::Read)
         $script:put = @{ Fs = $fs; Bytes = [int64]0; Id = $rid; Path = $safe }
-        Push-Log ('Dang nhan tep tu dien thoai: ' + [IO.Path]::GetFileName($safe))
+        Push-Log ('Đang nhận tệp từ điện thoại: ' + [IO.Path]::GetFileName($safe))
     } catch {
         Send-Frame ([ordered]@{ t = 'res'; id = $rid; ok = $false; error = $_.Exception.Message })
     }
@@ -357,17 +357,17 @@ function Handle-Frame($msg) {
                 }
             } finally { [Threading.Monitor]::Exit($state.Lock) }
             if ($null -ne $hit) {
-                $label = 'Dien thoai ' + $cs.Addr
+                $label = 'Điện thoại ' + $cs.Addr
                 [Threading.Monitor]::Enter($state.Lock)
                 try { if ($state.Paired.ContainsKey($hit)) { $label = [string]$state.Paired[$hit] } }
                 finally { [Threading.Monitor]::Exit($state.Lock) }
                 $cs.Auth = $true
                 $cs.Peer = $label
                 Send-Frame ([ordered]@{ t = 'hello'; ok = $true; token = $hit; name = $state.Name; id = $state.Id })
-                Push-Log ('Dien thoai da ket noi: ' + $cs.Addr)
+                Push-Log ('Điện thoại đã kết nối: ' + $cs.Addr)
             } else {
-                Send-Frame ([ordered]@{ t = 'hello'; ok = $false; error = 'token khong dung' })
-                Push-Log ('Co may thu token sai tu ' + $cs.Addr)
+                Send-Frame ([ordered]@{ t = 'hello'; ok = $false; error = 'token không đúng' })
+                Push-Log ('Có máy thử token sai từ ' + $cs.Addr)
             }
             return
         }
@@ -377,14 +377,14 @@ function Handle-Frame($msg) {
                 $newTok = New-Token
                 [Threading.Monitor]::Enter($state.Lock)
                 try {
-                    $state.Paired[$newTok] = ('Dien thoai ' + $cs.Addr)
+                    $state.Paired[$newTok] = ('Điện thoại ' + $cs.Addr)
                     $state.Fails = New-Object System.Collections.ArrayList
                 } finally { [Threading.Monitor]::Exit($state.Lock) }
                 Save-Devices
                 $cs.Auth = $true
-                $cs.Peer = 'Dien thoai ' + $cs.Addr
+                $cs.Peer = 'Điện thoại ' + $cs.Addr
                 Send-Frame ([ordered]@{ t = 'hello'; ok = $true; token = $newTok; name = $state.Name; id = $state.Id })
-                Push-Log ('Da ghep doi voi ' + $cs.Addr + '. Da luu token.')
+                Push-Log ('Đã ghép đôi với ' + $cs.Addr + '. Đã lưu token.')
             } else {
                 $newc = $null
                 [Threading.Monitor]::Enter($state.Lock)
@@ -402,20 +402,20 @@ function Handle-Frame($msg) {
                         $newc = $state.Code
                     }
                 } finally { [Threading.Monitor]::Exit($state.Lock) }
-                Send-Frame ([ordered]@{ t = 'hello'; ok = $false; error = 'ma ghep doi sai' })
-                if ($null -ne $newc) { Push-Log ('Sai ma 5 lan - MA GHEP DOI MOI: ' + $newc) }
-                else { Push-Log ('Nhap ma sai tu ' + $cs.Addr) }
+                Send-Frame ([ordered]@{ t = 'hello'; ok = $false; error = 'mã ghép đôi sai' })
+                if ($null -ne $newc) { Push-Log ('Sai mã 5 lần — MÃ GHÉP ĐÔI MỚI: ' + $newc) }
+                else { Push-Log ('Nhập mã sai từ ' + $cs.Addr) }
             }
             return
         }
 
-        Send-Frame ([ordered]@{ t = 'hello'; ok = $false; error = 'thieu token hoac ma' })
+        Send-Frame ([ordered]@{ t = 'hello'; ok = $false; error = 'thiếu token hoặc mã' })
         return
     }
 
     if ($t -eq 'cancel') {
         $rid = [string]$msg.id
-        if ($script:job -ne $null -and $script:job.Id -eq $rid) { $script:job.Cancelled = $true }
+        if ($script:jobs.ContainsKey($rid)) { $script:jobs[$rid].Cancelled = $true }
         return
     }
 
@@ -433,7 +433,7 @@ function Handle-Frame($msg) {
                 $pid2 = [string]$msg.id
                 try { $script:put.Fs.Dispose() } catch { }
                 $script:put = $null
-                Send-Frame ([ordered]@{ t = 'res'; id = $pid2; ok = $false; error = 'ghi tep hong' })
+                Send-Frame ([ordered]@{ t = 'res'; id = $pid2; ok = $false; error = 'ghi tệp hỏng' })
             }
         }
         return
@@ -447,7 +447,7 @@ function Handle-Frame($msg) {
                 $p.Fs.Flush()
                 $p.Fs.Dispose()
                 Send-Frame ([ordered]@{ t = 'res'; id = $p.Id; ok = $true; bytes = [int64]$p.Bytes })
-                Push-Log ('Da nhan tep: ' + [IO.Path]::GetFileName($p.Path) + ' (' + $p.Bytes + ' byte)')
+                Push-Log ('Đã nhận tệp: ' + [IO.Path]::GetFileName($p.Path) + ' (' + $p.Bytes + ' byte)')
             } catch {
                 Send-Frame ([ordered]@{ t = 'res'; id = $p.Id; ok = $false; error = $_.Exception.Message })
             }
@@ -470,7 +470,7 @@ function Handle-Frame($msg) {
             if ($msg.PSObject.Properties['ok']) { $okv = [bool]$msg.ok }
             $text = ''
             if ($msg.PSObject.Properties['text']) { $text = [string]$msg.text }
-            Push-Log ('Dien thoai tra loi "' + $label + '": ok=' + $okv)
+            Push-Log ('Điện thoại trả lời "' + $label + '": ok=' + $okv)
             if (-not [string]::IsNullOrEmpty($text)) {
                 foreach ($ln in ($text -split "`n")) {
                     if ($ln.Trim() -ne '') { Push-Log ('  ' + $ln.TrimEnd()) }
@@ -484,10 +484,11 @@ function Handle-Frame($msg) {
         $rid = [string]$msg.id
         $op = ''
         if ($msg.PSObject.Properties['op']) { $op = [string]$msg.op }
-        if ($script:put -ne $null) { Send-Frame ([ordered]@{ t = 'res'; id = $rid; ok = $false; error = 'dang nhan tep khac' }); return }
+        if ($script:put -ne $null) { Send-Frame ([ordered]@{ t = 'res'; id = $rid; ok = $false; error = 'đang nhận tệp khác' }); return }
         if ($op -eq 'exec' -or $op -eq 'job') {
-            if ($script:job -ne $null) { Send-Frame ([ordered]@{ t = 'res'; id = $rid; ok = $false; error = 'dang chay mot lenh khac' }); return }
-            $script:job = Start-Cmd $rid $op $msg
+            # exec và job có thể chạy song song: job dài không chặn lệnh khác
+            $newJob = Start-Cmd $rid $op $msg
+            if ($null -ne $newJob) { $script:jobs[$rid] = $newJob }
             return
         }
         if ($op -eq 'list') {
@@ -508,17 +509,17 @@ function Handle-Frame($msg) {
             Do-Put $rid $path $msg
             return
         }
-        Send-Frame ([ordered]@{ t = 'res'; id = $rid; ok = $false; error = 'op khong ho tro: ' + $op })
+        Send-Frame ([ordered]@{ t = 'res'; id = $rid; ok = $false; error = 'op không hỗ trợ: ' + $op })
         return
     }
 }
 
-# ---------------- vong chinh cua ket noi ----------------
+# ---------------- vòng chính của kết nối ----------------
 try {
     while (-not $state.Stop) {
         $now = [DateTime]::UtcNow
 
-        # gui cac khung ma phien chinh xep vao hang (vi du push)
+        # gửi các khung mà phiên chính xếp vào hàng (ví dụ push)
         $outList = New-Object System.Collections.ArrayList
         [Threading.Monitor]::Enter($state.Lock)
         try {
@@ -529,10 +530,10 @@ try {
         } finally { [Threading.Monitor]::Exit($state.Lock) }
         foreach ($o in $outList) { Send-Frame $o }
 
-        # doc mang (cho toi 250 ms, khong chan vong lap)
+        # đọc mạng (chờ tối 250 ms, không chặn vòng lặp)
         try {
             $n = $stream.Read($buf, 0, $buf.Length)
-            if ($n -le 0) { Push-Log ('Dien thoai ' + $cs.Addr + ' dong ket noi.'); break }
+            if ($n -le 0) { Push-Log ('Điện thoại ' + $cs.Addr + ' đóng kết nối.'); break }
             $lastRecv = [DateTime]::UtcNow
             for ($i = 0; $i -lt $n; $i++) { [void]$pending.Add($buf[$i]) }
         } catch {
@@ -544,13 +545,13 @@ try {
                     if ($inner.SocketErrorCode -eq [System.Net.Sockets.SocketError]::TimedOut) { $isTimeout = $true }
                 }
             }
-            if (-not $isTimeout) { Push-Log ('Mat ket noi voi ' + $cs.Addr + ': ' + $e.Message); break }
+            if (-not $isTimeout) { Push-Log ('Mất kết nối với ' + $cs.Addr + ': ' + $e.Message); break }
         }
 
-        # tach tung khung: 4 byte do dai big-endian + JSON UTF-8
+        # tách từng khung: 4 byte độ dài big-endian + JSON UTF-8
         while ($pending.Count -ge 4) {
             $len = ([int]$pending[0] -shl 24) -bor ([int]$pending[1] -shl 16) -bor ([int]$pending[2] -shl 8) -bor ([int]$pending[3])
-            if ($len -lt 0 -or $len -gt 16777216) { throw 'khung qua lon' }
+            if ($len -lt 0 -or $len -gt 16777216) { throw 'khung quá lớn' }
             if ($pending.Count -lt (4 + $len)) { break }
             $body = New-Object byte[] $len
             if ($len -gt 0) { $pending.CopyTo(0, $body, 0, $len) }
@@ -560,9 +561,11 @@ try {
             if ($null -ne $msg) { Handle-Frame $msg }
         }
 
-        # theo doi lenh dang chay (doc khong chan)
-        if ($script:job -ne $null) {
-            $j = $script:job
+        # theo dõi các lệnh đang chạy (đọc không chặn; nhiều lệnh cùng lúc)
+        if ($script:jobs.Count -gt 0) {
+          foreach ($jobKey in @($script:jobs.Keys)) {
+            $j = $script:jobs[$jobKey]
+            if ($null -eq $j) { $script:jobs.Remove($jobKey); continue }
             if (-not $j.OutDone -and $j.TOut.IsCompleted) {
                 $n2 = 0
                 try { $n2 = $j.TOut.Result } catch { $n2 = 0 }
@@ -579,7 +582,7 @@ try {
                     $j.TErr = $j.Proc.StandardError.ReadAsync($j.CErr, 0, 8192)
                 } else { $j.ErrDone = $true }
             }
-            # gui cac dong da tron ven qua "out"
+            # gửi các dòng đã trọn vẹn qua "out"
             $all = $j.Buf.ToString()
             $cut = $all.LastIndexOf("`n")
             if ($cut -ge 0) {
@@ -600,37 +603,41 @@ try {
                     Send-Frame ([ordered]@{ t = 'out'; id = $j.Id; text = $rest })
                 }
                 if ($j.TimedOut) {
-                    Send-Frame ([ordered]@{ t = 'res'; id = $j.Id; ok = $false; error = 'het thoi gian cho' })
-                    Push-Log 'Lenh qua thoi gian, da dung.'
+                    Send-Frame ([ordered]@{ t = 'res'; id = $j.Id; ok = $false; error = 'hết thời gian chờ' })
+                    Push-Log 'Lệnh quá thời gian, đã dừng.'
                 } elseif ($j.Cancelled) {
-                    Send-Frame ([ordered]@{ t = 'res'; id = $j.Id; ok = $false; error = 'da huy' })
-                    Push-Log 'Da huy lenh theo yeu cau.'
+                    Send-Frame ([ordered]@{ t = 'res'; id = $j.Id; ok = $false; error = 'đã huỷ' })
+                    Push-Log 'Đã huỷ lệnh theo yêu cầu.'
                 } else {
                     $code = -1
                     for ($w = 0; $w -lt 50; $w++) { if ($j.Proc.HasExited) { break }; Start-Sleep -Milliseconds 20 }
                     try { $code = $j.Proc.ExitCode } catch { $code = -1 }
                     Send-Frame ([ordered]@{ t = 'res'; id = $j.Id; ok = $true; code = $code })
-                    Push-Log ('Lenh xong, ma ' + $code + '.')
+                    Push-Log ('Lệnh xong, mã ' + $code + '.')
                 }
                 try { $j.Proc.Dispose() } catch { }
-                $script:job = $null
+                $script:jobs.Remove($jobKey)
             }
+          }
         }
 
-        # im lang qua 45 giay thi dong
+        # im lặng quá 45 giây thì đóng
         if (([DateTime]::UtcNow - $lastRecv).TotalSeconds -gt 45) {
-            Push-Log ('Im lang qua 45 giay, dong ket noi voi ' + $cs.Addr)
+            Push-Log ('Im lặng quá 45 giây, đóng kết nối với ' + $cs.Addr)
             break
         }
     }
 } catch {
-    Push-Log ('Loi ket noi voi ' + $cs.Addr + ': ' + $_.Exception.Message)
+    Push-Log ('Lỗi kết nối với ' + $cs.Addr + ': ' + $_.Exception.Message)
 } finally {
-    if ($script:job -ne $null) {
-        try { Stop-Tree $script:job.Proc } catch { }
-        try { $script:job.Proc.Dispose() } catch { }
-        $script:job = $null
+    foreach ($jobKey2 in @($script:jobs.Keys)) {
+        $jj = $script:jobs[$jobKey2]
+        if ($null -ne $jj) {
+            try { Stop-Tree $jj.Proc } catch { }
+            try { $jj.Proc.Dispose() } catch { }
+        }
     }
+    $script:jobs.Clear()
     if ($script:put -ne $null) { try { $script:put.Fs.Dispose() } catch { }; $script:put = $null }
     try { $client.Close() } catch { }
     [Threading.Monitor]::Enter($state.Lock)
@@ -638,7 +645,7 @@ try {
 }
 '@
 
-# ---------- IP noi bo de in ra ----------
+# ---------- IP nội bộ để in ra ----------
 $LocalIp = '127.0.0.1'
 foreach ($ni in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
     if ($ni.OperationalStatus -ne [System.Net.NetworkInformation.OperationalStatus]::Up) { continue }
@@ -649,7 +656,7 @@ foreach ($ni in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkI
     if ($LocalIp -ne '127.0.0.1') { break }
 }
 
-# ---------- UDP quang ba ----------
+# ---------- UDP quảng bá ----------
 $Udp = $null
 try { $Udp = New-Object System.Net.Sockets.UdpClient -ArgumentList $PortUdp }
 catch {
@@ -657,7 +664,7 @@ catch {
 }
 if ($null -ne $Udp) { try { $Udp.EnableBroadcast = $true } catch { } }
 
-# ---------- TCP lang nghe ----------
+# ---------- TCP lắng nghe ----------
 $Listener = New-Object System.Net.Sockets.TcpListener -ArgumentList ([System.Net.IPAddress]::Any), $PortTcp
 $Listener.Start()
 
@@ -665,16 +672,16 @@ $Pool = [runspacefactory]::CreateRunspacePool(1, 50)
 $Pool.Open()
 $Workers = New-Object System.Collections.ArrayList
 
-# ---------- man hinh chao ----------
+# ---------- màn hình chào ----------
 Write-Host ''
-Write-Host '=== Apelin - tro thu May tinh ===' -ForegroundColor Cyan
-Write-Host ('Ten may         : {0}' -f $S.Name)
-Write-Host ('Ma ghep doi     : {0}' -f $S.Code) -ForegroundColor Yellow
-Write-Host ('Dia chi IP      : {0}' -f $LocalIp)
-Write-Host ('Cong            : TCP {0}, UDP {1}' -f $PortTcp, $PortUdp)
-Write-Host ('Thu muc nhan tep: {0}' -f $Root)
-Write-Host 'Mo app Apelin -> may tinh -> nhap ma tren. Giu cua so nay mo.'
-Write-Host 'Go: push run <lenh> | push info | ma | ip | Esc de thoat'
+Write-Host '=== Apelin — trợ thủ Máy tính ===' -ForegroundColor Cyan
+Write-Host ('Tên máy          : {0}' -f $S.Name)
+Write-Host ('Mã ghép đôi      : {0}' -f $S.Code) -ForegroundColor Yellow
+Write-Host ('Địa chỉ IP       : {0}' -f $LocalIp)
+Write-Host ('Cổng             : TCP {0}, UDP {1}' -f $PortTcp, $PortUdp)
+Write-Host ('Thư mục nhận tệp : {0}' -f $Root)
+Write-Host 'Mở app Apelin → Máy tính → nhập mã trên. Giữ cửa sổ này mở.'
+Write-Host 'Gõ: push run <lệnh> | push info | ma | ip | Esc để thoát'
 Write-Host ''
 
 $LastBc = [DateTime]::MinValue
@@ -683,7 +690,7 @@ try {
     while (-not $S.Stop) {
         $now = [DateTime]::UtcNow
 
-        # in nhat ky
+        # in nhật ký
         $lines = New-Object System.Collections.ArrayList
         [Threading.Monitor]::Enter($S.Lock)
         try {
@@ -694,7 +701,7 @@ try {
         } finally { [Threading.Monitor]::Exit($S.Lock) }
         foreach ($l in $lines) { Write-Host ('[{0}] {1}' -f (Get-Date).ToString('HH:mm:ss'), $l) }
 
-        # nhan ket noi moi
+        # nhận kết nối mới
         $hasPending = $false
         try { $hasPending = $Listener.Pending() } catch { $hasPending = $false }
         if ($hasPending) {
@@ -714,11 +721,11 @@ try {
                 [void]$ps.AddScript($WorkerText).AddArgument($c).AddArgument($S).AddArgument($cs)
                 $h = $ps.BeginInvoke()
                 [void]$Workers.Add(@{ PS = $ps; Handle = $h; CS = $cs })
-                Write-Log ('Dien thoai ket noi tu ' + $cs.Addr)
-            } catch { Write-Log ('Loi nhan ket noi: ' + $_.Exception.Message) }
+                Write-Log ('Điện thoại kết nối từ ' + $cs.Addr)
+            } catch { Write-Log ('Lỗi nhận kết nối: ' + $_.Exception.Message) }
         }
 
-        # quang ba moi 2 giay
+        # quảng bá mỗi 2 giây
         if (($now - $LastBc).TotalSeconds -ge 2 -and $null -ne $Udp) {
             $packet = $null
             try {
@@ -750,7 +757,7 @@ try {
             $LastBc = $now
         }
 
-        # don runspace da xong
+        # dọn runspace đã xong
         foreach ($w in @($Workers)) {
             if ($w.Handle.IsCompleted) {
                 try { [void]$w.PS.EndInvoke($w.Handle) } catch { }
@@ -759,7 +766,7 @@ try {
             }
         }
 
-        # ban phim: go "push run <lenh>"
+        # bàn phím: gõ "push run <lệnh>"
         $hasKey = $false
         try { $hasKey = [Console]::KeyAvailable } catch { $hasKey = $false }
         while ($hasKey) {
@@ -789,7 +796,7 @@ try {
     }
 } finally {
     Write-Host ''
-    Write-Host 'Dang dung...'
+    Write-Host 'Đang dừng...'
     $S.Stop = $true
     try { $Listener.Stop() } catch { }
     if ($null -ne $Udp) { try { $Udp.Close() } catch { } }
@@ -798,5 +805,5 @@ try {
         try { $w2.PS.Dispose() } catch { }
     }
     try { $Pool.Close() } catch { }
-    Write-Host 'Da dung tro thu Apelin.'
+    Write-Host 'Đã dừng trợ thủ Apelin.'
 }

@@ -643,7 +643,7 @@ private var compactProgressRatio: CGFloat = 0
     }
 }
 
-private extension UIFont {
+extension UIFont {
     func with(weight: UIFont.Weight) -> UIFont {
         guard let descriptor = fontDescriptor.addingAttributes([
             UIFontDescriptor.AttributeName.traits: [UIFontDescriptor.TraitKey.weight: weight]
