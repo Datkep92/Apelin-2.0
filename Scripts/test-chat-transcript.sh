@@ -33,6 +33,7 @@ sources=(
     "$root/Apelin/Interface/Chats/Messages/ToolCallBanner.swift"
     "$root/Apelin/Interface/Chats/Messages/ToolCallDetail.swift"
     "$root/Apelin/Interface/Chats/Messages/TraceStep.swift"
+    "$root/Apelin/Interface/Chats/ChatContextUsage.swift"
     "$root/Apelin/Interface/Chats/ChatTranscript.swift"
     "$root/Apelin/Interface/Chats/ChatTranscriptCache.swift"
     "$root/Apelin/Interface/Chats/ScreenActionLog.swift"
