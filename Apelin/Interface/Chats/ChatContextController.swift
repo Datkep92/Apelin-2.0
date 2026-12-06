@@ -119,7 +119,7 @@ final class ChatContextController: UIViewController {
         titleLabel.adjustsFontForContentSizeCategory = true
         let valueLabel = UILabel()
         valueLabel.text = value
-        valueLabel.font = .preferredFont(forTextStyle: .subheadline).with(weight: .semibold)
+        valueLabel.font = UIFont.preferredFont(forTextStyle: .subheadline).with(weight: .semibold)
         valueLabel.adjustsFontForContentSizeCategory = true
         valueLabel.textAlignment = .right
 
