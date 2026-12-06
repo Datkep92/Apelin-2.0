@@ -329,6 +329,28 @@ Documents/               Icon/ (the .icon source, in no target), Site/ (Pages), 
 manifest.json            the owngoal-packages entry
 ```
 
+## Bộ công cụ code trên máy — dùng trước khi grep mù
+
+`Scripts/code-index.py` dựng chỉ mục ký hiệu (khai báo) cho toàn kho bằng
+tree-sitter đã đóng gói trong `Packages/Runestone` (Swift, ObjC, C). Lần đầu tự
+dựng + ký nhị phân rồi đọc cả kho (~2,5 phút); sau đó mỗi lệnh ~1 giây vì chỉ
+đọc lại tệp đã đổi. Nhị phân và chỉ mục nằm ngoài kho, ở
+`~/Documents/.apelin-tools/`.
+
+```bash
+python3 Scripts/code-index.py map [--depth 3]   # bản đồ thư mục, số tệp
+python3 Scripts/code-index.py outline <tệp>     # ký hiệu trong tệp: dòng, loại, chứa trong
+python3 Scripts/code-index.py defs <tên>        # khai báo khớp tên (thêm --exact)
+python3 Scripts/code-index.py refs  <tên>       # mọi dòng nhắc tới, đánh dấu chỗ khai báo
+python3 Scripts/code-index.py search <regex> [thư mục]
+python3 Scripts/code-index.py stats
+```
+
+Cách dùng cho đúng: `outline` một tệp lớn **trước** khi `file_read` cả tệp;
+`defs` thay cho việc grep tên một hàm/kiểu; `refs` khi cần biết ai gọi nó và
+đang sửa có phá chỗ khác không. Khai báo cục bộ trong thân hàm bị ẩn mặc định
+(`--locals` để xem). Sửa `Scripts/code-index/tsidx.c` thì nhị phân tự dựng lại.
+
 ## Build & verify
 
 - **Finish every round** (owner, 2026-10-21): use `code-clarity` for code
