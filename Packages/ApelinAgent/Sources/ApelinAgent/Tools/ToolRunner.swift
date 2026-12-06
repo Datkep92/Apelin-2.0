@@ -448,18 +448,21 @@ actor ToolRunner {
             // Two forms, never both in one call: `changes` moves the steps
             // that moved since the last write — how the bar follows the work —
             // and `steps` writes the whole plan, which is how one is first
-            // written and how it is rewritten for other work.
-            if let changes = try PlanArguments.changes(in: arguments) {
-                guard !PlanArguments.carriesSteps(arguments) else {
-                    throw ToolArgumentError("Send either steps (the whole plan) or changes (the steps that moved), not both.")
-                }
+            // written and how it is rewritten for other work. Neither, or an
+            // empty list, is the model forgetting the plan, which is what the
+            // user's Clear does.
+            let changes = try PlanArguments.changes(in: arguments) ?? []
+            let steps = try PlanArguments.steps(in: arguments)
+            guard changes.isEmpty || steps.isEmpty else {
+                throw ToolArgumentError("Send either steps (the whole plan) or changes (the steps that moved), not both.")
+            }
+            if !changes.isEmpty {
                 do {
                     return text(PlanArguments.answer(try await plan.change(changes), changed: true))
                 } catch let violation as AgentPlanViolation {
                     throw ToolDeniedError(message: violation.message)
                 }
             }
-            let steps = try PlanArguments.steps(in: arguments)
             if steps.isEmpty {
                 let had = await plan.clear()
                 return text(had

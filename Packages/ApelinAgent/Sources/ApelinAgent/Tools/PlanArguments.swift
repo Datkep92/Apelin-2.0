@@ -9,11 +9,23 @@ import KWWKAI
 /// (`SessionPlan`): these are only the two translations at the tool's edge.
 enum PlanArguments {
     /// The steps, in the order sent. A step is `pending` when it names no
-    /// status, which is how a plan is written before any of it is done. An
-    /// empty list is read as none, which the tool turns into clearing the plan.
+    /// status, which is how a plan is written before any of it is done. No
+    /// steps at all — the key absent, `null`, or an empty list — is read as
+    /// none, which the tool turns into clearing the plan: a model that means
+    /// to forget the plan has nothing to send, and a tool that refused that
+    /// would leave the bar standing over finished work.
     static func steps(in arguments: JSONValue) throws -> [AgentPlanStep] {
-        guard case let .object(fields) = arguments, case let .array(items)? = fields["steps"] else {
-            throw ToolArgumentError("plan_update needs steps: the whole plan, an array of steps, each with id, title and status.")
+        guard case let .object(fields) = arguments else {
+            throw ToolArgumentError("plan_update takes an object of steps or changes.")
+        }
+        let items: [JSONValue]
+        switch fields["steps"] {
+        case nil, .some(.null):
+            items = []
+        case let .some(.array(list)):
+            items = list
+        case .some:
+            throw ToolArgumentError("steps must be an array of steps, each with an id, a title and a status.")
         }
         return try items.map { item in
             guard case let .object(fields) = item else {
@@ -31,14 +43,6 @@ enum PlanArguments {
             }
             return AgentPlanStep(id: id, title: title, status: status, evidence: string(fields["evidence"]))
         }
-    }
-
-    /// Whether the arguments name the whole plan (`steps`), as against a
-    /// step's own change (`changes`). Read before `changes` is applied, so a
-    /// call carrying both is refused rather than half taken.
-    static func carriesSteps(_ arguments: JSONValue) -> Bool {
-        guard case let .object(fields) = arguments else { return false }
-        return fields["steps"] != nil
     }
 
     /// The steps `changes` names, or nil when the arguments carry none: the
