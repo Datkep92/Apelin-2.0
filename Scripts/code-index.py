@@ -17,6 +17,13 @@ import os
 import re
 import subprocess
 import sys
+import unicodedata
+
+
+def norm(path: str) -> str:
+    """Tên tệp trên iOS có thể ở dạng NFD hay NFC tuỳ nguồn; đưa hết về NFC để so
+    sánh được (nếu không, cùng một thư mục lại bị coi là hai đường dẫn khác nhau)."""
+    return unicodedata.normalize("NFC", path)
 
 SKIP_DIRS = {
     ".git", ".build", "build", "node_modules", "__pycache__",
@@ -41,7 +48,7 @@ ENTITLEMENTS = """<?xml version="1.0" encoding="UTF-8"?>
 
 def repo_root() -> str:
     here = os.path.dirname(os.path.abspath(__file__))
-    return os.path.dirname(here)
+    return norm(os.path.realpath(os.path.dirname(here)))
 
 
 def run(argv, **kw):
@@ -103,12 +110,12 @@ def source_files(root: str):
         dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
         for name in filenames:
             if os.path.splitext(name)[1] in SOURCE_EXT:
-                yield os.path.join(dirpath, name)
+                yield norm(os.path.join(dirpath, name))
 
 
 def cache_path(root: str) -> str:
     digest = hashlib.sha1(root.encode()).hexdigest()[:12]
-    return os.path.join(TOOLS_DIR, f"idx-v2-{digest}.json")
+    return os.path.join(TOOLS_DIR, f"idx-v3-{digest}.json")
 
 
 def parse_output(text: str):
@@ -210,7 +217,7 @@ def cmd_outline(root, args):
     show_locals = "--locals" in args
     if not paths:
         sys.exit("thiếu đường dẫn tệp")
-    target = os.path.abspath(paths[0])
+    target = norm(os.path.realpath(os.path.abspath(paths[0])))
     index = load_index(root)
     entry = index.get(target)
     if not entry:
@@ -280,7 +287,7 @@ def cmd_search(root, args):
     pattern = re.compile(args[0])
     index = load_index(root)
     scope = args[1] if len(args) > 1 else root
-    scope = os.path.abspath(scope)
+    scope = norm(os.path.realpath(os.path.abspath(scope)))
     shown = 0
     for path in sorted(index):
         if not path.startswith(scope):

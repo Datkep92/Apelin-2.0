@@ -351,6 +351,34 @@ Cách dùng cho đúng: `outline` một tệp lớn **trước** khi `file_read`
 đang sửa có phá chỗ khác không. Khai báo cục bộ trong thân hàm bị ẩn mặc định
 (`--locals` để xem). Sửa `Scripts/code-index/tsidx.c` thì nhị phân tự dựng lại.
 
+## Bộ sửa mã nhiều chỗ — một lần gọi cho cả việc lớn
+
+`Scripts/code-edit.py` làm những việc mà sửa từng chỗ một không làm nổi: sửa
+nhiều khối trong một lần (hoặc xong hết, hoặc không đổi gì), chèn/xoá theo
+khối, đổi tên một ký hiệu trong cả kho, di chuyển và xoá tệp. Tệp cũ luôn được
+sao lưu vào `~/Documents/.apelin-tools/backups/<thời-điểm>/`, và sau mỗi lần
+sửa cú pháp được kiểm lại (gọi `tsidx` ở trên).
+
+```bash
+python3 Scripts/code-edit.py apply <kế-hoạch.json|->      # nhiều khối, nhiều tệp
+python3 Scripts/code-edit.py insert --file F --after-symbol TÊN --text "…"
+python3 Scripts/code-edit.py remove --symbol TÊN [--file F]
+python3 Scripts/code-edit.py rename CŨ MỚI [--path THƯ_MỤC] [--apply]
+python3 Scripts/code-edit.py move SRC ĐÍCH
+python3 Scripts/code-edit.py delete TỆP
+python3 Scripts/code-edit.py parse TỆP...                 # chỉ kiểm cú pháp
+```
+
+Kế hoạch cho `apply` là JSON, mỗi khối là một đoạn cũ → đoạn mới trong một tệp:
+
+```json
+{"edits": [{"file": "Apelin/X.swift", "find": "đoạn cũ", "replace": "đoạn mới"}]}
+```
+
+Quy tắc: `find` phải xuất hiện đúng `count` lần (mặc định 1) — lệch một khối thì
+không ghi gì cả, in ra khối nào lệch. `rename` mặc định chỉ xem trước; ghi bằng
+`--apply`. Mọi đường dẫn bị từ chối nếu ra ngoài kho; `delete` chỉ xoá tệp.
+
 ## Build & verify
 
 - **Finish every round** (owner, 2026-10-21): use `code-clarity` for code
