@@ -3,10 +3,14 @@
 > **Khởi động nhanh — đọc mấy dòng này trước khi mở tài liệu dài.** Đây chỉ là
 > tóm tắt; nếu khác `CA_NHAN_HOA.md` ▸ §9 và handoff `active` thì hai nguồn đó thắng.
 >
-> - Máy đang chạy **0.4.113** (gói rootless đã phát hành, đối chiếu checksum, cài và mở lại app). Bản 0.4.112 từng đỏ ở bài kiểm đăng nhập vì form OpenAI có thêm ô Image model; đã sửa bài kiểm, CI 0.4.113 xanh.
-> - Việc đang sửa: agent tạo ảnh trong phiên chat dùng đúng tên model ảnh đã
->   lưu; không đổi OpenRouter hay phần xin phép.
-> - Kế tiếp: nhờ Sếp thử tạo ảnh trong một phiên chat có provider ảnh thật; nếu ảnh không hiện thì đọc log/crash trước khi sửa. Lỗi cũ `hy4 flash free` bỏ ảnh vẫn chờ Sếp gửi một tin nhắn kèm ảnh để kiểm chứng riêng.
+> - Máy đang chạy **0.4.141** (gói rootless đã phát hành, đối chiếu checksum, cài và mở lại app).
+> - Việc đang sửa: **bộ công cụ code trên máy cho agent** — chỉ mục ký hiệu
+>   (`Scripts/code-index.py`) và bộ sửa mã nhiều khối (`Scripts/code-edit.py`); hai
+>   công cụ đã xong và đã thử trên máy, xem §9 và hai mục hướng dẫn bên dưới.
+> - Kế tiếp: dùng thử hai lệnh ấy trong một việc thật (thêm tính năng), rồi làm
+>   việc 2 — cách ly để nhiều phiên cùng sửa mà không ghi đè nhau.
+> - Việc còn chờ Sếp: thử tạo ảnh trong một phiên chat có provider ảnh thật; lỗi cũ
+>   `hy4 flash free` bỏ ảnh vẫn chờ một tin nhắn kèm ảnh để kiểm riêng.
 > - Đọc nhanh: `file_grep` mẫu `^## 9\.` trong `CA_NHAN_HOA.md`, rồi đọc từ dòng đó
 >   tới hết; xem thêm handoff `active`. Không đọc cả file.
 > - Luật làm việc: skill `sep-working-rules`. Quyết định cũ ở
