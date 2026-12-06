@@ -357,6 +357,8 @@ final class ChatController: UIViewController {
                     row.show(message, isStreaming: self?.chat?.isWorking == true)
                     row.onLongPress = { [weak self] message in self?.messageActions(message) }
                     row.onDoubleTap = { [weak self] message in self?.copyMessage(message) }
+                    row.onCopy = { [weak self] message in self?.copyMessage(message) }
+                    row.onResend = { [weak self] message in self?.sendAgain(message) }
                     row.onAttachmentLayoutChanged = { [weak self] in
                         guard let self, chat?.id == chatID else { return }
                         messageList.reconfigureRow(with: message.id)

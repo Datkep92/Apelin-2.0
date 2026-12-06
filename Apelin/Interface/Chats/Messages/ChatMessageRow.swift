@@ -78,6 +78,18 @@ final class ChatMessageRow: ListRowView {
     /// Lets these run beside a selectable label's own recognisers, so a press
     /// on a user message's words is the message's, not a text selection.
     private let gestures = MessageGestureDelegate()
+    /// A user message's own actions, on two small buttons outside its bubble
+    /// and to its left: its words copied, or sent again.
+    var onCopy: ((ChatMessage) -> Void)?
+    var onResend: ((ChatMessage) -> Void)?
+    private let copyButton = UIButton(type: .system)
+    private let resendButton = UIButton(type: .system)
+    private static let actionSide: CGFloat = 28
+    private static let actionGap: CGFloat = 4
+    /// Between the buttons and the bubble.
+    private static let actionSpacing: CGFloat = 6
+    /// What the two buttons take on a user message's row, before its bubble.
+    static let userActionWidth: CGFloat = actionSide * 2 + actionGap + actionSpacing
     /// The last message `show` set, while the row is on screen: the long
     /// press runs on it, who is receiving it.
     private var shownMessage: ChatMessage?
@@ -119,6 +131,10 @@ final class ChatMessageRow: ListRowView {
         label.delegate = self
         label.isAccessibilityElement = true
         addSubview(label)
+        addSubview(copyButton)
+        addSubview(resendButton)
+        configureActionButton(copyButton, symbol: "doc.on.doc", label: "Copy", action: #selector(handleCopy))
+        configureActionButton(resendButton, symbol: "arrow.clockwise", label: "Send Again", action: #selector(handleResend))
         addSubview(markdownView)
         markdownView.linkHandler = { [weak self] link, _, _ in
             let url: URL? = switch link {
@@ -174,6 +190,8 @@ final class ChatMessageRow: ListRowView {
         attachments = []
         attachmentsView.show([], trailing: false, animated: false)
         onAttachmentLayoutChanged = nil
+        onCopy = nil
+        onResend = nil
         onPreview = nil
         onPreviewImages = nil
         onOpenURL = nil
@@ -186,6 +204,37 @@ final class ChatMessageRow: ListRowView {
             return self
         }
         return super.hitTest(point, with: event)
+    }
+
+    /// One small round button beside a user message: its symbol, its spoken
+    /// name, and the action it asks of the controller.
+    private func configureActionButton(
+        _ button: UIButton,
+        symbol: String,
+        label: String.LocalizationValue,
+        action: Selector,
+    ) {
+        var configuration = UIButton.Configuration.plain()
+        configuration.image = UIImage(
+            systemName: symbol,
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold),
+        )
+        configuration.contentInsets = .zero
+        button.configuration = configuration
+        button.tintColor = .secondaryLabel
+        button.accessibilityLabel = String(localized: label)
+        button.addTarget(self, action: action, for: .touchUpInside)
+        button.isHidden = true
+    }
+
+    @objc private func handleCopy() {
+        guard let message = shownMessage, message.role == .user else { return }
+        onCopy?(message)
+    }
+
+    @objc private func handleResend() {
+        guard let message = shownMessage, message.role == .user else { return }
+        onResend?(message)
     }
 
     /// A long press ended on a user message: the controller offers its copy
@@ -216,6 +265,10 @@ final class ChatMessageRow: ListRowView {
         for recognizer in label.gestureRecognizers ?? [] {
             recognizer.isEnabled = !isUser
         }
+        copyButton.isHidden = !isUser
+        resendButton.isHidden = !isUser
+        copyButton.alpha = alpha
+        resendButton.alpha = alpha
         label.accessibilityLabel = message.text
         // A message the run has not taken yet waits faded, and settles in
         // place once it does.
@@ -325,6 +378,22 @@ final class ChatMessageRow: ListRowView {
                 height: textHeight,
             ))
             label.frame = bubble.frame.insetBy(dx: Self.textPadding, dy: Self.textPadding)
+            // The two buttons stand outside the bubble, before it, level with
+            // its bottom edge, so the row is no taller for them.
+            let side = Self.actionSide
+            let bottom = top + attachmentHeight + gap + textHeight
+            let buttonsY = max(content.minY, bottom - side)
+            let buttonsX = max(
+                content.minX,
+                content.maxX - width - Self.actionSpacing - Self.userActionWidth,
+            )
+            copyButton.frame = directionalFrame(CGRect(x: buttonsX, y: buttonsY, width: side, height: side))
+            resendButton.frame = directionalFrame(CGRect(
+                x: buttonsX + side + Self.actionGap,
+                y: buttonsY,
+                width: side,
+                height: side,
+            ))
         } else {
             let textHeight = hasText ? max(0, content.height - attachmentHeight - gap) : 0
             markdownView.frame = CGRect(x: content.minX, y: content.minY, width: content.width, height: textHeight)
@@ -389,7 +458,10 @@ final class ChatMessageRow: ListRowView {
     private static func textWidth(for width: CGFloat, user: Bool) -> CGFloat {
         let insets = Self.insets(for: width)
         let available = width - insets.left - insets.right
-        return max(user ? min(800, available - userContentPadding * 2) - textPadding * 2 : available, 1)
+        // A user message leaves room, before its bubble, for its two buttons.
+        return max(user
+            ? min(800, available - userContentPadding * 2 - userActionWidth) - textPadding * 2
+            : available, 1)
     }
 
     /// Measured by Litext, which draws the text with CoreText and pins its first

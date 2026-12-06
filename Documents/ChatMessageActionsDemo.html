@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Xem trước: hai nút copy / gửi lại — Apelin</title>
+<style>
+  :root {
+    --bg:#0a0a0c; --panel:#141418; --surface:#1c1c22; --border:#2a2a32;
+    --text:#f5f5f7; --muted:#9a9aa3; --accent:#0a84ff; --accent-soft:rgba(10,132,255,.15);
+    --icon:#c9c9d1;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text);
+    font-family:-apple-system,system-ui,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; font-size:15px; }
+  header { padding:20px 18px 8px; }
+  h1 { font-size:19px; margin:0 0 6px; letter-spacing:-0.01em; }
+  p.lead { margin:0; color:var(--muted); font-size:13px; line-height:1.45; }
+  main { display:grid; gap:18px; padding:14px 18px 40px; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); }
+  .option { background:var(--panel); border:1px solid var(--border); border-radius:16px; padding:12px; }
+  .option h2 { font-size:14px; margin:0 0 2px; }
+  .option .note { font-size:12px; color:var(--muted); margin:0 0 10px; line-height:1.4; }
+  .option .cost { display:inline-block; font-size:11px; padding:2px 8px; border-radius:999px;
+    background:var(--accent-soft); color:#7cc0ff; margin-bottom:10px; }
+  .screen { background:var(--bg); border:1px solid var(--border); border-radius:14px; padding:12px 10px; }
+  .msg { display:flex; flex-direction:column; align-items:flex-end; gap:6px; margin-bottom:14px; }
+  .bubble { background:var(--accent); color:#fff; padding:9px 13px; border-radius:18px;
+    border-bottom-right-radius:5px; max-width:88%; line-height:1.4; font-size:14px; }
+  .assistant { align-items:flex-start; }
+  .assistant .bubble { background:#26262d; border-bottom-right-radius:18px; border-bottom-left-radius:5px; }
+  .actions-row { display:flex; gap:6px; }
+  .icon-btn { width:26px; height:26px; border-radius:8px; background:var(--surface);
+    border:1px solid var(--border); color:var(--icon); display:flex; align-items:center;
+    justify-content:center; font-size:13px; }
+  .inside { display:flex; gap:6px; align-self:flex-start; margin-top:6px;
+    margin-left:-2px; }
+  .text-row { display:flex; gap:12px; font-size:12px; color:#9fc7ff; padding:2px 2px 0; }
+  table { width:100%; border-collapse:collapse; font-size:12.5px; margin-top:6px; }
+  th, td { text-align:left; padding:7px 6px; border-bottom:1px solid var(--border); vertical-align:top; }
+  th { color:var(--muted); font-weight:600; }
+  .which { color:#7cc0ff; }
+  footer { padding:0 18px 28px; color:var(--muted); font-size:12.5px; line-height:1.5; }
+  .pick { color:var(--text); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Hai nút cho mỗi tin của bạn — xem trước 3 kiểu</h1>
+  <p class="lead">Bong bóng xanh là tin bạn đã gửi. Hai nút nhỏ: <b>⧉ Sao chép</b> và <b>↻ Gửi lại</b>.
+     Cùng một khung, khác chỗ đặt — chọn kiểu nào bạn thấy dễ bấm nhất.</p>
+</header>
+<main>
+
+  <section class="option">
+    <h2>A · Nút nằm dưới bong bóng</h2>
+    <p class="note">Dưới mỗi tin của bạn, canh phải. Tách hẳn khỏi chữ, không bao giờ đè lên tin.</p>
+    <span class="cost">cao thêm ~20 đơn vị mỗi tin của bạn</span>
+    <div class="screen">
+      <div class="msg"><div class="bubble">chạy lại bước kiểm tra giúp tôi</div>
+        <div class="actions-row"><span class="icon-btn">⧉</span><span class="icon-btn">↻</span></div>
+      </div>
+      <div class="msg assistant"><div class="bubble">Đã chạy xong 10 cổng, 0 lỗi.</div></div>
+      <div class="msg"><div class="bubble">cảm ơn, giờ đóng gói bản mới và cài lên máy luôn nhé, nhớ đối chiếu checksum trước khi cài</div>
+        <div class="actions-row"><span class="icon-btn">⧉</span><span class="icon-btn">↻</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="option">
+    <h2>B · Nút nằm trong bong bóng</h2>
+    <p class="note">Góc dưới-trái bên trong bong bóng, ngay dưới chữ. Gọn, luôn nằm sát tin của nó.</p>
+    <span class="cost">cao thêm ~22 đơn vị mỗi tin của bạn</span>
+    <div class="screen">
+      <div class="msg"><div class="bubble">chạy lại bước kiểm tra giúp tôi
+          <div class="inside"><span class="icon-btn">⧉</span><span class="icon-btn">↻</span></div>
+        </div>
+      </div>
+      <div class="msg assistant"><div class="bubble">Đã chạy xong 10 cổng, 0 lỗi.</div></div>
+      <div class="msg"><div class="bubble">cảm ơn, giờ đóng gói bản mới và cài lên máy luôn nhé, nhớ đối chiếu checksum trước khi cài
+          <div class="inside"><span class="icon-btn">⧉</span><span class="icon-btn">↻</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="option">
+    <h2>C · Hàng chữ nhỏ “Sao chép · Gửi lại”</h2>
+    <p class="note">Chữ thay vì icon: đọc được ngay, vùng bấm rộng hơn icon, không phải đoán hình.</p>
+    <span class="cost">cao thêm ~18 đơn vị mỗi tin của bạn</span>
+    <div class="screen">
+      <div class="msg"><div class="bubble">chạy lại bước kiểm tra giúp tôi</div>
+        <div class="text-row"><span>Sao chép</span><span>Gửi lại</span></div>
+      </div>
+      <div class="msg assistant"><div class="bubble">Đã chạy xong 10 cổng, 0 lỗi.</div></div>
+      <div class="msg"><div class="bubble">cảm ơn, giờ đóng gói bản mới và cài lên máy luôn nhé, nhớ đối chiếu checksum trước khi cài</div>
+        <div class="text-row"><span>Sao chép</span><span>Gửi lại</span></div>
+      </div>
+    </div>
+  </section>
+
+</main>
+<footer>
+  <table>
+    <tr><th>Kiểu</th><th>Ưu</th><th>Nhược</th></tr>
+    <tr><td class="which">A · dưới bong bóng</td><td>Không đè chữ, dễ bấm, nhìn quen như các app chat khác</td><td>Mọi tin của bạn cao thêm một hàng nhỏ</td></tr>
+    <tr><td class="which">B · trong bong bóng</td><td>Gọn nhất, nút luôn sát tin của nó</td><td>Nằm trên nền xanh nên icon phải sáng; tin ngắn vẫn cao thêm</td></tr>
+    <tr><td class="which">C · hàng chữ</td><td>Không phải đoán icon; vùng bấm to nhất</td><td>Trông “kỹ thuật” hơn, chiếm chỗ hơn icon</td></tr>
+  </table>
+  <p style="margin-top:14px">Nếu muốn <b>giữ nguyên chiều cao</b> như hiện tại: chỉ tin <b>gần nhất</b> của bạn có hai nút, các tin cũ thì không
+     — nhưng khi đó tin cũ lại không sao chép được, nên tôi không đề nghị.</p>
+  <p class="pick">Chọn một kiểu (A, B hay C) là tôi dựng đúng kiểu đó, kèm nhãn đọc cho máy đọc màn hình.</p>
+</footer>
+</body>
+</html>
