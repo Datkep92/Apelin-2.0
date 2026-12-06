@@ -179,6 +179,15 @@ final class ChatMessageRow: ListRowView {
         onOpenURL = nil
     }
 
+    /// A user message's words are the row's: a press on them must reach the
+    /// row's own recognisers, not the text view's selection ones under them.
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        if isUser, !label.isHidden, label.frame.contains(point) {
+            return self
+        }
+        return super.hitTest(point, with: event)
+    }
+
     /// A long press ended on a user message: the controller offers its copy
     /// and its send again, and the rest.
     @objc private func handleLongPress(_ gesture: UILongPressGestureRecognizer) {
