@@ -183,7 +183,7 @@ final class ChatMessageRow: ListRowView {
     /// and its send again, and the rest.
     @objc private func handleLongPress(_ gesture: UILongPressGestureRecognizer) {
         guard gesture.state == .ended else { return }
-        ChatMessageRow.gestureLog.notice("message press: long press on \(String(describing: shownMessage?.role))")
+        ChatMessageRow.gestureLog.notice("message press: long press on \(String(describing: self.shownMessage?.role))")
         guard let message = shownMessage, message.role == .user else { return }
         onLongPress?(message)
     }
@@ -191,7 +191,7 @@ final class ChatMessageRow: ListRowView {
     /// A double tap on a user message: copied at once, no menu.
     @objc private func handleDoubleTap(_ gesture: UITapGestureRecognizer) {
         guard gesture.state == .ended else { return }
-        ChatMessageRow.gestureLog.notice("message press: double tap on \(String(describing: shownMessage?.role))")
+        ChatMessageRow.gestureLog.notice("message press: double tap on \(String(describing: self.shownMessage?.role))")
         guard let message = shownMessage, message.role == .user else { return }
         onDoubleTap?(message)
     }
