@@ -85,11 +85,15 @@ final class ChatMessageRow: ListRowView {
     private let copyButton = UIButton(type: .system)
     private let resendButton = UIButton(type: .system)
     private static let actionSide: CGFloat = 28
+    /// Between the two buttons, one above the other.
     private static let actionGap: CGFloat = 4
-    /// Between the buttons and the bubble.
+    /// Between the buttons' column and the bubble.
     private static let actionSpacing: CGFloat = 6
-    /// What the two buttons take on a user message's row, before its bubble.
-    static let userActionWidth: CGFloat = actionSide * 2 + actionGap + actionSpacing
+    /// What the two buttons take on a user message's row, before its bubble:
+    /// one column, the buttons stacked.
+    static let userActionWidth: CGFloat = actionSide + actionSpacing
+    /// How tall that column is: both buttons and the gap between them.
+    private static var actionStackHeight: CGFloat { actionSide * 2 + actionGap }
     /// The last message `show` set, while the row is on screen: the long
     /// press runs on it, who is receiving it.
     private var shownMessage: ChatMessage?
@@ -378,19 +382,19 @@ final class ChatMessageRow: ListRowView {
                 height: textHeight,
             ))
             label.frame = bubble.frame.insetBy(dx: Self.textPadding, dy: Self.textPadding)
-            // The two buttons stand outside the bubble, before it, level with
-            // its bottom edge, so the row is no taller for them.
+            // The two buttons stand stacked in one column, outside the bubble
+            // and before it, its bottom level with the row's, so the bubble
+            // keeps its width and the row its height.
             let side = Self.actionSide
-            let bottom = top + attachmentHeight + gap + textHeight
-            let buttonsY = max(content.minY, bottom - side)
+            let buttonsY = content.maxY - Self.actionStackHeight
             let buttonsX = max(
                 content.minX,
                 content.maxX - width - Self.actionSpacing - Self.userActionWidth,
             )
             copyButton.frame = directionalFrame(CGRect(x: buttonsX, y: buttonsY, width: side, height: side))
             resendButton.frame = directionalFrame(CGRect(
-                x: buttonsX + side + Self.actionGap,
-                y: buttonsY,
+                x: buttonsX,
+                y: buttonsY + side + Self.actionGap,
                 width: side,
                 height: side,
             ))
@@ -438,7 +442,9 @@ final class ChatMessageRow: ListRowView {
         )
         let gap = textHeight > 0 && attachmentHeight > 0 ? ChatMarkdownView.blockSpacing : 0
         let senderHeight = user && message.sender != nil ? Self.senderHeight : 0
-        return senderHeight + textHeight + attachmentHeight + gap + insets.top + insets.bottom
+        let body = senderHeight + textHeight + attachmentHeight + gap + insets.top + insets.bottom
+        // A user message's row is never shorter than its two stacked buttons.
+        return user ? max(body, insets.top + Self.actionStackHeight + insets.bottom) : body
     }
 
     private static var senderFont: UIFont {

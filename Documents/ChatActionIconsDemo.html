@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<title>Xem trước: icon nhỏ gọn hơn — Apelin</title>
+<style>
+  :root {
+    --bg:#f2f2f7; --panel:#ffffff; --border:#e2e2e8; --text:#1c1c1e; --muted:#75757f;
+    --me:#0a84ff; --them:#e9e9ee; --themtext:#1c1c1e;
+    --iconA:#6b6b74; --iconB:#8a8a92; --iconC:#9a9aa2; --iconD:#7b8794; --iconE:#5f6f86;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#0a0a0c; --panel:#141418; --border:#26262e; --text:#f5f5f7; --muted:#9a9aa3;
+      --me:#0a84ff; --them:#25252c; --themtext:#f5f5f7;
+      --iconA:#c9c9d1; --iconB:#a0a0a8; --iconC:#8e8e96; --iconD:#93a0ad; --iconE:#9fc7ff; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text);
+    font-family:-apple-system,system-ui,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; font-size:15px;
+    -webkit-text-size-adjust:100%; }
+  header { padding:18px 16px 6px; }
+  h1 { font-size:18px; margin:0 0 6px; letter-spacing:-0.01em; }
+  p.lead { margin:0; color:var(--muted); font-size:13px; line-height:1.45; }
+  main { display:grid; gap:14px; padding:12px 16px 30px; }
+  .option { background:var(--panel); border:1px solid var(--border); border-radius:16px; padding:12px 12px 10px; }
+  .option h2 { font-size:14px; margin:0 0 2px; }
+  .option .note { font-size:12px; color:var(--muted); margin:2px 0 12px; line-height:1.4; }
+  .screen { background:var(--bg); border-radius:12px; padding:14px 12px; display:grid; gap:12px; }
+  .row { display:grid; grid-template-columns:1fr auto; column-gap:6px; align-items:end; }
+  .bubble { grid-column:2; background:var(--me); color:#fff; padding:8px 12px; border-radius:17px;
+    border-bottom-right-radius:6px; font-size:14px; line-height:1.4; max-width:230px; }
+  .col { grid-column:1; justify-self:end; display:flex; flex-direction:column; gap:4px; align-self:end; }
+  .row.them { grid-template-columns:auto 1fr; }
+  .row.them .bubble { grid-column:1; background:var(--them); color:var(--themtext);
+    border-bottom-right-radius:17px; border-bottom-left-radius:6px; justify-self:start; }
+  .btn { width:28px; height:28px; display:flex; align-items:center; justify-content:center;
+    border:0; background:transparent; padding:0; }
+  .btn svg { display:block; }
+  svg { stroke:currentColor; fill:none; stroke-linecap:round; stroke-linejoin:round; }
+  .a .btn { color:var(--iconA); }
+  .a svg { stroke-width:1.9; }
+  .b .btn { color:var(--iconB); opacity:.62; }
+  .b svg { stroke-width:1.5; }
+  .c .btn { color:var(--iconC); opacity:.5; }
+  .c svg { stroke-width:1.3; }
+  .d .btn { color:var(--iconD); opacity:.45; }
+  .d svg { stroke-width:1.2; }
+  .e .btn { color:var(--iconE); opacity:.55; }
+  .e svg { stroke-width:1.1; }
+  footer { padding:0 16px 30px; color:var(--muted); font-size:12.5px; line-height:1.55; }
+  footer b { color:var(--text); }
+  .key { display:inline-flex; gap:6px; align-items:center; font-size:12px; }
+  .swatch { width:9px; height:9px; border-radius:50%; background:currentColor; }
+  table { width:100%; border-collapse:collapse; font-size:12.5px; margin:10px 0 0; }
+  th, td { text-align:left; padding:6px 4px; border-bottom:1px solid var(--border); vertical-align:top; }
+  th { color:var(--muted); font-weight:600; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Icon nhỏ, mờ, gọn hơn — 5 kiểu</h1>
+  <p class="lead">Kích thước thật trên máy (không phóng to). Hai nút đã xếp <b>trên–dưới</b> bên trái bong bóng.
+     Vùng bấm vẫn giữ 28 điểm dù icon nhỏ, nên dễ bấm hơn vẻ ngoài.</p>
+</header>
+<main>
+
+  <section class="option a">
+    <h2>A · Như hiện tại, chỉ xếp dọc</h2>
+    <p class="note">Cỡ 12 · nét đậm · màu xám đậm đủ rõ. Để so sánh.</p>
+    <div class="screen">
+      <div class="row">
+        <div class="col">
+          <button class="btn" aria-label="Sao chép"><svg width="12" height="12" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2.6"/><path d="M15 6.2A2.2 2.2 0 0 0 12.8 4H7A3 3 0 0 0 4 7v5.8A2.2 2.2 0 0 0 6.2 15"/></svg></button>
+          <button class="btn" aria-label="Gửi lại"><svg width="12" height="12" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.6-6"/><path d="M20 4.5V9h-4.5"/></svg></button>
+        </div>
+        <div class="bubble">Nằm ngoài nội dung chat, bên trái để ko tăng chiều cao</div>
+      </div>
+      <div class="row them"><div class="bubble">Đã đổi sang xếp trên–dưới.</div></div>
+    </div>
+  </section>
+
+  <section class="option b">
+    <h2>B · Nhỏ hơn, nét mảnh, mờ vừa</h2>
+    <p class="note">Cỡ 11 · nét vừa · mờ 62%. Dịu mắt mà vẫn thấy ngay.</p>
+    <div class="screen">
+      <div class="row">
+        <div class="col">
+          <button class="btn" aria-label="Sao chép"><svg width="11" height="11" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2.6"/><path d="M15 6.2A2.2 2.2 0 0 0 12.8 4H7A3 3 0 0 0 4 7v5.8A2.2 2.2 0 0 0 6.2 15"/></svg></button>
+          <button class="btn" aria-label="Gửi lại"><svg width="11" height="11" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.6-6"/><path d="M20 4.5V9h-4.5"/></svg></button>
+        </div>
+        <div class="bubble">Nằm ngoài nội dung chat, bên trái để ko tăng chiều cao</div>
+      </div>
+      <div class="row them"><div class="bubble">Đã đổi sang xếp trên–dưới.</div></div>
+    </div>
+  </section>
+
+  <section class="option c">
+    <h2>C · Nhỏ nhất, mờ nhất — thoáng nhất</h2>
+    <p class="note">Cỡ 10 · nét mảnh · mờ 50%. Gần như biến mất, chỉ hiện khi nhìn.</p>
+    <div class="screen">
+      <div class="row">
+        <div class="col">
+          <button class="btn" aria-label="Sao chép"><svg width="10" height="10" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2.6"/><path d="M15 6.2A2.2 2.2 0 0 0 12.8 4H7A3 3 0 0 0 4 7v5.8A2.2 2.2 0 0 0 6.2 15"/></svg></button>
+          <button class="btn" aria-label="Gửi lại"><svg width="10" height="10" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.6-6"/><path d="M20 4.5V9h-4.5"/></svg></button>
+        </div>
+        <div class="bubble">Nằm ngoài nội dung chat, bên trái để ko tăng chiều cao</div>
+      </div>
+      <div class="row them"><div class="bubble">Đã đổi sang xếp trên–dưới.</div></div>
+    </div>
+  </section>
+
+  <section class="option d">
+    <h2>D · Nét mảnh, hai ô vuông rời + mũi tên vòng hở</h2>
+    <p class="note">Cỡ 11 · nét rất mảnh · mờ 45%. Hình đơn giản hơn, trông “phẳng” hiện đại.</p>
+    <div class="screen">
+      <div class="row">
+        <div class="col">
+          <button class="btn" aria-label="Sao chép"><svg width="11" height="11" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2.4"/><path d="M6 15.5A2.5 2.5 0 0 1 4 13V6.5A2.5 2.5 0 0 1 6.5 4H13a2.5 2.5 0 0 1 2.5 2"/></svg></button>
+          <button class="btn" aria-label="Gửi lại"><svg width="11" height="11" viewBox="0 0 24 24"><path d="M19.6 13.2a7.8 7.8 0 1 1-2.1-7.4"/><path d="M19.8 4.6v4.6h-4.6"/></svg></button>
+        </div>
+        <div class="bubble">Nằm ngoài nội dung chat, bên trái để ko tăng chiều cao</div>
+      </div>
+      <div class="row them"><div class="bubble">Đã đổi sang xếp trên–dưới.</div></div>
+    </div>
+  </section>
+
+  <section class="option e">
+    <h2>E · Nhỏ, mảnh, ngả xanh nhạt</h2>
+    <p class="note">Cỡ 12 · nét mảnh nhất · mờ 55% · màu xanh xám. Có chút màu, không chói.</p>
+    <div class="screen">
+      <div class="row">
+        <div class="col">
+          <button class="btn" aria-label="Sao chép"><svg width="12" height="12" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2.6"/><path d="M15 6.2A2.2 2.2 0 0 0 12.8 4H7A3 3 0 0 0 4 7v5.8A2.2 2.2 0 0 0 6.2 15"/></svg></button>
+          <button class="btn" aria-label="Gửi lại"><svg width="12" height="12" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.6-6"/><path d="M20 4.5V9h-4.5"/></svg></button>
+        </div>
+        <div class="bubble">Nằm ngoài nội dung chat, bên trái để ko tăng chiều cao</div>
+      </div>
+      <div class="row them"><div class="bubble">Đã đổi sang xếp trên–dưới.</div></div>
+    </div>
+  </section>
+
+</main>
+<footer>
+  <table>
+    <tr><th>Kiểu</th><th>Cỡ</th><th>Độ mờ</th></tr>
+    <tr><td>A</td><td>12</td><td>100%</td></tr>
+    <tr><td>B</td><td>11</td><td>62%</td></tr>
+    <tr><td>C</td><td>10</td><td>50%</td></tr>
+    <tr><td>D</td><td>11</td><td>45%</td></tr>
+    <tr><td>E</td><td>12</td><td>55%, ngả xanh</td></tr>
+  </table>
+  <p style="margin-top:12px">Nhắn cho tôi <b>A/B/C/D/E</b>, hoặc “như B nhưng mờ hơn”, “như D nhưng cỡ 12” — tôi chỉnh đúng thế rồi đóng gói bản mới.</p>
+</footer>
+</body>
+</html>
