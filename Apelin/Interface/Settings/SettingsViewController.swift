@@ -29,6 +29,7 @@ final class SettingsViewController: TableController {
         case git
         case services
         case gateway
+        case computers
         case version
         case licenses
         case logs
@@ -105,7 +106,7 @@ final class SettingsViewController: TableController {
         case .agent: [.modelProviders, .permissionMode, .memories, .skills, .commands, .configuration]
         case .environment: [.toolchain, .sdks, .templates]
         case .git: [.git]
-        case .services: [.services, .gateway]
+        case .services: [.services, .gateway, .computers]
         case .about: [.version, .licenses, .logs]
         }
     }
@@ -177,6 +178,12 @@ final class SettingsViewController: TableController {
         case .gateway:
             content.text = String(localized: "Gateway")
             content.secondaryText = String(localized: "Controls the local gateway on port 15199")
+        case .computers:
+            content.text = String(localized: "Computers")
+            content.secondaryText = switch ComputerLink.shared.state {
+            case .idle: String(localized: "Not Connected")
+            case let .connecting(name), let .connected(name): name
+            }
         case .version:
             let info = Bundle.main.infoDictionary
             let version = info?["CFBundleShortVersionString"] as? String ?? "?"
@@ -237,6 +244,8 @@ final class SettingsViewController: TableController {
             let page = GatewaySettingsController()
             navigationController?.pushViewController(page, animated: true)
             return
+        case .computers:
+            page = ComputersController()
         case .licenses:
             page = LicensesViewController()
         case .logs: page = LogsController()

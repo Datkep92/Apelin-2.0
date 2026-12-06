@@ -4,3 +4,4 @@
 "Apelin Toolchain" = "سلسلة أدوات Apelin";
 "Apelin SDK" = "Apelin SDK";
 "Apelin Project" = "مشروع Apelin";
+"NSLocalNetworkUsageDescription" = "يُعثر على جهاز كمبيوتر في شبكة Wi-Fi نفسها ويُقرن هنا.";

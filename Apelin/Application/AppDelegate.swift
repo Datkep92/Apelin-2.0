@@ -57,6 +57,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         LegacyHome.bringDataAcross()
         AppJournal.start()
         NetworkAccess.start()
+        // Tự dò và nối lại máy tính đã ghép đôi ở cùng Wi-Fi (Computers).
+        ComputerLink.shared.start()
         // Warm the backend and the gateway as the app opens, not on first chat.
         GatewayAccessCheck.run()
         ConversationNotices.start()

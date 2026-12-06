@@ -16,6 +16,8 @@
 	said about it. Only content the web view loads is exempted; the app's own
 	requests stay under the default policy.
 	-->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>A computer on the same Wi-Fi is found and paired with here.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoadsInWebContent</key>

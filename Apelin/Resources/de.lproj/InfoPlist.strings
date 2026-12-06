@@ -4,3 +4,4 @@
 "Apelin Toolchain" = "Apelin-Toolchain";
 "Apelin SDK" = "Apelin-SDK";
 "Apelin Project" = "Apelin-Projekt";
+"NSLocalNetworkUsageDescription" = "Ein Computer im selben WLAN wird hier gefunden und gekoppelt.";
