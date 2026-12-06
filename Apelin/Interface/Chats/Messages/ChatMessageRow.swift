@@ -70,7 +70,10 @@ final class ChatMessageRow: ListRowView {
     /// What a long press on a user message bubble reports: the message's
     /// copy and deletion, requested of the controller.
     var onLongPress: ((ChatMessage) -> Void)?
+    /// A double tap on a user message: its words copied, without the menu.
+    var onDoubleTap: ((ChatMessage) -> Void)?
     private let longPress = UILongPressGestureRecognizer(target: self, action: #selector(handleLongPress(_:)))
+    private let doubleTap = UITapGestureRecognizer(target: self, action: #selector(handleDoubleTap(_:)))
     /// The last message `show` set, while the row is on screen: the long
     /// press runs on it, who is receiving it.
     private var shownMessage: ChatMessage?
@@ -89,8 +92,13 @@ final class ChatMessageRow: ListRowView {
         bubble.layer.cornerCurve = .continuous
         bubble.clipsToBounds = true
         bubble.isHidden = true
-        bubble.addGestureRecognizer(longPress)
         addSubview(bubble)
+        // On the row, not the bubble: a user message's words are not
+        // selectable, so a press on them is the row's, not a text selection
+        // that has to be dragged out and copied by hand.
+        addGestureRecognizer(longPress)
+        doubleTap.numberOfTapsRequired = 2
+        addGestureRecognizer(doubleTap)
         senderLabel.font = Self.senderFont
         senderLabel.adjustsFontForContentSizeCategory = true
         senderLabel.textColor = .secondaryLabel
@@ -157,23 +165,35 @@ final class ChatMessageRow: ListRowView {
         attachments = []
         attachmentsView.show([], trailing: false, animated: false)
         onAttachmentLayoutChanged = nil
+        onLongPress = nil
+        onDoubleTap = nil
         onPreview = nil
         onPreviewImages = nil
         onOpenURL = nil
     }
 
-    /// A long press ended on the message bubble: only a user message's
-    /// copy and deletion is on the menu.
+    /// A long press ended on a user message: the controller offers its copy
+    /// and its send again, and the rest.
     @objc private func handleLongPress(_ gesture: UILongPressGestureRecognizer) {
         guard gesture.state == .ended else { return }
         guard let message = shownMessage, message.role == .user else { return }
         onLongPress?(message)
     }
 
+    /// A double tap on a user message: copied at once, no menu.
+    @objc private func handleDoubleTap(_ gesture: UITapGestureRecognizer) {
+        guard gesture.state == .ended else { return }
+        guard let message = shownMessage, message.role == .user else { return }
+        onDoubleTap?(message)
+    }
+
     func show(_ message: ChatMessage, isStreaming: Bool = false) {
         let isSameMessage = shownID == message.id
         isUser = message.role == .user
         label.attributedText = Self.attributedText(message.text)
+        // A user message's own actions are the row's: its words are not
+        // selectable, so a long press opens them instead of a text selection.
+        label.isSelectable = !isUser
         label.accessibilityLabel = message.text
         // A message the run has not taken yet waits faded, and settles in
         // place once it does.

@@ -356,6 +356,7 @@ final class ChatController: UIViewController {
                     row.displayScale = self?.displayScale ?? 0
                     row.show(message, isStreaming: self?.chat?.isWorking == true)
                     row.onLongPress = { [weak self] message in self?.messageActions(message) }
+                    row.onDoubleTap = { [weak self] message in self?.copyMessage(message) }
                     row.onAttachmentLayoutChanged = { [weak self] in
                         guard let self, chat?.id == chatID else { return }
                         messageList.reconfigureRow(with: message.id)
@@ -1125,8 +1126,9 @@ extension ChatController {
         sayUnsent()
     }
 
-    /// A message's own actions: its words can be put back in the box and run
-    /// again from there, with the files that turn changed put back too, or it
+    /// A message's own actions: its words go to the clipboard, or back out as
+    /// a new message with the files it carried, or back in the box to be run
+    /// again from there, with the files that turn changed put back too; or it
     /// can be copied and deleted as before.
     private func messageActions(_ message: ChatMessage) {
         guard message.role == .user else {
@@ -1134,6 +1136,12 @@ extension ChatController {
             return
         }
         let sheet = UIAlertController(title: String(localized: "Message Actions"), message: nil, preferredStyle: .actionSheet)
+        sheet.addAction(UIAlertAction(title: String(localized: "Copy"), style: .default) { [weak self] _ in
+            self?.copyMessage(message)
+        })
+        sheet.addAction(UIAlertAction(title: String(localized: "Send Again"), style: .default) { [weak self] _ in
+            self?.sendAgain(message)
+        })
         sheet.addAction(UIAlertAction(title: String(localized: "Edit and Run Again"), style: .default) { [weak self] _ in
             self?.editAndRun(message)
         })
@@ -1142,6 +1150,35 @@ extension ChatController {
         })
         sheet.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
         present(sheet, animated: true)
+    }
+
+    /// The message's words on the clipboard, shown and spoken: nothing of the
+    /// conversation changes.
+    private func copyMessage(_ message: ChatMessage) {
+        UIPasteboard.general.string = message.text
+        let said = String(localized: "Copied")
+        SPIndicator.present(title: said, preset: .done, haptic: .success)
+        UIAccessibility.post(notification: .announcement, argument: said)
+    }
+
+    /// The message sent again as a new one, with the files it carried: nothing
+    /// of the conversation is cut, and a running turn takes it at its next
+    /// step, as a message typed in the box would.
+    private func sendAgain(_ message: ChatMessage) {
+        guard let chat else { return }
+        var draft = ComposerDraft(text: message.text)
+        draft.attachments = message.attachments
+        let sending = runtime.submit(draft, to: chat.id)
+        if let row = messages.last, row.id == draft.id, row.isQueued {
+            revealLatestMessage()
+        }
+        Task { @MainActor in
+            do {
+                try await sending.value
+            } catch {
+                presentNotice(title: "Unable to Send Message", message: error.readableMessage)
+            }
+        }
     }
 
     private func editAndRun(_ message: ChatMessage) {
