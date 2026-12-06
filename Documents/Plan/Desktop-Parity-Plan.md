@@ -144,3 +144,52 @@ mọi việc dưới đây chờ kênh chốt xong rồi mới nối.
 4. Số thao tác để đi từ "agent sửa xong" đến "Sếp thấy thay đổi": hiện 3 (mở màn xem tệp, cuộn, quay lại); mục tiêu 1 (bấm vào thẻ thay đổi trong chat).
 5. Số phiên song song an toàn: hiện 1 người ghi/thư mục; mục tiêu 3 (1 gốc + 2 bản sao).
 6. Số công cụ agent: hiện 90; sau P4 và P5 tăng thêm MCP động + 6 công cụ git.
+
+## 6. Tinh chỉnh những gì đã có (đều có số đo kèm)
+
+### 6.1 Ngữ cảnh mỗi lượt đang phình
+Mô tả công cụ (`ToolCatalog.swift`) 84 KB mã nguồn, lời nhắc hệ thống (`SystemPrompt.swift`) 30 KB —
+phần gửi cho model ước 10–15 nghìn token **trước khi model đọc tin nhắn của Sếp**, trả tiền lại ở
+mỗi lượt. Tinh chỉnh: (a) mô tả một dòng, bản đầy đủ tra bằng `apelin_tool_help` mới; (b) nạp công
+cụ theo nhóm (tệp / git / hệ thống / màn hình) và bật nhóm khi cần; (c) giữ prompt cache (đã đọc
+được số cache trong `ChatContextUsage`). Đo: token đầu vào trung bình mỗi lượt, mục tiêu −40 %.
+
+### 6.2 Trần bộ nhớ 64 bản / 32 KB là trần thật
+`MemoryStore.maximumRecords = 64`, `maximumContentBytes = 32768` (`Packages/ApelinKit/Sources/ApelinCore/MemoryStore.swift`).
+Sếp đang dùng 19 bản, phần lớn là handoff dài. Tinh chỉnh: thân dài chuyển thành tệp `.md` trong dự
+án, ghi nhớ chỉ giữ một dòng trỏ — thêm công cụ `apelin_memory_file_save` để làm việc đó tự động,
+kèm cảnh báo khi kho vượt 75 %.
+
+### 6.3 Máy bị sức ép bộ nhớ thật
+Ba báo cáo `JetsamEvent` trong 9 giờ (21:55, 22:26, 00:09 hôm nay) — xem bằng `apelin_crash_list`.
+Nguyên nhân khớp với số đo: RAM trống 21–48 MB khi 5 phiên agent cùng chạy, load 4,0/6 nhân.
+Tinh chỉnh: (a) hàng đợi mở phiên — không mở phiên thứ 5 khi RAM trống dưới 200 MB; (b) ảnh trong
+ngữ cảnh phải nén trước khi gửi; (c) tự hạ số tiến trình dịch khi load > 5.
+
+### 6.4 Chọn model theo việc
+`ModelHealth`, `RateLimitRetry`, `ModelTuning` đã có nhưng Sếp phải tự chọn. Bổ sung: gợi ý model
+theo việc (đọc/tìm → model rẻ; sửa mã → model mạnh), hiện chi phí từng lượt, cảnh báo trước khi
+chạm ngưỡng nén.
+
+### 6.5 Nén hội thoại có kiểm soát
+Đang nén tự động khi vượt ngưỡng. Thêm: bản tóm tắt có cấu trúc (quyết định / tệp đã đổi / việc còn
+lại), cho Sếp xem và sửa trước khi thay lịch sử.
+
+### 6.6 Phê duyệt và tìm kiếm
+Thêm luật duyệt theo mẫu (luôn cho `git status`, luôn hỏi `rm`, cấm đẩy thẳng lên main), nhật ký
+duyệt tra được; tìm trong toàn bộ lịch sử hội thoại và nhảy tới đúng lượt.
+
+## 7. Bổ sung mới (ngoài P0–P6)
+
+1. `apelin_tool_help` — tra mô tả đầy đủ của một công cụ (đi kèm 6.1).
+2. **Bảng chi phí và tốc độ**: token, tiền, giây mỗi lượt, số lần gọi công cụ — theo phiên, theo ngày.
+3. **Hàng đợi việc bền**: xếp nhiều yêu cầu, chạy qua đêm, báo khi xong (đã có thông báo và Live Activity).
+4. **Nén ảnh trước khi gửi** (cắt cạnh dài, giảm chất lượng) — giảm token và giảm Jetsam.
+5. **Thẻ thay đổi trong chat**: mỗi lượt có sửa tệp thì một thẻ tóm tắt, bấm là mở màn soát (nối P2).
+6. **Mốc quay lại cả lượt**: khôi phục mọi tệp một lượt đã đổi (bản sao lưu đã có sẵn), không chỉ từng tệp.
+7. **Chế độ chỉ đọc** cho phiên phụ đóng vai người soát.
+8. **Xuất dự án** kèm lịch sử để mở trên máy khác.
+9. **Hẹn giờ**: chạy việc định kỳ (ví dụ mỗi sáng kiểm CI) bằng launchd mà daemon đã có.
+10. **Giọng nói** (đã nằm trong P6, nhắc lại vì rẻ).
+
+Thứ tự đáng làm trong nhóm này, theo mức gỡ việc trên mỗi phiên: 6.1 → 7.2 → 6.3 → 7.5 → 6.2.
