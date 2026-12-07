@@ -1144,41 +1144,29 @@ extension ChatController {
         sayUnsent()
     }
 
-    /// A message's own actions, the reader's or the assistant's. Either way
-    /// its words go to the clipboard; a reader's message also goes back out as
-    /// a new message with the files it carried, back in the box to be run
-    /// again from there, or can be copied and deleted as before. A reply has
-    /// no turn of its own to take back, so asking again reaches for the
-    /// question it answered: the last reader's message before it, sent again.
+    /// A reader's own message's actions: its words go to the clipboard, or back
+    /// out as a new message with the files it carried, or back in the box to be
+    /// run again from there, with the files that turn changed put back too; or
+    /// it can be copied and deleted as before. Only a reader's message reaches
+    /// here: an assistant reply keeps its text selectable, so a press on it
+    /// selects rather than opening this menu.
     private func messageActions(_ message: ChatMessage) {
+        guard message.role == .user else { return }
         let sheet = UIAlertController(title: String(localized: "Message Actions"), message: nil, preferredStyle: .actionSheet)
         sheet.addAction(UIAlertAction(title: String(localized: "Copy"), style: .default) { [weak self] _ in
             self?.copyMessage(message)
         })
-        if message.role == .user {
-            sheet.addAction(UIAlertAction(title: String(localized: "Send Again"), style: .default) { [weak self] _ in
-                self?.sendAgain(message)
-            })
-            sheet.addAction(UIAlertAction(title: String(localized: "Edit and Run Again"), style: .default) { [weak self] _ in
-                self?.editAndRun(message)
-            })
-            sheet.addAction(UIAlertAction(title: String(localized: "Copy and Delete"), style: .destructive) { [weak self] _ in
-                self?.confirmAndDelete(message)
-            })
-        } else if let question = question(before: message) {
-            sheet.addAction(UIAlertAction(title: String(localized: "Send Again"), style: .default) { [weak self] _ in
-                self?.sendAgain(question)
-            })
-        }
+        sheet.addAction(UIAlertAction(title: String(localized: "Send Again"), style: .default) { [weak self] _ in
+            self?.sendAgain(message)
+        })
+        sheet.addAction(UIAlertAction(title: String(localized: "Edit and Run Again"), style: .default) { [weak self] _ in
+            self?.editAndRun(message)
+        })
+        sheet.addAction(UIAlertAction(title: String(localized: "Copy and Delete"), style: .destructive) { [weak self] _ in
+            self?.confirmAndDelete(message)
+        })
         sheet.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
         present(sheet, animated: true)
-    }
-
-    /// The reader's message a reply answers: the last user message before it in
-    /// the transcript, or none when the reply stands alone.
-    private func question(before message: ChatMessage) -> ChatMessage? {
-        guard let index = messages.firstIndex(where: { $0.id == message.id }) else { return nil }
-        return messages[..<index].last { $0.role == .user }
     }
 
     /// The message's words on the clipboard, shown and spoken: nothing of the

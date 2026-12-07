@@ -68,12 +68,12 @@ final class ChatMessageRow: ListRowView {
 
     private var attachments: [ComposerAttachment] = []
     private var isUser = false
-    /// What a long press on a message reports: the message's own actions,
-    /// requested of the controller. A user message and an assistant reply
-    /// both answer it.
+    /// What a long press on a user message reports: the message's own actions,
+    /// requested of the controller. Only a user message answers it: an
+    /// assistant reply's text stays selectable, so a press on it selects.
     var onLongPress: ((ChatMessage) -> Void)?
-    /// A double tap on a message: its words copied, without the menu. A user
-    /// message and an assistant reply both answer it.
+    /// A double tap on a user message: its words copied, without the menu.
+    /// Only a user message answers it.
     var onDoubleTap: ((ChatMessage) -> Void)?
     private let longPress = UILongPressGestureRecognizer(target: self, action: #selector(handleLongPress(_:)))
     private let doubleTap = UITapGestureRecognizer(target: self, action: #selector(handleDoubleTap(_:)))
@@ -245,26 +245,24 @@ final class ChatMessageRow: ListRowView {
         onResend?(message)
     }
 
-    /// A long press on a message, the reader's or the assistant's: the
-    /// controller offers its own actions. Fired on `.began`, the moment the
-    /// press is recognised: a competing recogniser — the list's own scroll, or
-    /// the selection gestures a selectable reply installs under the text — can
-    /// end the press as `.cancelled`, which the old `state == .ended` test
-    /// never saw, so no menu ever came up on a reply. Acting once, on `.began`,
-    /// also keeps the lift (`.ended`) from opening the menu a second time.
+    /// A long press on a user message: the controller offers its own actions.
+    /// Fired on `.began`, the moment the press is recognised, rather than on
+    /// `.ended`: the list's own scroll recogniser can end the press as
+    /// `.cancelled`, which an `== .ended` test never saw, so the menu did not
+    /// always come up. Acting once, on `.began`, also keeps the lift
+    /// (`.ended`) from opening the menu a second time.
     @objc private func handleLongPress(_ gesture: UILongPressGestureRecognizer) {
         guard gesture.state == .began else { return }
         ChatMessageRow.gestureLog.notice("message press: long press on \(String(describing: self.shownMessage?.role))")
-        guard let message = shownMessage else { return }
+        guard let message = shownMessage, message.role == .user else { return }
         onLongPress?(message)
     }
 
-    /// A double tap on a message, the reader's or the assistant's: copied at
-    /// once, no menu.
+    /// A double tap on a user message: copied at once, no menu.
     @objc private func handleDoubleTap(_ gesture: UITapGestureRecognizer) {
         guard gesture.state == .ended else { return }
         ChatMessageRow.gestureLog.notice("message press: double tap on \(String(describing: self.shownMessage?.role))")
-        guard let message = shownMessage else { return }
+        guard let message = shownMessage, message.role == .user else { return }
         onDoubleTap?(message)
     }
 
@@ -279,6 +277,11 @@ final class ChatMessageRow: ListRowView {
         for recognizer in label.gestureRecognizers ?? [] {
             recognizer.isEnabled = !isUser
         }
+        // The row's own press gestures are a user message's too. An assistant
+        // reply keeps the text view's selection, so a press on its words
+        // selects as it always has, and the row's gestures stand down.
+        longPress.isEnabled = isUser
+        doubleTap.isEnabled = isUser
         copyButton.isHidden = !isUser
         resendButton.isHidden = !isUser
         copyButton.alpha = alpha
