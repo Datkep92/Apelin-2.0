@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""Kiểm cú pháp Swift bằng chính trình biên dịch `swiftc` có sẵn trên máy.
+
+Vì sao có: `check-swift-syntax.py` chỉ cân dấu ngoặc khi thiếu bộ đọc
+tree-sitter (chế độ `token-fallback`), nên nó bỏ qua gần hết lỗi ngữ pháp thật.
+Máy này có `swiftc` (bản 5.9.2 của bootstrap Procursus) — một bộ đọc Swift thật,
+chạy ngay, không cần cài gì.
+
+Một trở ngại phải xử lý: `swiftc` trên máy là bản 5.9.2, còn mã dự án viết theo
+cú pháp mới hơn — dấu phẩy cuối dòng trong danh sách tham số và lời gọi hàm
+(SE-0439, có từ Swift 6.1). Với những tệp ấy `swiftc` báo lỗi oan
+`unexpected ',' separator`, chiếm phần lớn tệp trong kho. Vì vậy trước khi đọc,
+script chép mã sang một tệp tạm và **bỏ dấu phẩy cuối dòng đứng ngay trước dấu
+đóng `)` hoặc `]`**; bỏ một dấu phẩy cuối như thế không đổi nghĩa chương trình,
+chỉ đưa mã về dạng mà bản 5.9.2 hiểu được. Chỉ đụng dấu phẩy ở vị trí mã, không
+đụng chuỗi, chuỗi thô và chú thích.
+
+Dùng:
+    python3 Scripts/check-swift-parse.py <tệp>...
+    python3 Scripts/check-swift-parse.py --typecheck --sdk <đường-dẫn> <tệp>...
+
+In mỗi lỗi một dòng `error: tệp:dòng:cột thông-điệp`; mã thoát 1 khi có lỗi.
+Máy không có `swiftc` thì in `mode: none` và thoát 0 — coi như bỏ qua, không
+phá cổng gọi nó.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+DEFAULT_SDK = "/var/mobile/Documents/wiki.qaq.apelin/SDKs/iphoneos16.4-7e4638db"
+TARGET = "arm64-apple-ios16.0"
+LIMITS = {"max_errors": 100}
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(
+        description="Kiểm cú pháp Swift bằng swiftc trên máy.")
+    parser.add_argument("files", nargs="+", help="tệp .swift cần kiểm")
+    parser.add_argument("--typecheck", action="store_true",
+                        help="kiểm cả kiểu, không chỉ cú pháp (chỉ dùng cho mã "
+                             "đứng một mình; tệp cần module của kho sẽ báo thiếu)")
+    parser.add_argument("--sdk", default=DEFAULT_SDK, help="đường dẫn SDK")
+    parser.add_argument("--max-errors", type=int, default=LIMITS["max_errors"],
+                        help="số lỗi in tối đa")
+    return parser.parse_args()
+
+
+def strip_trailing_commas(source: str) -> str:
+    """Bỏ dấu phẩy cuối dòng đứng ngay trước `)` hoặc `]`.
+
+    Đi qua từng ký tự, sao chép nguyên chuỗi, chuỗi thô và chú thích; chỉ bỏ một
+    dấu phẩy ở vị trí mã khi ký tự không phải khoảng trắng kế tiếp là `)`/`]`.
+    """
+    n = len(source)
+    out = []
+    i = 0
+    while i < n:
+        ch = source[i]
+
+        if ch == "/" and i + 1 < n and source[i + 1] == "/":
+            end = source.find("\n", i)
+            end = n if end < 0 else end
+            out.append(source[i:end])
+            i = end
+            continue
+
+        if ch == "/" and i + 1 < n and source[i + 1] == "*":
+            end = source.find("*/", i + 2)
+            end = n if end < 0 else end + 2
+            out.append(source[i:end])
+            i = end
+            continue
+
+        if ch == "#" or source.startswith('"""', i):
+            leading = 0
+            while i + leading < n and source[i + leading] == "#":
+                leading += 1
+            quote_at = i + leading
+            if quote_at < n and source[quote_at] == '"':
+                multiline = source.startswith('"""', quote_at)
+                quote_len = 3 if multiline else 1
+                if multiline:
+                    trailing = 0
+                    while (quote_at + quote_len + trailing < n
+                           and source[quote_at + quote_len + trailing] == "#"):
+                        trailing += 1
+                    closing = "#" * trailing + '"""' + "#" * leading
+                else:
+                    closing = '"' + "#" * leading
+                end = source.find(closing, quote_at + quote_len)
+                end = n if end < 0 else end + len(closing)
+                out.append(source[i:end])
+                i = end
+                continue
+            out.append(ch)
+            i += 1
+            continue
+
+        if ch == '"':
+            j = i + 1
+            while j < n:
+                if source[j] == "\\":
+                    j += 2
+                    continue
+                if source[j] == '"':
+                    j += 1
+                    break
+                j += 1
+            out.append(source[i:j])
+            i = j
+            continue
+
+        if ch == ",":
+            k = i + 1
+            while k < n and source[k] in " \t\r\n":
+                k += 1
+            if k < n and source[k] in ")]":
+                i += 1
+                continue
+
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def swiftc_path():
+    return shutil.which("swiftc")
+
+
+def check_one(swiftc: str, path: str, args) -> list:
+    with open(path, "r", encoding="utf-8", errors="replace") as handle:
+        source = handle.read()
+
+    normalized = strip_trailing_commas(source)
+    workdir = tempfile.mkdtemp(prefix="check-swift-parse-")
+    try:
+        temp_path = os.path.join(workdir, os.path.basename(path) or "file.swift")
+        with open(temp_path, "w", encoding="utf-8") as handle:
+            handle.write(normalized)
+
+        cmd = [swiftc, "-parse"]
+        if args.typecheck:
+            cmd += ["-typecheck", "-sdk", args.sdk, "-target", TARGET]
+        cmd.append(temp_path)
+
+        try:
+            done = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+        except subprocess.TimeoutExpired:
+            return [f"error: {path}:0:0 quá hạn chờ swiftc"]
+        text = done.stdout + done.stderr
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+
+    problems = []
+    for line in text.splitlines():
+        if ": error:" not in line:
+            continue
+        # swiftc in đường dẫn tệp tạm; đổi về đường dẫn thật của người dùng.
+        problems.append("error: " + line.replace(temp_path, path, 1))
+    return problems
+
+
+def main(argv):
+    args = parse_args()
+    swiftc = swiftc_path()
+    print("mode: swiftc ({})".format(swiftc) if swiftc else "mode: none (không có swiftc)")
+    if not swiftc:
+        return 0
+
+    total = 0
+    for path in args.files:
+        if not os.path.isfile(path):
+            print("error: không có tệp: {}".format(path))
+            total += 1
+            continue
+        problems = check_one(swiftc, path, args)
+        for problem in problems:
+            if total >= args.max_errors:
+                print("errors truncated at {}".format(args.max_errors))
+                return 1
+            print(problem)
+            total += 1
+    return 1 if total else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
