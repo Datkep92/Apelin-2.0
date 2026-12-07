@@ -20,7 +20,13 @@ final class RootInterfaceController: UIViewController {
     /// The detail column's stack.
     let navigator = DetailNavigator()
     private let sidebar = SidebarController()
-    private let chatRuntime = ChatRuntime()
+    private let chatRuntime: ChatRuntime = {
+        // The Computers feature opens a chat by itself with this one, so it is
+        // reachable from there (`ChatRuntime.shared`).
+        let runtime = ChatRuntime()
+        ChatRuntime.shared = runtime
+        return runtime
+    }()
     private var restoredChat = false
     private var opensChatAfterWelcome = false
     private var startupOverlay: StartupProgressOverlay?

@@ -26,6 +26,12 @@ final class ChatRuntime {
     /// conversation had not read before (`CompletedBuilds`).
     var onBuildsCompleted: ((Int) -> Void)?
     private(set) var isLoaded = false
+    /// The runtime the Computers feature uses to open a chat by itself: the one
+    /// `RootInterfaceController` makes, nil before it does.
+    static weak var shared: ChatRuntime?
+    /// A chat's turn ended (it was working, now it is not). The Computers
+    /// feature listens for the work it handed to an agent.
+    var onTurnFinished: ((UUID) -> Void)?
     /// The conversation the reader is looking at, nil while they look at
     /// none (`RootInterfaceController.syncViewedChat`). A reply that comes
     /// while another is looked at, or none, leaves it unread; looking at
@@ -916,6 +922,9 @@ final class ChatRuntime {
                     // the reader's New Chat and messages move that
                     // (`lastInteraction`), however much the agent writes.
                     records[id]?.summary.isWorking = isWorking
+                    if wasWorking == true, !isWorking {
+                        onTurnFinished?(id)
+                    }
                     // A failure that answered while its run still went sends
                     // the next model once that run ends: a session takes a
                     // model between runs, not inside one. Not only the batch

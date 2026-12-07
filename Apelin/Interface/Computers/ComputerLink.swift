@@ -45,6 +45,8 @@ final class ComputerLink {
     private let queue = DispatchQueue(label: "wiki.qaq.apelin.computer.link")
     private var started = false
     private var ticks = 0
+    /// Việc agent đang làm cho máy tính: id phiên chat → id việc bên máy tính.
+    private var agentTasks: [UUID: String] = [:]
 
     private static let savedKey = "computers.saved"
 
@@ -70,6 +72,9 @@ final class ComputerLink {
         }
         autoConnect()
         startTicking()
+        ChatRuntime.shared?.onTurnFinished = { [weak self] chat in
+            Task { @MainActor in await self?.finishTask(for: chat) }
+        }
     }
 
     func stop() {
@@ -234,12 +239,48 @@ final class ComputerLink {
                 answer["ok"] = true
                 answer["code"] = Int(code)
                 answer["text"] = text
+            case "task":
+                let text = frame["text"] as? String ?? ""
+                let project = frame["project"] as? String
+                guard !text.isEmpty, let runtime = ChatRuntime.shared else {
+                    answer["ok"] = false
+                    answer["error"] = text.isEmpty ? "empty" : "not ready"
+                    try? await channel.raw(answer)
+                    return
+                }
+                let summary = runtime.newChat(project: project, preferring: nil)
+                agentTasks[summary.id] = id
+                note(String(localized: "The computer asked for work.") + " " + text)
+                answer["ok"] = true
+                answer["accepted"] = true
+                answer["chat"] = summary.id.uuidString
+                try? await channel.raw(answer)
+                var draft = ComposerDraft()
+                draft.text = text
+                _ = runtime.submit(draft, to: summary.id)
+                return
             default:
                 answer["ok"] = false
                 answer["error"] = "unsupported"
             }
             try? await channel.raw(answer)
         }
+    }
+
+    /// Agent đã trả lời xong việc máy tính giao: gửi câu trả lời cuối về máy tính.
+    private func finishTask(for chat: UUID) async {
+        guard let task = agentTasks.removeValue(forKey: chat) else { return }
+        let reply = ChatRuntime.shared?.transcript(chat).messages.last { message in
+            if case .assistant = message.role { return true }
+            return false
+        }?.text ?? ""
+        try? await channel.raw([
+            "t": "res",
+            "id": task,
+            "ok": true,
+            "text": reply,
+        ])
+        note(String(localized: "The computer's work is done."))
     }
 
     private func note(_ line: String) {

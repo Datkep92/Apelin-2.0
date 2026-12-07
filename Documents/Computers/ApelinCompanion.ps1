@@ -61,6 +61,7 @@ $S = @{
     Port        = $PortTcp
     Clients     = New-Object System.Collections.ArrayList
     PushPending = @{}
+    Tasks       = @{}
     Stop        = $false
 }
 
@@ -99,17 +100,54 @@ function Send-Push([string]$op, [string]$cmd) {
     Write-Host ('Đã nhờ điện thoại chạy: {0} — chờ trả lời…' -f $label)
 }
 
+# Giao việc cho agent trên điện thoại: push/op=task, trả lời hai lần cùng id
+function Send-Task([string]$text) {
+    $c = Get-LiveConn
+    if ($null -eq $c) {
+        Write-Host 'Chưa nối với điện thoại'
+        return
+    }
+    $rid = [guid]::NewGuid().ToString()
+    $msg = [ordered]@{ t = 'push'; id = $rid; op = 'task'; text = $text }
+    [Threading.Monitor]::Enter($S.Lock)
+    try {
+        # Accepted: agent đã nhận, còn chờ câu trả lời cuối
+        $S.Tasks[$rid] = @{ Text = $text; Accepted = $false; Conn = $c }
+        [void]$c.Out.Add($msg)
+    } finally { [Threading.Monitor]::Exit($S.Lock) }
+    Write-Host ('Đã giao việc ' + $rid.Substring(0, 8))
+}
+
+function Show-Tasks {
+    $rows = New-Object System.Collections.ArrayList
+    [Threading.Monitor]::Enter($S.Lock)
+    try {
+        foreach ($k in @($S.Tasks.Keys)) {
+            $v = $S.Tasks[$k]
+            $txt = [string]$v.Text
+            if ($txt.Length -gt 60) { $txt = $txt.Substring(0, 60) + '…' }
+            $mark = ''
+            if ([bool]$v.Accepted) { $mark = '  (agent đang làm)' }
+            [void]$rows.Add((Get-ShortId ([string]$k)) + '  ' + $txt + $mark)
+        }
+    } finally { [Threading.Monitor]::Exit($S.Lock) }
+    if ($rows.Count -eq 0) { Write-Host 'Không có việc nào đang chờ'; return }
+    foreach ($r in $rows) { Write-Host $r }
+}
+
 function Handle-Command([string]$text) {
     $t = $text.Trim()
     if ($t -eq '') { return }
     if ($t -match '(?i)^push\s+run\s+(.+)$') { Send-Push 'run' $Matches[1].Trim(); return }
     if ($t -match '(?i)^push\s+info\s*$') { Send-Push 'info' ''; return }
+    if ($t -match '(?i)^task\s+(.+)$') { Send-Task $Matches[1].Trim(); return }
+    if ($t -match '(?i)^tasks\s*$') { Show-Tasks; return }
     if ($t -match '(?i)^(ma|code)\s*$') {
         Write-Host ('Mã ghép đôi: {0}' -f $S.Code) -ForegroundColor Yellow
         return
     }
     if ($t -match '(?i)^ip\s*$') { Write-Host ('IP máy: {0}' -f $LocalIp); return }
-    Write-Host 'Lệnh: push run <lệnh> | push info | ma | ip | Esc để thoát'
+    Write-Host 'Lệnh: task <việc> | tasks | push run <lệnh> | push info | ma | ip | Esc để thoát'
 }
 
 # =====================================================================
@@ -131,6 +169,12 @@ $script:put = $null
 function Push-Log([string]$m) {
     [Threading.Monitor]::Enter($state.Lock)
     try { [void]$state.Log.Add($m) } finally { [Threading.Monitor]::Exit($state.Lock) }
+}
+
+function Get-ShortId([string]$id) {
+    if ($null -eq $id) { return '' }
+    if ($id.Length -gt 8) { return $id.Substring(0, 8) }
+    return $id
 }
 
 function Send-Frame($obj) {
@@ -457,6 +501,46 @@ function Handle-Frame($msg) {
 
     if ($t -eq 'res') {
         $rid = [string]$msg.id
+        $okv = $false
+        if ($msg.PSObject.Properties['ok']) { $okv = [bool]$msg.ok }
+        $accv = $false
+        if ($msg.PSObject.Properties['accepted']) { $accv = [bool]$msg.accepted }
+        $text = ''
+        if ($msg.PSObject.Properties['text']) { $text = [string]$msg.text }
+
+        # việc "task": hai lần trả lời cùng id (nhận việc, rồi kết quả)
+        $isTask = $false
+        [Threading.Monitor]::Enter($state.Lock)
+        try {
+            if ($state.Tasks.ContainsKey($rid)) {
+                $isTask = $true
+                if ($accv -and $okv) { $state.Tasks[$rid].Accepted = $true }
+                else { $state.Tasks.Remove($rid) }
+            }
+        } finally { [Threading.Monitor]::Exit($state.Lock) }
+        if ($isTask) {
+            if ($accv -and $okv) {
+                $chat = ''
+                if ($msg.PSObject.Properties['chat']) { $chat = [string]$msg.chat }
+                Push-Log ('Agent đã nhận việc (phiên ' + $chat + ')')
+                return
+            }
+            if ($okv) {
+                Push-Log ('Kết quả việc ' + (Get-ShortId $rid) + ':')
+                if ([string]::IsNullOrEmpty($text)) { Push-Log '  (agent không trả lời chữ nào)' }
+                else {
+                    foreach ($ln in ($text -split "`n")) {
+                        Push-Log ('  ' + $ln.TrimEnd())
+                    }
+                }
+            } else {
+                $err = ''
+                if ($msg.PSObject.Properties['error']) { $err = [string]$msg.error }
+                Push-Log ('Việc ' + (Get-ShortId $rid) + ' hỏng: ' + $err)
+            }
+            return
+        }
+
         $label = $null
         [Threading.Monitor]::Enter($state.Lock)
         try {
@@ -466,10 +550,6 @@ function Handle-Frame($msg) {
             }
         } finally { [Threading.Monitor]::Exit($state.Lock) }
         if ($null -ne $label) {
-            $okv = $false
-            if ($msg.PSObject.Properties['ok']) { $okv = [bool]$msg.ok }
-            $text = ''
-            if ($msg.PSObject.Properties['text']) { $text = [string]$msg.text }
             Push-Log ('Điện thoại trả lời "' + $label + '": ok=' + $okv)
             if (-not [string]::IsNullOrEmpty($text)) {
                 foreach ($ln in ($text -split "`n")) {
@@ -640,8 +720,16 @@ try {
     $script:jobs.Clear()
     if ($script:put -ne $null) { try { $script:put.Fs.Dispose() } catch { }; $script:put = $null }
     try { $client.Close() } catch { }
+    $dropped = 0
     [Threading.Monitor]::Enter($state.Lock)
-    try { [void]$state.Clients.Remove($cs) } finally { [Threading.Monitor]::Exit($state.Lock) }
+    try {
+        [void]$state.Clients.Remove($cs)
+        # việc đang chờ chỉ nằm trong bộ nhớ: mất kết nối thì bỏ, không có kết quả muộn
+        foreach ($tk in @($state.Tasks.Keys)) {
+            if ([object]::ReferenceEquals($state.Tasks[$tk].Conn, $cs)) { $state.Tasks.Remove($tk); $dropped = $dropped + 1 }
+        }
+    } finally { [Threading.Monitor]::Exit($state.Lock) }
+    if ($dropped -gt 0) { Push-Log ('Mất kết nối — bỏ ' + $dropped + ' việc đang chờ.') }
 }
 '@
 
@@ -681,7 +769,7 @@ Write-Host ('Địa chỉ IP       : {0}' -f $LocalIp)
 Write-Host ('Cổng             : TCP {0}, UDP {1}' -f $PortTcp, $PortUdp)
 Write-Host ('Thư mục nhận tệp : {0}' -f $Root)
 Write-Host 'Mở app Apelin → Máy tính → nhập mã trên. Giữ cửa sổ này mở.'
-Write-Host 'Gõ: push run <lệnh> | push info | ma | ip | Esc để thoát'
+Write-Host 'Gõ: task <việc> | tasks | push run <lệnh> | push info | ma | ip | Esc để thoát'
 Write-Host ''
 
 $LastBc = [DateTime]::MinValue

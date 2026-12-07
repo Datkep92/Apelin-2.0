@@ -121,6 +121,7 @@ class Companion:
             log(f"đóng kết nối {address}")
 
     def handle_hello(self, sock, frame):
+        log(f"hello nhận được: {json.dumps(frame, ensure_ascii=False)[:200]}")
         code = frame.get("code")
         token = frame.get("token")
         if code is not None:

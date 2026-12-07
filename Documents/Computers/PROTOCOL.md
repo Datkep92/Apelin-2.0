@@ -82,14 +82,31 @@ Máy tính gửi bất cứ lúc nào trên kênh đang mở:
 ```json
 {"t":"push","id":"<uuid>","op":"run","cmd":"ls"}
 {"t":"push","id":"<uuid>","op":"info"}
+{"t":"push","id":"<uuid>","op":"task","text":"<yêu cầu làm việc>","project":"<tên dự án, tuỳ chọn>"}
 ```
 
 | op | tham số | trả lời |
 |---|---|---|
 | `run` | `cmd`, `timeout` (giây) | `res{ok,code,text}` |
 | `info` | — | `res{ok,text}` với JSON: phiên bản app, iOS, tên các dự án |
+| `task` | `text` (việc), `project` (tuỳ chọn) | `res{ok,accepted,chat}` ngay khi nhận, rồi `res{ok,text}` khi agent làm xong |
 
 Việc khác: `res{ok:false,error:"unsupported"}`.
+
+### Giao việc cho agent
+
+`task` mở một phiên làm việc trên điện thoại với đúng nội dung `text` và để agent
+làm; máy tính nhận hai lần trả lời cùng `id`:
+
+```json
+{"t":"res","id":"<uuid>","ok":true,"accepted":true,"chat":"<id phiên>"}
+{"t":"res","id":"<uuid>","ok":true,"text":"<câu trả lời cuối của agent>"}
+```
+
+Không mở được phiên, hoặc agent dừng giữa lượt: `res{ok:false,error:"..."}`. Việc
+đang chờ chỉ nằm trong bộ nhớ của app: tắt app giữa chừng thì máy tính chỉ thấy
+kênh đóng, không có kết quả muộn.
+
 
 ## 5. An toàn
 

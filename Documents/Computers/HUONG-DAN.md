@@ -33,3 +33,15 @@ python3 Scripts/computer.py forget                         # quên máy đã gh�
 Điều kiện: cửa sổ trợ thủ còn mở trên máy tính và hai máy cùng một mạng Wi-Fi;
 mất Wi-Fi hoặc đóng cửa sổ thì lệnh đang chạy dừng. `run` chỉ chạy lệnh, mọi thao
 tác ghi tệp nên nằm trong thư mục chia sẻ để `list`/`get`/`put` dùng lại được.
+
+## Giao việc cho agent
+
+1. Mở `ApelinCompanion.ps1` trên máy tính (chuột phải → **Run with PowerShell**) và giữ cửa sổ mở.
+2. Ghép đôi một lần: nhập mã 6 số hiện trên cửa sổ vào app Apelin, tab **Máy tính**. Lần sau không phải nhập lại.
+3. Điện thoại **đang mở app Apelin**, cùng một mạng Wi-Fi với máy tính.
+4. Trong cửa sổ trợ thủ gõ `task <việc cần làm>` rồi Enter, ví dụ `task kiểm tra thư mục Documents giúp tôi`.
+5. Dòng `Đã giao việc …` là đã gửi; tiếp theo là `Agent đã nhận việc (phiên …)`.
+6. Chờ dòng `Kết quả việc …` rồi phần trả lời của agent in ngay bên dưới. Muốn xem còn việc nào chưa xong thì gõ `tasks`.
+
+Việc đang chờ chỉ nằm trong bộ nhớ của app: tắt app, đóng kết nối hay mất Wi-Fi
+giữa chừng thì việc đó mất, máy tính không nhận được kết quả muộn.
