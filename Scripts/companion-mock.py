@@ -37,11 +37,15 @@ def log(line):
 
 
 class Companion:
-    def __init__(self, code, share):
+    def __init__(self, code, share, task=None, task_project=None, task_delay=3.0, token=None):
         self.code = code
         self.share = share
-        self.token = None
+        self.token = token
         self.wrong = 0
+        self.task = task
+        self.task_project = task_project
+        self.task_delay = task_delay
+        self.task_sent = False
         os.makedirs(self.share, exist_ok=True)
 
     # ---------- khung tin ----------
@@ -93,7 +97,8 @@ class Companion:
             for frame in self.frames(sock):
                 kind = frame.get("t")
                 if kind == "hello":
-                    self.handle_hello(sock, frame)
+                    if self.handle_hello(sock, frame):
+                        self.maybe_send_task(sock)
                 elif kind == "ping":
                     self.send(sock, {"t": "pong"})
                 elif kind == "req":
@@ -131,20 +136,47 @@ class Companion:
                 log("ghép đôi bằng mã: đúng")
                 self.send(sock, {"t": "hello", "ok": True, "token": self.token,
                                  "name": MACHINE_NAME, "id": MACHINE_ID})
+                return True
             else:
                 self.wrong += 1
                 log(f"ghép đôi sai mã (lần {self.wrong})")
                 self.send(sock, {"t": "hello", "ok": False, "error": "mã ghép đôi sai"})
+                return False
         elif token is not None:
             if self.token and token == self.token:
                 log("nối lại bằng token: đúng")
                 self.send(sock, {"t": "hello", "ok": True, "token": self.token,
                                  "name": MACHINE_NAME, "id": MACHINE_ID})
+                return True
             else:
                 log("nối lại bằng token: sai")
                 self.send(sock, {"t": "hello", "ok": False, "error": "token không đúng"})
+                return False
         else:
             self.send(sock, {"t": "hello", "ok": False, "error": "thiếu mã hoặc token"})
+            return False
+
+    # ---------- nhờ điện thoại làm việc (Mức 2) ----------
+
+    def maybe_send_task(self, sock):
+        """Gửi một khung `push` op `task` sau khi ghép đôi, đúng như cửa sổ trợ
+        thủ ở máy tính thật làm. Chỉ gửi một lần cho mỗi lần chạy."""
+        if not self.task or self.task_sent:
+            return
+        self.task_sent = True
+        frame = {"t": "push", "id": str(uuid.uuid4()), "op": "task", "text": self.task}
+        if self.task_project:
+            frame["project"] = self.task_project
+
+        def worker():
+            time.sleep(self.task_delay)
+            log(f"gửi việc cho điện thoại: {self.task}")
+            try:
+                self.send(sock, frame)
+            except OSError as error:
+                log(f"gửi việc lỗi: {error}")
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def handle_request(self, sock, frame, puts):
         fid = frame.get("id")
@@ -268,9 +300,19 @@ def main():
     parser.add_argument("--code", default="123456", help="mã ghép đôi 6 số")
     parser.add_argument("--share", default=os.path.expanduser("~/Documents/Apelin-share"),
                         help="thư mục chia sẻ")
+    parser.add_argument("--task", default=None,
+                        help="gửi luôn một việc cho điện thoại sau khi ghép đôi")
+    parser.add_argument("--task-project", default=None,
+                        help="dự án để mở việc đó trong")
+    parser.add_argument("--task-delay", type=float, default=3.0,
+                        help="chờ bao nhiêu giây sau khi ghép đôi mới gửi việc")
+    parser.add_argument("--token", default=None,
+                        help="đặt sẵn token (để thử tự động, khỏi ghép đôi bằng mã)")
     args = parser.parse_args()
 
-    companion = Companion(args.code, args.share)
+    companion = Companion(args.code, args.share, task=args.task,
+                          task_project=args.task_project, task_delay=args.task_delay,
+                          token=args.token)
     log(f"mã ghép đôi: {args.code}")
     log(f"thư mục chia sẻ: {companion.share}")
 
