@@ -3,7 +3,7 @@
 > **Khởi động nhanh — đọc mấy dòng này trước khi mở tài liệu dài.** Đây chỉ là
 > tóm tắt; nếu khác `CA_NHAN_HOA.md` ▸ §9 và handoff `active` thì hai nguồn đó thắng.
 >
-> - Máy đang chạy **0.4.147** (gói rootless đã phát hành, đối chiếu checksum, cài và mở lại app).
+> - Máy đang chạy **0.4.148** (gói rootless đã phát hành, đối chiếu checksum, cài và mở lại app).
 > - Việc vừa xong: **kênh nối với máy tính Windows trong cùng Wi-Fi** — ghép đôi mã
 >   6 số, chạy lệnh, gửi/nhận tệp, và máy tính giao **việc** cho agent rồi nhận câu
 >   trả lời cuối. Đã thử đầu–cuối bằng trợ thủ giả lập trên chính iPhone; **chưa thử
