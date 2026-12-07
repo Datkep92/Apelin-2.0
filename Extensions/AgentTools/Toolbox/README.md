@@ -58,13 +58,15 @@ input.
 
 ### app_icon — an icon set, without redrawing all of it
 
-`{source, directory, variants?, sizes?, mark?}`. `source` is a square render
-(1024×1024) — the output of whatever draws it. `variants` picks among `any`,
-`dark`, `tinted` (default: only the ones named, never all three unless asked),
-`sizes` picks among the icon set's sizes (default: the ones the app's
-`AppIcon.appiconset` holds), and `mark` writes `AppIconMark` at 88 pt in 1x, 2x
-and 3x. **Only what was asked for is written**; every file it did not touch is
-listed as left alone, so an edit to one variant never silently rewrites three.
+`{directory, source_any, source_dark?, source_tinted?, sizes?, mark?}`.
+`source_any` is the square render (1024×1024) the `any` variant is drawn from and
+is the one required argument; `source_dark` and `source_tinted` are the same
+picture for those appearances, and a variant whose source is left out keeps the
+file already there. `sizes` picks pixel sizes (default: 1024 alone, what the
+app's `AppIcon.appiconset` holds), and `mark` names a folder written with
+`AppIconMark` at 88 pt in 1x, 2x and 3x. **Only what was asked for is written**;
+every file it did not touch is listed as left alone, so an edit to one variant
+never silently rewrites three.
 
 ### image_text — the words in a picture
 
