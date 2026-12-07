@@ -270,8 +270,11 @@ private func pickerModels(_ account: AgentAccount) -> [String] {
 
 /// How a configuration's state with one model is read: the key's own record,
 /// which is what the picker's test buttons and the composer's fallback use.
+/// The identity comes from `ModelHealth` itself (not `ModelProbe`, which is
+/// main-actor isolated), so a page can read a state while it builds rows.
 private func pickerState(model: String, account: AgentAccount) -> ModelProbeState {
-    ModelHealth.shared.state(for: ModelProbe.retryKey(account: account, model: model))
+    let key = ModelHealth.makeRetryKey(provider: account.provider, profileID: account.profileID, model: model)
+    return ModelHealth.shared.state(for: key)
 }
 
 /// The line under a model several configurations serve: which of them sends
@@ -286,7 +289,7 @@ private func pickerChoiceDetail(
     guard let chosen = ModelChoice.preferred(among: list, accounts: accounts, current: selected, state: { account in
         pickerState(model: model, account: account)
     }) else { return nil }
-    let label = ModelKeys.controlName(for: accounts[chosen], among: list, title: \.title)
+    let label = ModelKeys.controlName(for: accounts[chosen], among: list.map { accounts[$0] }, title: \.title)
     return String(localized: "Sends with \(label)")
 }
 
