@@ -88,6 +88,33 @@ MARKS = {
    <path d="M 438 562 L 634 562"/>
    <path d="M 390 636 L 540 636"/>
   </g>""",
+    # A picture frame with a mountain in it.
+    "wiki.qaq.apelin.agent-tools.images": """
+  <g fill="none" stroke="url(#green)" stroke-width="44" stroke-linejoin="round" stroke-linecap="round">
+   <rect x="380" y="400" width="264" height="224" rx="44"/>
+   <path d="M 398 592 L 468 512 L 522 568 L 566 518 L 626 592"/>
+  </g>""",
+    # A byte laid out as bits: the printable runs in a binary.
+    "wiki.qaq.apelin.agent-tools.binaries": """
+  <g fill="url(#green)">
+   <rect x="386" y="400" width="68" height="68" rx="18"/>
+   <rect x="478" y="400" width="68" height="68" rx="18"/>
+   <rect x="570" y="400" width="68" height="68" rx="18"/>
+   <rect x="386" y="492" width="68" height="68" rx="18"/>
+   <rect x="478" y="492" width="68" height="68" rx="18"/>
+   <rect x="570" y="492" width="68" height="68" rx="18"/>
+  </g>""",
+    # A magnifier: what a package holds, read before it is installed.
+    "wiki.qaq.apelin.agent-tools.package-inspector": """
+  <g fill="none" stroke="url(#green)" stroke-width="44" stroke-linecap="round">
+   <circle cx="496" cy="488" r="96"/>
+   <path d="M 566 562 L 644 640"/>
+  </g>""",
+    # A speech bubble: one language's words beside another's.
+    "wiki.qaq.apelin.agent-tools.translations": """
+  <g fill="none" stroke="url(#green)" stroke-width="44" stroke-linejoin="round" stroke-linecap="round">
+   <path d="M 424 400 L 616 400 Q 652 400 652 436 L 652 540 Q 652 576 616 576 L 500 576 L 432 632 L 432 576 L 424 576 Q 388 576 388 540 L 388 436 Q 388 400 424 400 Z"/>
+  </g>""",
     # A hammer: the compilers set up on the device.
     "wiki.qaq.apelin.toolchain": """
   <g transform="rotate(-45 512 512)">

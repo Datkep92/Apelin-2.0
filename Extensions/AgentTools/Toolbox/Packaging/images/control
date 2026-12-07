@@ -10,6 +10,7 @@ Description: Image tools for Apelin's agent, for @FLAVOR@ jailbreaks
  icon set and the small mark it is shown with; and image_text, which reads the
  text in a picture with the tesseract in the bootstrap. It runs as its own
  process and only when Apelin's agent calls it.
+Icon: https://owngoal-dev.github.io/Apelin/icons/wiki.qaq.apelin.agent-tools.images.png
 Maintainer: OwnGoal Studio <not-gonna-reply@owngoal.dev>
 Author: OwnGoal Studio <not-gonna-reply@owngoal.dev>
 Section: Development

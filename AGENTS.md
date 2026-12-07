@@ -590,6 +590,13 @@ A new package gets its mark there; `make check` fails a control without
 an icon Pages serves, and `check-templates.py` a template whose
 `package.icon` is not its extension's icon there.
 
+Chrome is on a Mac and not on an iPhone, so on the device
+`Scripts/render-package-icons-device.py <mark>…` draws the same marks with
+ImageMagick: it reads `MARKS` from `render-package-icons.py` and writes the
+PNG only (the SVG source still wants the Chrome script). It leaves out the
+shadows and is a fallback, not the rule — render again on a Mac when one is
+at hand, so the two agree.
+
 `Documents/Site/depiction.json` is the native depiction page. Keep its Details
 copy accurate and use the largest banner referenced by the README as
 `headerImage`. That banner is `Documents/screenshots.jpg`, as Fila's is, made by

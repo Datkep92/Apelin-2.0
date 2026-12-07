@@ -13,6 +13,7 @@ Description: Package and code-signature inspection tools for Apelin's agent, for
  entitlements one per line with the dangerous ones called out. Nothing is
  ever unpacked outside a temporary directory, and nothing is installed. It
  runs as its own process and only when Apelin's agent calls it.
+Icon: https://owngoal-dev.github.io/Apelin/icons/wiki.qaq.apelin.agent-tools.package-inspector.png
 Maintainer: OwnGoal Studio <not-gonna-reply@owngoal.dev>
 Author: OwnGoal Studio <not-gonna-reply@owngoal.dev>
 Section: Development

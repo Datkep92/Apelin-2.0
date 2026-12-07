@@ -10,6 +10,7 @@ Description: Binary tools for Apelin's agent, for @FLAVOR@ jailbreaks
  when they are not, how many bytes differ and where, and — with both Mach-O —
  whether the code signature identifier, the ad-hoc flag or the entitlements
  differ. It runs as its own process and only when Apelin's agent calls it.
+Icon: https://owngoal-dev.github.io/Apelin/icons/wiki.qaq.apelin.agent-tools.binaries.png
 Maintainer: OwnGoal Studio <not-gonna-reply@owngoal.dev>
 Author: OwnGoal Studio <not-gonna-reply@owngoal.dev>
 Section: Development

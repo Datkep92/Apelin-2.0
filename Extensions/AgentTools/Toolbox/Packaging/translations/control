@@ -8,6 +8,7 @@ Description: String-catalogue translation tools for Apelin's agent, for @FLAVOR@
  lists the keys still missing a translation in one language — Vietnamese
  by default — with the English text beside each. It runs as its own
  process and only when Apelin's agent calls it.
+Icon: https://owngoal-dev.github.io/Apelin/icons/wiki.qaq.apelin.agent-tools.translations.png
 Maintainer: OwnGoal Studio <not-gonna-reply@owngoal.dev>
 Author: OwnGoal Studio <not-gonna-reply@owngoal.dev>
 Section: Development
