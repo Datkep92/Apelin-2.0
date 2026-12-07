@@ -16,7 +16,12 @@ Thư mục này là tài liệu chi tiết để hiểu nhanh dự án Apelin fo
 10. [Cá nhân hoá/fork](10-personalization.md)
 11. [Quy tắc phát triển](11-development-rules.md)
 12. [Quy trình build (GitHub Actions)](12-build-process.md)
-13. [Quyết định thiết kế](DECISIONS.md) — nguyên văn phần `## Decisions` vừa tách từ `AGENTS.md`.
+13. [Việc thường gặp → sửa ở đâu](13-where-to-change.md) — vào việc thì mở cái này trước.
+14. [Quyết định thiết kế](DECISIONS.md) — nguyên văn phần `## Decisions` vừa tách từ `AGENTS.md`.
+
+Các tài liệu này nhắc rất nhiều đường dẫn tệp. `Scripts/check-guides.py` (chạy trong
+`Scripts/quick-check.sh`) kiểm lại từng đường dẫn ấy còn đúng hay không, nên tài
+liệu không lặng lẽ trỏ vào chỗ đã mất; tài liệu nào sai thì sửa tài liệu, đừng tắt cổng.
 
 Tài liệu chung thêm:
 - [ARCHITECTURE.md](../../ARCHITECTURE.md) — bản đồ tổng quan root-level.

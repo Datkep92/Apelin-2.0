@@ -8,10 +8,12 @@
 >   (`Scripts/code-index.py`), bộ sửa mã nhiều khối (`Scripts/code-edit.py`), và sổ
 >   giữ tệp cho nhiều phiên (`Scripts/code-claim.py`). Cả ba đã xong và đã thử trên
 >   máy, xem §9 và ba mục hướng dẫn bên dưới.
-> - Kế tiếp: dùng thử trong một việc thật (thêm tính năng) để đo có nhanh–đúng hơn
->   không; rồi việc 3 — bản đồ dự án kèm quy ước.
+> - Kế tiếp: dùng thử bộ công cụ trong một việc thật (thêm tính năng) để đo có
+>   nhanh–đúng hơn không.
 > - Việc còn chờ Sếp: thử tạo ảnh trong một phiên chat có provider ảnh thật; lỗi cũ
 >   `hy4 flash free` bỏ ảnh vẫn chờ một tin nhắn kèm ảnh để kiểm riêng.
+> - Vào việc: `Documents/Guides/13-where-to-change.md` — việc thường gặp thì sửa
+>   tệp nào, theo thứ tự nào; cổng `Scripts/check-guides.py` canh các đường dẫn ấy.
 > - Đọc nhanh: `file_grep` mẫu `^## 9\.` trong `CA_NHAN_HOA.md`, rồi đọc từ dòng đó
 >   tới hết; xem thêm handoff `active`. Không đọc cả file.
 > - Luật làm việc: skill `sep-working-rules`. Quyết định cũ ở
