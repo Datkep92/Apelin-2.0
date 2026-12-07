@@ -102,14 +102,15 @@ final class ContextRingButton: UIControl {
     private func apply(animated: Bool) {
         let share = CGFloat(usage?.share ?? 0)
         let percent = usage?.percent
-        let threshold: CGFloat = {
-            if let declared = usage?.compactThreshold, declared > 0 { return CGFloat(declared) }
-            return 0.8
-        }()
+        // The share the session compacts at, as the session named it. No figure
+        // named is no claim: the chat's own note and the sheet both stay silent
+        // at an unnamed threshold, and a ring that invented one would warn at a
+        // point nothing acts at.
+        let threshold = usage?.compactThreshold.map { CGFloat($0) } ?? 0
         let color: UIColor
         if share >= 0.9 {
             color = .systemRed
-        } else if share >= threshold {
+        } else if threshold > 0, share >= threshold {
             color = .systemOrange
         } else {
             // A gauge, not an accent: the calm colour says "room left", so it
@@ -119,6 +120,9 @@ final class ContextRingButton: UIControl {
         percentLabel.text = percent.map { "\($0)" }
         percentLabel.textColor = color
         isUserInteractionEnabled = share > 0
+        // A ring with no figure cannot be tapped, and VoiceOver is told so
+        // rather than being offered a button that does nothing.
+        accessibilityTraits = share > 0 ? .button : [.button, .notEnabled]
         accessibilityValue = usage.flatMap {
             ContextBudget.note(
                 used: $0.prompt,
