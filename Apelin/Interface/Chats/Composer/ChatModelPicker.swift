@@ -1,9 +1,10 @@
 import ApelinProtocol
 import UIKit
 
-/// One row of the picker's pages: a configuration, one of its models, or
-/// a query nothing matched. The item identifier tells rows apart within a
-/// snapshot, which two configurations enabling the same model id need.
+/// One row of the picker's pages: a configuration, one of its models, a
+/// model several of them serve, or a query nothing matched. The item
+/// identifier tells rows apart within a snapshot, which two configurations
+/// enabling the same model id need.
 private enum PickerRow: Equatable {
     /// One provider group (possibly several configurations): the group index,
     /// its title, provider mark, and the line under the title.
@@ -13,15 +14,20 @@ private enum PickerRow: Equatable {
     /// and whether the composer sends with it now.
     case model(Int, String, String?, Bool)
     /// One model several of the group's configurations serve: the model, the
-    /// account indices that serve it, the line under it naming them, and
-    /// whether one of them is what the composer sends with now. Opening it
-    /// is how a key is chosen: the model is still named once.
+    /// account indices that serve it, the line under it naming the key that
+    /// will send it, and whether one of them is what the composer sends with
+    /// now. The model is listed once; opening it picks it with a key that
+    /// works, and the key button opens the list to choose another.
     case modelKeys(String, [Int], String?, Bool)
     /// One configuration that can serve the model of the page this is
     /// pushed over: the account index, its name, the address under it, and
     /// whether it is the key in use.
     case key(Int, String, String?, Bool)
+    /// A query nothing matched.
     case empty
+    /// No configuration offers a model at all, so no page here has anything
+    /// to list: the reader turns some on first.
+    case noModels
 
     var id: String {
         switch self {
@@ -30,6 +36,27 @@ private enum PickerRow: Equatable {
         case let .modelKeys(model, _, _, _): "model keys \(model)"
         case let .key(index, _, _, _): "key \(index)"
         case .empty: "empty"
+        case .noModels: "no models"
+        }
+    }
+
+    /// The model the row offers, when it offers one: what a search reads and
+    /// what a test probes.
+    var modelName: String? {
+        switch self {
+        case let .model(_, model, _, _): model
+        case let .modelKeys(model, _, _, _): model
+        default: nil
+        }
+    }
+
+    /// The configurations that can send this row's model: the list the key
+    /// button opens, and what hides a model whose every key failed.
+    var servers: [Int]? {
+        switch self {
+        case let .model(index, _, _, _): [index]
+        case let .modelKeys(_, list, _, _): list
+        default: nil
         }
     }
 }
@@ -42,16 +69,79 @@ func probeIndexPath(_ tag: Int) -> IndexPath {
     IndexPath(row: tag % 10_000, section: tag / 10_000)
 }
 
+/// The small button that tests one model with the key saved in `account`:
+/// the row's own tap stays free to pick the model.
+@MainActor
+private func pickerTestButton(
+    model: String,
+    account: AgentAccount,
+    tag: Int,
+    target: Any?,
+    action: Selector?,
+) -> UIButton {
+    let button = UIButton(type: .custom)
+    button.tag = tag
+    button.frame = CGRect(x: 0, y: 0, width: 28, height: 28)
+    if let action {
+        button.addTarget(target, action: action, for: .touchUpInside)
+    }
+    button.accessibilityIdentifier = ModelProbe.retryKey(account: account, model: model)
+    applyModelProbeState(to: button, model: model)
+    return button
+}
+
+/// The button that opens the keys which can send a model, for a row that
+/// names the model once and holds several of them.
+@MainActor
+private func pickerKeyButton(tag: Int, target: Any?, action: Selector?) -> UIButton {
+    let button = UIButton(type: .custom)
+    button.tag = tag
+    button.frame = CGRect(x: 0, y: 0, width: 28, height: 28)
+    if let action {
+        button.addTarget(target, action: action, for: .touchUpInside)
+    }
+    button.setImage(UIImage(systemName: "key"), for: .normal)
+    button.tintColor = .secondaryLabel
+    button.accessibilityLabel = String(localized: "API Key")
+    return button
+}
+
+/// The mark a picked row keeps in front of its buttons.
+@MainActor
+private func pickerCheckmark() -> UIImageView {
+    let check = UIImageView(image: UIImage(systemName: "checkmark"))
+    check.tintColor = .label
+    check.contentMode = .center
+    check.frame = CGRect(x: 0, y: 0, width: 28, height: 28)
+    return check
+}
+
+/// One accessory row of controls, laid out with a frame: a cell's accessory
+/// view gets no layout of its own, and a stack with no frame is zero wide.
+@MainActor
+private func pickerAccessory(in cell: UITableViewCell, views: [UIView]) {
+    let stack = UIStackView(arrangedSubviews: views)
+    stack.axis = .horizontal
+    stack.spacing = 8
+    let width = CGFloat(views.count) * 28 + CGFloat(max(views.count - 1, 0)) * 8
+    stack.frame = CGRect(x: 0, y: 0, width: width, height: 28)
+    cell.accessoryView = stack
+    cell.accessoryType = .none
+}
+
 /// The cell for one row, drawn anew each time it lands: neither page reuses
 /// a cell, so two different rows never meet in the same view. Model and key
-/// rows get a test button; picking the row itself still works as before.
+/// rows get a test button; a row several keys can send gets the key button
+/// beside it. Picking the row itself still works as before.
 @MainActor
 private func pickerCell(
     _ row: PickerRow,
     accounts: [AgentAccount]? = nil,
-    action: Selector? = nil,
-    target: Any? = nil,
+    selected: ComposerModelSelection? = nil,
     tag: Int = 0,
+    target: Any? = nil,
+    probeAction: Selector? = nil,
+    keysAction: Selector? = nil,
 ) -> UITableViewCell {
     let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
     var content = UIListContentConfiguration.subtitleCell()
@@ -72,7 +162,7 @@ private func pickerCell(
         content.text = model
         content.secondaryText = detail
         content.textProperties.numberOfLines = 0
-        if let account = accounts?[index], let action {
+        if let account = accounts?[index], let probeAction {
             configureModelProbeButton(
                 in: cell,
                 retryKey: ModelProbe.retryKey(account: account, model: model),
@@ -80,39 +170,56 @@ private func pickerCell(
                 selected: picked,
                 tag: tag,
                 target: target,
-                action: action,
+                action: probeAction,
             )
         } else {
             cell.accessoryType = picked ? .checkmark : .none
         }
         cell.accessibilityTraits = picked ? [.button, .selected] : [.button]
-    case let .modelKeys(model, _, detail, picked):
+    case let .modelKeys(model, list, detail, picked):
         content.text = model
         content.secondaryText = detail
         content.textProperties.numberOfLines = 0
-        cell.accessoryType = .disclosureIndicator
-        cell.accessibilityTraits = picked ? [.button, .selected] : [.button]
-    case let .key(index, name, detail, picked):
-        content.text = name
-        content.secondaryText = detail
-        content.textProperties.numberOfLines = 0
-        if let account = accounts?[index], let action {
-            configureModelProbeButton(
-                in: cell,
-                retryKey: ModelProbe.retryKey(account: account, model: name),
-                model: name,
-                selected: picked,
+        if let accounts, let probeAction,
+           let chosen = ModelChoice.preferred(among: list, accounts: accounts, current: selected, state: { account in
+               ModelHealth.shared.state(for: ModelProbe.retryKey(account: account, model: model))
+           })
+        {
+            var views: [UIView] = []
+            if picked {
+                views.append(pickerCheckmark())
+            }
+            if list.count > 1, keysAction != nil {
+                views.append(pickerKeyButton(tag: tag, target: target, action: keysAction))
+            }
+            views.append(pickerTestButton(
+                model: model,
+                account: accounts[chosen],
                 tag: tag,
                 target: target,
-                action: action,
-            )
+                action: probeAction,
+            ))
+            pickerAccessory(in: cell, views: views)
         } else {
             cell.accessoryType = picked ? .checkmark : .none
         }
+        cell.accessibilityTraits = picked ? [.button, .selected] : [.button]
+    case let .key(_, name, detail, picked):
+        content.text = name
+        content.secondaryText = detail
+        content.textProperties.numberOfLines = 0
+        cell.accessoryType = picked ? .checkmark : .none
         cell.accessibilityTraits = picked ? [.button, .selected] : [.button]
     case .empty:
         content.text = String(localized: "No Results")
         content.textProperties.color = .secondaryLabel
+        content.textProperties.alignment = .center
+        cell.selectionStyle = .none
+    case .noModels:
+        content.text = String(localized: "No Models Enabled")
+        content.secondaryText = String(localized: "Choose the models to show in the chat model picker. You can change this later in Model Providers.")
+        content.textProperties.numberOfLines = 0
+        content.secondaryTextProperties.numberOfLines = 0
         content.textProperties.alignment = .center
         cell.selectionStyle = .none
     }
@@ -161,11 +268,38 @@ private func pickerModels(_ account: AgentAccount) -> [String] {
     return (account.models ?? []).filter { seen.insert($0).inserted }
 }
 
+/// How a configuration's state with one model is read: the key's own record,
+/// which is what the picker's test buttons and the composer's fallback use.
+private func pickerState(model: String, account: AgentAccount) -> ModelProbeState {
+    ModelHealth.shared.state(for: ModelProbe.retryKey(account: account, model: model))
+}
+
+/// The line under a model several configurations serve: which of them sends
+/// it, so the reader knows before tapping, and the rest are one tap away
+/// behind the key button.
+private func pickerChoiceDetail(
+    _ model: String,
+    _ list: [Int],
+    _ accounts: [AgentAccount],
+    _ selected: ComposerModelSelection?,
+) -> String? {
+    guard let chosen = ModelChoice.preferred(among: list, accounts: accounts, current: selected, state: { account in
+        pickerState(model: model, account: account)
+    }) else { return nil }
+    let label = ModelKeys.controlName(for: accounts[chosen], among: list, title: \.title)
+    return String(localized: "Sends with \(label)")
+}
+
 /// The models of `indices` configurations, each named once. A model one
-/// configuration serves is picked here; one several of them serve opens the
-/// list of keys that can send it, so no model is listed twice and no key is
-/// out of reach. Both the pushed list and the current-NCC tab use this.
-private func pickerModelRows(indices: [Int], accounts: [AgentAccount], selected: ComposerModelSelection?) -> [PickerRow] {
+/// configuration serves is picked here; one several of them serve is still
+/// one row, whose tap sends it with a key that works and whose key button
+/// opens the list of the others. Both the pushed list and the current
+/// configuration's tab use this.
+private func pickerModelRows(
+    indices: [Int],
+    accounts: [AgentAccount],
+    selected: ComposerModelSelection?,
+) -> [PickerRow] {
     var order: [String] = []
     var servers: [String: [Int]] = [:]
     for accountIndex in indices {
@@ -181,39 +315,48 @@ private func pickerModelRows(indices: [Int], accounts: [AgentAccount], selected:
         guard list.count > 1 else {
             return .model(first, model, many ? accounts[first].title : nil, picked)
         }
-        let names = pickerKeyLabels(list, accounts).joined(separator: " · ")
-        return .modelKeys(model, list, names, picked)
+        return .modelKeys(model, list, pickerChoiceDetail(model, list, accounts, selected), picked)
     }
 }
 
-/// The sheet the composer's model button opens: the enabled configurations
-/// first, each one opening its own models, a flat list of every model, the
-/// NCC in use, and a search field answering over every model of every
+/// The sheet the composer's model button opens: the models of the
+/// configuration in use, the enabled configurations, a flat list of every
+/// model there is, and a search field answering over every model of every
 /// configuration at once. The context menu this replaced had nowhere to
 /// type, so a search could not be part of it.
 final class ChatModelPickerController: TableController, UISearchResultsUpdating {
     private enum Section: Hashable {
         /// The configurations themselves, while nothing is typed.
         case configurations
-        /// The models of the NCC serving the current model (first tab).
+        /// The models of the configuration serving the current model (first
+        /// tab).
         case current
         /// The models of one configuration the typed query matched.
         case matches(Int)
+        /// One letter of the flat list: every model, alphabetically.
+        case letter(String)
         /// A query nothing matched.
         case noResults
     }
 
     /// The configurations as the composer's own list held them when the
     /// sheet opened: signed in, enabled, each with something to choose.
-    private let accounts: [AgentAccount]
-    private let groups: [ModelPickerGrouping.Group]
+    private var accounts: [AgentAccount]
+    private var groups: [ModelPickerGrouping.Group]
     private var selected: ComposerModelSelection?
     private var query = ""
     private var sections: [(Section, [PickerRow])] = []
     private let search = UISearchController(searchResultsController: nil)
     private let onPickModel: ((ComposerModelSelection) -> Void)?
-    private var currentTab = 1 // 0 = Current NCC, 1 = NCC Groups, 2 = All Models
+    private var currentTab = ModelPickerPreferences.tab
     private var tabSegment: UISegmentedControl!
+    private var reloadTask: Task<Void, Never>?
+    private var setupTask: Task<Void, Never>?
+    /// Every model of every configuration, one row each, built once when the
+    /// sheet opens: typing next narrows this list instead of building it
+    /// again, which a long catalog made cost a pass over every configuration
+    /// per keystroke.
+    private var allRows: [PickerRow] = []
 
     /// The group of configurations serving the model the composer uses now:
     /// the one holding the account whose provider and profile match the
@@ -237,9 +380,11 @@ final class ChatModelPickerController: TableController, UISearchResultsUpdating 
         return pickerCell(
             row,
             accounts: self.accounts,
-            action: #selector(self.testModel(_:)),
-            target: self,
+            selected: self.selected,
             tag: probeTag(indexPath),
+            target: self,
+            probeAction: #selector(self.testModel(_:)),
+            keysAction: #selector(self.chooseKey(_:)),
         )
     }
 
@@ -247,13 +392,20 @@ final class ChatModelPickerController: TableController, UISearchResultsUpdating 
         self.accounts = accounts
         self.selected = selected
         self.onPickModel = onPickModel
-        self.groups = ModelPickerGrouping.groups(of: accounts, title: \.title)
+        let groups = ModelPickerGrouping.groups(of: accounts, title: \.title)
+        self.groups = groups
         super.init(style: .insetGrouped)
+        allRows = pickerModelRows(indices: Array(accounts.indices), accounts: accounts, selected: selected)
     }
 
     @available(*, unavailable)
     required init?(coder _: NSCoder) {
         fatalError("init(coder:) is not used")
+    }
+
+    deinit {
+        reloadTask?.cancel()
+        setupTask?.cancel()
     }
 
     override func viewDidLoad() {
@@ -267,70 +419,121 @@ final class ChatModelPickerController: TableController, UISearchResultsUpdating 
         navigationItem.searchController = search
         navigationItem.hidesSearchBarWhenScrolling = false
         definesPresentationContext = true
-        tabSegment = UISegmentedControl(items: ["Current NCC", "NCC", "All Models"])
+        let tabs: [String.LocalizationValue] = ["In Use", "Providers", "All Models"]
+        tabSegment = UISegmentedControl(items: tabs.map { String(localized: $0) })
+        currentTab = min(max(currentTab, 0), 2)
         tabSegment.selectedSegmentIndex = currentTab
         tabSegment.addTarget(self, action: #selector(tabChanged), for: .valueChanged)
         navigationItem.titleView = tabSegment
+        let setup = UIBarButtonItem(
+            image: UIImage(systemName: "slider.horizontal.3"),
+            primaryAction: UIAction { [weak self] _ in self?.showQuickSetup() },
+        )
+        setup.accessibilityLabel = String(localized: "Quick Setup")
+        navigationItem.rightBarButtonItem = setup
         dataSource.headerTitle = { [weak self] section in
             self?.header(section)
         }
+        // The configuration's own list changes while this sheet is open —
+        // through Quick Setup — and the picker redraws from the new one
+        // rather than from the list it opened with.
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(preferencesChanged),
+            name: .modelPickerPreferencesChanged,
+            object: nil,
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(enabledModelsChanged),
+            name: .enabledModelsChanged,
+            object: nil,
+        )
         regroup()
     }
 
     @objc private func tabChanged() {
         currentTab = tabSegment.selectedSegmentIndex
+        ModelPickerPreferences.tab = currentTab
         regroup()
     }
 
-    /// Every model across every configuration, listed once, with the account
-    /// that names it first. When a query is typed the list shows only matches.
-    private func buildFlatList() -> [(Section, [PickerRow])] {
-        var rows: [PickerRow] = []
-        for index in accounts.indices {
-            for model in pickerModels(accounts[index]) {
-                let servingAccounts = accounts.indices.filter { pickerModels(accounts[$0]).contains(model) }
-                let first = servingAccounts.first ?? index
-                let picked = servingAccounts.contains { pickerHolds(model, accounts[$0], selected) }
-                let uniqNames: [String] = servingAccounts.count > 1
-                    ? Array(Set(servingAccounts.map { accounts[$0].title ?? accounts[$0].provider.displayName })).sorted()
-                    : []
-                let detail: String? = uniqNames.isEmpty
-                    ? (accounts[first].title ?? accounts[first].provider.displayName)
-                    : uniqNames.joined(separator: " · ")
-                rows.append(.model(first, model, detail, picked))
-            }
-        }
-        rows = deduplicateModelRows(rows)
-        if !query.isEmpty {
-            rows = rows.filter {
-                if case let .model(_, name, _, _) = $0 {
-                    return name.localizedStandardContains(query)
-                }
-                return true
-            }
-        }
-        guard !rows.isEmpty else { return [(.noResults, [.empty])] }
-        return [(.configurations, rows)]
+    @objc private func preferencesChanged() {
+        regroup()
     }
 
-    /// Remove duplicate model rows that have the same model name but different accounts.
-    private func deduplicateModelRows(_ rows: [PickerRow]) -> [PickerRow] {
-        var seen: [String: Int] = [:] // model name → first row index
-        var result: [PickerRow] = []
-        for row in rows {
-            if case let .model(index, model, _, _) = row {
-                if let existing = seen[model] {
-                    // Keep the one that is picked, preferring the existing
-                    if case let .model(_, _, _, picked) = result[existing], !picked {
-                        result[existing] = row
-                    }
-                    continue
-                }
-                seen[model] = result.count
-            }
-            result.append(row)
+    @objc private func enabledModelsChanged() {
+        reloadAccounts()
+    }
+
+    /// The enabled configurations again, after Quick Setup changed one: the
+    /// rows, the groups and the flat list all follow the new list.
+    private func reloadAccounts() {
+        reloadTask?.cancel()
+        reloadTask = Task { [weak self] in
+            guard let listed = try? await ApelinService.app.agentAccountList().accounts, !Task.isCancelled else { return }
+            let accounts = EnabledModels.accounts(from: listed)
+            guard let self, !Task.isCancelled else { return }
+            self.accounts = accounts
+            self.groups = ModelPickerGrouping.groups(of: accounts, title: \.title)
+            self.allRows = pickerModelRows(indices: Array(accounts.indices), accounts: accounts, selected: self.selected)
+            self.regroup()
         }
-        return result
+    }
+
+    /// Quick Setup, pushed over the picker: the models each configuration
+    /// offers, the ones it enables, and the tests that mark which of them
+    /// work — from inside the conversation.
+    private func showQuickSetup() {
+        setupTask?.cancel()
+        setupTask = Task { [weak self] in
+            guard let listed = try? await ApelinService.app.agentAccountList().accounts, !Task.isCancelled else { return }
+            guard let self, !Task.isCancelled else { return }
+            let accounts = listed.filter(\.signedIn)
+            guard !accounts.isEmpty else {
+                navigationController?.pushViewController(ModelProvidersController(), animated: true)
+                return
+            }
+            let page = ChatModelQuickSetupController(accounts: accounts)
+            page.onPickModel = { [weak self] selection in
+                self?.finish(with: selection)
+            }
+            navigationController?.pushViewController(page, animated: true)
+        }
+    }
+
+    /// Every model across every configuration, listed once, alphabetically,
+    /// in one section per first letter. The rows themselves were built with
+    /// the sheet; typing and hiding what failed only narrow them, so a
+    /// keystroke costs a filter rather than a pass over the catalog.
+    private func buildFlatList() -> [(Section, [PickerRow])] {
+        var rows = allRows
+        if ModelPickerPreferences.onlyWorking {
+            rows = rows.filter { row in
+                guard let name = row.modelName, let servers = row.servers else { return true }
+                return ModelChoice.isUsable(among: servers, accounts: accounts, state: { account in
+                    pickerState(model: name, account: account)
+                })
+            }
+        }
+        if !query.isEmpty {
+            rows = rows.filter { $0.modelName?.localizedStandardContains(query) ?? false }
+        }
+        guard !rows.isEmpty else {
+            return allRows.isEmpty ? [(.noResults, [.noModels])] : [(.noResults, [.empty])]
+        }
+        var order: [String] = []
+        var letters: [String: [PickerRow]] = [:]
+        for row in rows {
+            let letter = row.modelName?.first.map { String($0).uppercased() } ?? "#"
+            if letters[letter] == nil { order.append(letter) }
+            letters[letter, default: []].append(row)
+        }
+        return order
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+            .map { letter -> (Section, [PickerRow]) in
+                (.letter(letter), letters[letter] ?? [])
+            }
     }
 
     func updateSearchResults(for searchController: UISearchController) {
@@ -345,42 +548,29 @@ final class ChatModelPickerController: TableController, UISearchResultsUpdating 
         case .configurations: nil
         case .current: currentGroup?.title
         case let .matches(index): accounts[index].title
+        case let .letter(letter): letter
         case .noResults: nil
         }
     }
 
-    /// The models of the NCC the composer sends with now, as its own page:
-    /// one row per model, the keys behind a shared one opening their list,
-    /// narrowed by the typed query like the other pages.
+    /// The models of the configuration the composer sends with now, as its
+    /// own page: one row per model, the keys behind a shared one opening
+    /// their list, narrowed by the typed query like the other pages.
     private func buildCurrentList() -> [(Section, [PickerRow])] {
-        guard let group = currentGroup else { return [(.noResults, [.empty])] }
+        guard let group = currentGroup else { return [(.noResults, [.noModels])] }
         var rows = pickerModelRows(indices: group.indices, accounts: accounts, selected: selected)
         if !query.isEmpty {
             rows = rows.filter { row in
-                let name: String
-                switch row {
-                case let .model(_, model, _, _), let .modelKeys(model, _, _, _): name = model
-                default: return true
-                }
+                guard let name = row.modelName else { return true }
                 return name.localizedStandardContains(query)
             }
         }
         return [rows.isEmpty ? (.noResults, [.empty]) : (.current, rows)]
     }
 
-    /// The rows shown now: the current NCC's models (Tab 1), NCC groups
-    /// (Tab 2), or all models (Tab 3).
-    private func regroup() {
-        if currentTab == 0 {
-            sections = buildCurrentList()
-            dataSource.update(sections)
-            return
-        }
-        if currentTab == 2 {
-            sections = buildFlatList()
-            dataSource.update(sections)
-            return
-        }
+    /// The configurations themselves, and — while a query is typed — the
+    /// models of each one it matches.
+    private func buildGroups() -> [(Section, [PickerRow])] {
         guard !query.isEmpty else {
             let rows = groups.enumerated().map { groupIndex, group -> PickerRow in
                 let first = accounts[group.indices[0]]
@@ -390,9 +580,7 @@ final class ChatModelPickerController: TableController, UISearchResultsUpdating 
                     : pickerDetail(for: first)
                 return .configuration(groupIndex, title, group.provider, detail)
             }
-            sections = [(.configurations, rows.isEmpty ? [.empty] : rows)]
-            dataSource.update(sections)
-            return
+            return [(.configurations, rows.isEmpty ? [.noModels] : rows)]
         }
         let matched = accounts.indices.compactMap { index -> (Section, [PickerRow])? in
             let account = accounts[index]
@@ -403,7 +591,22 @@ final class ChatModelPickerController: TableController, UISearchResultsUpdating 
             }
             return (.matches(index), rows)
         }
-        sections = matched.isEmpty ? [(.noResults, [.empty])] : matched
+        return matched.isEmpty ? [(.noResults, [.empty])] : matched
+    }
+
+    /// The rows shown now: the configuration in use's models (tab 1), the
+    /// configurations (tab 2), or every model (tab 3).
+    private func regroup() {
+        guard !accounts.isEmpty else {
+            sections = [(.noResults, [.noModels])]
+            dataSource.update(sections)
+            return
+        }
+        switch currentTab {
+        case 0: sections = buildCurrentList()
+        case 2: sections = buildFlatList()
+        default: sections = buildGroups()
+        }
         dataSource.update(sections)
     }
 
@@ -428,27 +631,49 @@ final class ChatModelPickerController: TableController, UISearchResultsUpdating 
         case let .model(index, model, _, _):
             pick(model, in: accounts[index])
         case let .modelKeys(model, list, _, _):
-            let page = ChatModelKeyController(
-                accounts: accounts,
-                indices: list,
-                model: model,
-                selected: selected,
-                onPick: { [weak self] account, model in
-                    self?.pick(model, in: account)
-                },
-            )
-            navigationController?.pushViewController(page, animated: true)
+            pickPreferred(model, servers: list)
         default:
             break
         }
     }
 
-    /// Test one model with the key saved in its account. The button is an
-    /// accessory view, so the row's own tap is still free to pick the model.
+    /// Test one model with the key saved in its configuration — the key the
+    /// row says will send it. The button is an accessory view, so the row's
+    /// own tap is still free to pick the model.
     @objc private func testModel(_ sender: UIButton) {
         let indexPath = probeIndexPath(sender.tag)
-        guard case let .model(index, model, _, _) = dataSource.value(at: indexPath) else { return }
-        let account = accounts[index]
+        guard let row = dataSource.value(at: indexPath), let model = row.modelName else { return }
+        switch row {
+        case let .model(index, _, _, _):
+            probe(model, in: accounts[index], from: sender)
+        case let .modelKeys(_, list, _, _):
+            guard let chosen = ModelChoice.preferred(among: list, accounts: accounts, current: selected, state: { account in
+                pickerState(model: model, account: account)
+            }) else { return }
+            probe(model, in: accounts[chosen], from: sender)
+        default:
+            break
+        }
+    }
+
+    /// Which key sends a model several of them serve: the list, where each
+    /// is named and can be tested on its own.
+    @objc private func chooseKey(_ sender: UIButton) {
+        let indexPath = probeIndexPath(sender.tag)
+        guard case let .modelKeys(model, list, _, _) = dataSource.value(at: indexPath) else { return }
+        let page = ChatModelKeyController(
+            accounts: accounts,
+            indices: list,
+            model: model,
+            selected: selected,
+            onPick: { [weak self] account, model in
+                self?.pick(model, in: account)
+            },
+        )
+        navigationController?.pushViewController(page, animated: true)
+    }
+
+    private func probe(_ model: String, in account: AgentAccount, from sender: UIButton) {
         Task { @MainActor [weak self] in
             guard let self else { return }
             await ModelProbe.run(account: account, model: model, from: self)
@@ -456,10 +681,23 @@ final class ChatModelPickerController: TableController, UISearchResultsUpdating 
         }
     }
 
+    /// The model with the key that works: the row names a model once, and
+    /// tapping it sends the model with the configuration whose key answered
+    /// last — a failed key is the last one tried.
+    private func pickPreferred(_ model: String, servers: [Int]) {
+        guard let index = ModelChoice.preferred(among: servers, accounts: accounts, current: selected, state: { account in
+            pickerState(model: model, account: account)
+        }) else { return }
+        pick(model, in: accounts[index])
+    }
+
     /// The reader's model: the composer sends with it from now on, and the
     /// sheet closes over the message it was opened from.
     private func pick(_ model: String, in account: AgentAccount) {
-        let choice = ChatController.selection(of: model, in: account)
+        finish(with: ChatController.selection(of: model, in: account))
+    }
+
+    private func finish(with choice: ComposerModelSelection) {
         selected = choice
         onPickModel?(choice)
         ComposerModelSelection.current = choice
@@ -487,9 +725,11 @@ private final class ChatModelListController: TableController {
         return pickerCell(
             row,
             accounts: self.accounts,
-            action: #selector(self.testModel(_:)),
-            target: self,
+            selected: self.selected,
             tag: probeTag(indexPath),
+            target: self,
+            probeAction: #selector(self.testModel(_:)),
+            keysAction: #selector(self.chooseKey(_:)),
         )
     }
 
@@ -523,8 +763,8 @@ private final class ChatModelListController: TableController {
 
     /// Every model across the selected configurations, each named once: a
     /// model one configuration serves is picked here, and one several of
-    /// them serve opens the list of the keys that can send it, so no model
-    /// is listed twice and no key is out of reach.
+    /// them serve is still one row, sent with a key that works unless the
+    /// key button opens the list.
     private func rewrite() {
         dataSource.update([(0, pickerModelRows(indices: indices, accounts: accounts, selected: selected))])
     }
@@ -535,14 +775,10 @@ private final class ChatModelListController: TableController {
         case let .model(accountIndex, model, _, _):
             onPick(accounts[accountIndex], model)
         case let .modelKeys(model, list, _, _):
-            let page = ChatModelKeyController(
-                accounts: accounts,
-                indices: list,
-                model: model,
-                selected: selected,
-                onPick: onPick,
-            )
-            navigationController?.pushViewController(page, animated: true)
+            guard let chosen = ModelChoice.preferred(among: list, accounts: accounts, current: selected, state: { account in
+                pickerState(model: model, account: account)
+            }) else { return }
+            onPick(accounts[chosen], model)
         default:
             break
         }
@@ -550,8 +786,34 @@ private final class ChatModelListController: TableController {
 
     @objc private func testModel(_ sender: UIButton) {
         let indexPath = probeIndexPath(sender.tag)
-        guard case let .model(index, model, _, _) = dataSource.value(at: indexPath) else { return }
-        let account = accounts[index]
+        guard let row = dataSource.value(at: indexPath), let model = row.modelName else { return }
+        switch row {
+        case let .model(index, _, _, _):
+            probe(model, in: accounts[index], from: sender)
+        case let .modelKeys(_, list, _, _):
+            guard let chosen = ModelChoice.preferred(among: list, accounts: accounts, current: selected, state: { account in
+                pickerState(model: model, account: account)
+            }) else { return }
+            probe(model, in: accounts[chosen], from: sender)
+        default:
+            break
+        }
+    }
+
+    @objc private func chooseKey(_ sender: UIButton) {
+        let indexPath = probeIndexPath(sender.tag)
+        guard case let .modelKeys(model, list, _, _) = dataSource.value(at: indexPath) else { return }
+        let page = ChatModelKeyController(
+            accounts: accounts,
+            indices: list,
+            model: model,
+            selected: selected,
+            onPick: onPick,
+        )
+        navigationController?.pushViewController(page, animated: true)
+    }
+
+    private func probe(_ model: String, in account: AgentAccount, from sender: UIButton) {
         Task { @MainActor [weak self] in
             guard let self else { return }
             await ModelProbe.run(account: account, model: model, from: self)
@@ -576,7 +838,14 @@ private final class ChatModelKeyController: TableController {
         identifier: { $0.id },
     ) { [weak self] _, indexPath, row in
         guard let self else { return pickerCell(row) }
-        let cell = pickerCell(row)
+        let cell = pickerCell(
+            row,
+            accounts: self.accounts,
+            selected: self.selected,
+            tag: probeTag(indexPath),
+        )
+        // The test button probes this page's model with the key the row
+        // names, so it is added here rather than by the shared row builder.
         if case let .key(index, _, _, picked) = row {
             let account = self.accounts[index]
             configureModelProbeButton(

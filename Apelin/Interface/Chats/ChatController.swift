@@ -989,31 +989,29 @@ final class ChatController: UIViewController {
         }
     }
 
-    /// Opens `ModelActivationController` for the account that serves the
-    /// current model: the reader activates models from within the chat,
-    /// without going into Settings.
+    /// Opens Quick Setup for this conversation's models: every configuration
+    /// with the models it offers and the ones it enables, the test run that
+    /// marks which of them work, and the switch that hides the rest — all
+    /// reached without going into Settings, and a model picked on a
+    /// configuration's page lands in this conversation.
     private func showModelActivation() {
         guard presentedViewController == nil else { return }
         modelLoader?.cancel()
         modelLoader = Task { [weak self] in
             guard let self else { return }
             do {
-                let accounts = try await EnabledModels.accounts(from: ApelinService.app.agentAccountList().accounts)
+                let accounts = try await ApelinService.app.agentAccountList().accounts.filter(\.signedIn)
                 guard !Task.isCancelled, presentedViewController == nil else { return }
                 guard !accounts.isEmpty else {
                     presentPageAsFormSheet(ModelProvidersController())
                     return
                 }
-                // The account that serves the current model selection, or the first.
-                let selection = barSelection
-                let account = accounts.first(where: {
-                    $0.provider == selection?.provider && $0.profileID == selection?.profileID
-                }) ?? accounts[0]
-                let page = ModelActivationController(account: account, onUseModel: { [weak self] selection in
+                let page = ChatModelQuickSetupController(accounts: accounts)
+                page.onPickModel = { [weak self] selection in
                     guard let self, let id = self.chat?.id else { return }
                     self.runtime.setModelSelection(selection, for: id)
                     self.updateModelSelection()
-                })
+                }
                 presentPageAsFormSheet(page)
             } catch {
                 guard !Task.isCancelled, presentedViewController == nil else { return }
