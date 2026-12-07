@@ -72,7 +72,16 @@ final class ComputerLink {
         }
         autoConnect()
         startTicking()
-        ChatRuntime.shared?.onTurnFinished = { [weak self] chat in
+        attach()
+    }
+
+    /// Nối "agent trả lời xong" với cửa sổ chat. Cửa sổ ấy dựng sau khi ứng dụng
+    /// khởi động, nên lúc `start()` chạy `ChatRuntime.shared` thường còn chưa có:
+    /// chỗ dựng runtime gọi lại hàm này. Không có runtime thì im lặng bỏ qua —
+    /// gọi lúc nào cũng được, gọi lại nhiều lần cũng không sao.
+    func attach(to runtime: ChatRuntime? = nil) {
+        guard let runtime = runtime ?? ChatRuntime.shared else { return }
+        runtime.onTurnFinished = { [weak self] chat in
             Task { @MainActor in await self?.finishTask(for: chat) }
         }
     }

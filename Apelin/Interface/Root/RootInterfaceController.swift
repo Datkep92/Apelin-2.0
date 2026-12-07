@@ -25,6 +25,10 @@ final class RootInterfaceController: UIViewController {
         // reachable from there (`ChatRuntime.shared`).
         let runtime = ChatRuntime()
         ChatRuntime.shared = runtime
+        // Chỗ nối "agent trả lời xong" của tính năng Máy tính gắn ở đây: lúc
+        // `ComputerLink.start()` chạy (trong `didFinishLaunching`) thì runtime
+        // này còn chưa dựng, nên nó không tự gắn được.
+        ComputerLink.shared.attach(to: runtime)
         return runtime
     }()
     private var restoredChat = false
