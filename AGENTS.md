@@ -8,8 +8,10 @@
 >   6 số, chạy lệnh, gửi/nhận tệp, và máy tính giao **việc** cho agent rồi nhận câu
 >   trả lời cuối. Đã thử đầu–cuối bằng trợ thủ giả lập trên chính iPhone; **chưa thử
 >   với máy Windows thật**. Xem §9 và bảng 6.1 dòng 150–151.
-> - Còn dở, **chưa đẩy**: cử chỉ chat (nhấn giữ/chạm hai lần chỉ áp cho tin của Sếp)
->   — hành vi chưa thử trên máy vì iPhone không dựng được app.
+> - Vừa phát hành **0.4.147** và đã cài: cử chỉ chat (nhấn giữ một tin của Sếp để
+>   mở menu, chạm hai lần để chép; tin trợ lý vẫn bôi đen chọn chữ) và bản vá cổng
+>   kiểm cú pháp Swift. Hành vi cử chỉ **chưa thử trên máy** — công cụ màn hình
+>   không tác động được vào chính Apelin (host chặn) nên Sếp phải tự thử.
 > - Bộ công cụ code trên máy (chỉ mục, sửa nhiều khối, sổ giữ tệp, nghiệm thu một
 >   lần, đo phiên…) đã xong và đã thử: xem các mục hướng dẫn bên dưới.
 > - Việc còn chờ Sếp: thử `Documents/Computers/ApelinCompanion.ps1` với máy Windows
