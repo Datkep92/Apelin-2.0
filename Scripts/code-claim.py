@@ -312,7 +312,9 @@ def cmd_sweep(root, args):
     kept, dropped = {}, []
     for file_path, entry in data["claims"].items():
         too_old = older is not None and now - entry.get("at", 0) > float(older) * 60
-        if is_expired(entry, now) or too_old:
+        # Tệp đã bị xoá hay đổi tên thì quyền giữ không còn nghĩa gì.
+        gone = not os.path.exists(file_path)
+        if gone or is_expired(entry, now) or too_old:
             dropped.append((file_path, entry))
         else:
             kept[file_path] = entry

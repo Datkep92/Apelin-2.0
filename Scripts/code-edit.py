@@ -10,6 +10,7 @@ và cú pháp được kiểm lại bằng chỉ mục ký hiệu (Scripts/code-
 Dùng:
     python3 Scripts/code-edit.py apply <kế-hoạch.json|->   # nhiều khối cùng lúc
     python3 Scripts/code-edit.py insert --file F --after-symbol TÊN --text "..."
+    python3 Scripts/code-edit.py replace-body --symbol TÊN [--file F] --text "..."
     python3 Scripts/code-edit.py remove --symbol TÊN [--file F]
     python3 Scripts/code-edit.py rename CŨ MỚI [--path THƯ_MỤC] [--apply]
     python3 Scripts/code-edit.py move SRC ĐÍCH
@@ -20,6 +21,17 @@ Kế hoạch cho `apply` là JSON:
     {"edits": [{"file": "đường/dẫn", "find": "đoạn cũ", "replace": "đoạn mới",
                 "count": 1}, ...]}
 
+Mỗi khối hoặc khớp theo đoạn văn (`find`/`replace`/`count`), hoặc neo theo dòng
+(`at_line` 1-based, `expect` là đoạn phải khớp — so khớp bỏ qua thụt lề/khoảng
+trắng hai bên, `replace` là đoạn thay vào). Khối neo từ chối khi `expect` không
+khớp và nói rõ dòng đang có gì:
+    {"file": "đường/dẫn", "at_line": 123, "expect": "đoạn phải khớp",
+     "replace": "đoạn mới"}
+
+`replace-body` thay trọn một khai báo (chữ ký + thân) bằng tên ký hiệu, không phải
+chép lại đoạn cũ; cần `--file` khi tên có ở nhiều tệp.
+
+Sau khi ghi, mỗi tệp in một diff hợp nhất (tối đa 40 dòng) để đọc lại ngay.
 Sao lưu nằm ở ~/Documents/.apelin-tools/backups/<thời-điểm>/.
 """
 
@@ -165,6 +177,34 @@ def changes_summary(old: str, new: str) -> str:
     return f"+{added}/-{removed} dòng"
 
 
+DIFF_LIMIT = 40
+
+
+def print_diff(root: str, path: str, old: str, new: str) -> None:
+    """In diff hợp nhất của một tệp vừa ghi, để người đọc review ngay (tối đa
+    DIFF_LIMIT dòng; phần còn lại chỉ báo số dòng)."""
+    rel = os.path.relpath(path, root)
+    lines = list(difflib.unified_diff(
+        old.splitlines(), new.splitlines(),
+        fromfile=f"a/{rel}", tofile=f"b/{rel}", lineterm=""))
+    if not lines:
+        return
+    for line in lines[:DIFF_LIMIT]:
+        print("  " + line)
+    if len(lines) > DIFF_LIMIT:
+        print(f"  … còn {len(lines) - DIFF_LIMIT} dòng nữa (xem bản đầy đủ trong tệp)")
+
+
+def refresh_index(root: str) -> None:
+    """Cập nhật chỉ mục sau khi ghi, để tra cứu sau đó (kể cả chế độ nhanh
+    ``sync=False`` của code-index.py) thấy đúng nội dung vừa sửa. Đây là bước
+    best-effort: lỗi ở đây không làm hỏng lần sửa đã ghi."""
+    try:
+        _load_index_module().load_index(root)
+    except (Exception, SystemExit) as error:  # chỉ mục lỗi không phải lỗi ghi
+        print(f"  (chưa cập nhật được chỉ mục: {error})", file=sys.stderr)
+
+
 def commit_edits(root: str, edits, by: str = "", force: bool = False) -> None:
     """edits: danh sách (đường dẫn, nội dung mới). Kiểm hết trước, rồi mới ghi.
 
@@ -182,9 +222,11 @@ def commit_edits(root: str, edits, by: str = "", force: bool = False) -> None:
         snapshot(root, path, where)
         write_text(path, new)
         print(f"{os.path.relpath(path, root)}: {changes_summary(old, new)}")
+        print_diff(root, path, old, new)
     summary = f"{len(contents)} tệp"
     remember_write(root, list(contents), by, summary)
     print(f"đã sửa {len(contents)} tệp; bản cũ ở {where}")
+    refresh_index(root)
     after = parse_problems(root, list(contents))
     fresh = after - before
     for path in sorted(after - fresh):
@@ -197,6 +239,52 @@ def commit_edits(root: str, edits, by: str = "", force: bool = False) -> None:
 
 
 # --- apply: nhiều khối trong một lần -----------------------------------------
+
+def plain_ws(text: str) -> str:
+    """Chuẩn hoá khoảng trắng để so khớp bỏ qua thụt lề: gộp mọi khoảng trắng về
+    một dấu cách, bỏ khoảng trắng hai đầu."""
+    return " ".join(text.split())
+
+
+def apply_anchored(text: str, edit, label: str, problems: list):
+    """Một khối neo theo dòng: khớp ``expect`` tại ``at_line`` (bỏ qua thụt lề), rồi
+    thay bằng ``replace``. Trả về nội dung mới, hoặc None nếu lỗi (đã ghi vào
+    ``problems`` — nói rõ dòng đang có gì)."""
+    expect = edit.get("expect")
+    replace = edit.get("replace", "")
+    if expect is None:
+        problems.append(f"{label}: khối neo theo dòng thiếu 'expect'")
+        return None
+    try:
+        at_line = int(edit.get("at_line"))
+    except (TypeError, ValueError):
+        problems.append(f"{label}: 'at_line' phải là số nguyên (dòng, bắt đầu từ 1)")
+        return None
+    wanted = expect.splitlines()
+    if not wanted:
+        problems.append(f"{label}: 'expect' rỗng — không có gì để khớp")
+        return None
+    lines = text.splitlines(keepends=True)
+    if at_line < 1 or at_line - 1 + len(wanted) > len(lines):
+        problems.append(
+            f"{label}: at_line {at_line} (cần {len(wanted)} dòng) vượt ngoài tệp "
+            f"{len(lines)} dòng"
+        )
+        return None
+    for offset, want in enumerate(wanted):
+        actual = lines[at_line - 1 + offset]
+        if plain_ws(actual) != plain_ws(want):
+            problems.append(
+                f"{label}: dòng {at_line + offset} không khớp 'expect' — "
+                f"đang có: {actual.strip() or '(dòng trống)'}; cần: {want.strip()}"
+            )
+            return None
+    tail = lines[at_line - 1 + len(wanted):]
+    block = replace
+    if block and not block.endswith("\n") and tail:
+        block += "\n"
+    return "".join(lines[:at_line - 1]) + block + "".join(tail)
+
 
 def cmd_apply(root, args):
     if not args:
@@ -212,30 +300,75 @@ def cmd_apply(root, args):
     gathered = {}
     problems = []
     for index, edit in enumerate(edits, 1):
+        label = f"#{index}"
+        if not isinstance(edit, dict) or "file" not in edit:
+            problems.append(f"{label}: thiếu 'file'")
+            continue
         path = inside(root, edit["file"])
         if not os.path.isfile(path):
-            problems.append(f"#{index}: không có tệp {edit['file']}")
+            problems.append(f"{label}: không có tệp {edit['file']}")
             continue
-        find = edit.get("find")
-        replace = edit.get("replace", "")
-        if not find:
-            problems.append(f"#{index}: thiếu 'find'")
-            continue
-        expected = int(edit.get("count", 1))
         text = gathered.get(path, read_text(path))
-        found = text.count(find)
-        if found != expected:
-            problems.append(
-                f"#{index}: {edit['file']} — 'find' xuất hiện {found} lần, cần {expected}"
-            )
-            continue
-        gathered[path] = text.replace(find, replace)
+        if "at_line" in edit:
+            new_text = apply_anchored(text, edit, label, problems)
+            if new_text is not None:
+                gathered[path] = new_text
+        elif "find" in edit:
+            find = edit.get("find")
+            replace = edit.get("replace", "")
+            if not find:
+                problems.append(f"{label}: thiếu 'find'")
+                continue
+            expected = int(edit.get("count", 1))
+            found = text.count(find)
+            if found != expected:
+                problems.append(
+                    f"{label}: {edit['file']} — 'find' xuất hiện {found} lần, cần {expected}"
+                )
+                continue
+            gathered[path] = text.replace(find, replace)
+        else:
+            problems.append(f"{label}: mỗi khối cần 'find' (khối cũ) hoặc 'at_line' (khối neo)")
     if problems:
         print("không sửa gì; các chỗ chưa đúng:", file=sys.stderr)
         for problem in problems:
             print("  " + problem, file=sys.stderr)
         return 1
     return commit_edits(root, list(gathered.items()), caller_label(args),
+                        force_requested(args))
+
+
+# --- replace-body: thay trọn một khai báo theo tên ---------------------------
+
+def cmd_replace_body(root, args):
+    def option(name, default=None):
+        if name in args:
+            return args[args.index(name) + 1]
+        return default
+
+    name = option("--symbol")
+    text = option("--text")
+    if not name:
+        sys.exit("cần --symbol TÊN")
+    if text is None:
+        sys.exit("cần --text")
+    index = _load_index_module().load_index(root)
+    path_arg = option("--file")
+    path = inside(root, path_arg) if path_arg else None
+    rows = find_symbol(index, root, name, path)
+    if not rows:
+        sys.exit(f"không thấy ký hiệu {name}")
+    if len(rows) > 1:
+        listing = "\n".join(
+            f"  {os.path.relpath(p, root)}:{s}-{e}" for p, s, e, _k, _c in rows)
+        if path is None:
+            sys.exit(f"{name} có ở nhiều tệp, cần --file:\n{listing}")
+        sys.exit(f"{name} xuất hiện nhiều lần, chưa rõ chọn chỗ nào:\n{listing}")
+    target, start, end, _kind, _container = rows[0]
+    lines = read_text(target).splitlines(keepends=True)
+    block = text if text.endswith("\n") else text + "\n"
+    new = "".join(lines[:start - 1]) + block + "".join(lines[end:])
+    return commit_edits(root, [(target, new)], caller_label(args),
                         force_requested(args))
 
 
@@ -441,6 +574,7 @@ def cmd_parse(root, args):
 COMMANDS = {
     "apply": cmd_apply,
     "insert": cmd_insert,
+    "replace-body": cmd_replace_body,
     "remove": cmd_remove,
     "rename": cmd_rename,
     "move": cmd_move,

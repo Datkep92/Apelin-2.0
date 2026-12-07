@@ -358,6 +358,13 @@ Cách dùng cho đúng: `outline` một tệp lớn **trước** khi `file_read`
 đang sửa có phá chỗ khác không. Khai báo cục bộ trong thân hàm bị ẩn mặc định
 (`--locals` để xem). Sửa `Scripts/code-index/tsidx.c` thì nhị phân tự dựng lại.
 
+Đọc nhanh: `defs`, `outline`, `map` dùng lại chỉ mục đã có nên mỗi lệnh dưới một
+giây; chỉ `stats`/`sync` mới đi cả kho. Đo trên máy 07/12: lập lại cả kho 1201 tệp
+**12,5 giây** (4 tiến trình song song), tra một ký hiệu **0,95 giây** (trước đó là
+84 giây và 2,1 giây). Mã sinh tự động của thư viện ngoài
+(`Packages/Runestone/Sources/TreeSitter*`) không đưa vào chỉ mục — bốn tệp ngữ pháp
+vài MB đó làm mỗi lần lập chỉ mục chậm gấp sáu.
+
 Đo lại hiệu quả (số lượt gọi và số byte phải đọc so với sửa tay): chạy
 `python3 Scripts/tool-bench.py` — nó lấy tệp mã thật, sao vào thư mục tạm, làm
 cùng một việc bằng ba cách rồi so kết quả; ba cách phải ra **giống hệt nhau**,
@@ -390,6 +397,25 @@ Kế hoạch cho `apply` là JSON, mỗi khối là một đoạn cũ → đoạ
 Quy tắc: `find` phải xuất hiện đúng `count` lần (mặc định 1) — lệch một khối thì
 không ghi gì cả, in ra khối nào lệch. `rename` mặc định chỉ xem trước; ghi bằng
 `--apply`. Mọi đường dẫn bị từ chối nếu ra ngoài kho; `delete` chỉ xoá tệp.
+
+Hai lối sửa mạnh hơn, thêm 07/12: khối **neo theo dòng** cho `apply`
+(`{"file": …, "at_line": 123, "expect": "…", "replace": "…"}` — `expect` khớp dù
+thụt lề khác, lệch thì từ chối và nói dòng đang có gì), và
+`replace-body --symbol TÊN [--file F] --text "…"` — thay trọn một khai báo mà không
+phải chép lại đoạn cũ, dùng số dòng lấy từ chỉ mục. Sau mỗi lần ghi nó in **diff
+hợp nhất** từng tệp (tối đa 40 dòng) để soát ngay, nên lượng in ra nhiều hơn trước.
+
+## Kiểm nhanh theo tệp và gói ngữ cảnh
+
+- `python3 Scripts/code-check.py <tệp>...` chạy **đúng cổng liên quan** cho những
+  tệp vừa sửa (cú pháp Swift; nhãn điều khiển cho tệp trong `Apelin/Interface/`;
+  `py_compile` cho script Python; so đường dẫn cho tài liệu; launchd cho plist) rồi
+  `git diff --check`. Đo: **1,9 giây** cho một tệp, thay vì 21 giây của cả bộ
+  `quick-check.sh` — vòng sửa rồi kiểm vì thế ngắn hơn hẳn. Cả bộ vẫn chạy trước khi
+  commit.
+- `python3 Scripts/code-context.py <tên-ký-hiệu>` in **gói ngữ cảnh**: khai báo
+  nguyên văn kèm mọi chỗ dùng và vài dòng quanh đó. Đọc cái này trước khi sửa một
+  ký hiệu thay vì mở từng tệp.
 
 ## Nhiều phiên cùng sửa một dự án — sổ giữ tệp
 

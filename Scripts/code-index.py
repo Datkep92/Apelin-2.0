@@ -6,6 +6,18 @@ trả lời nhanh "tệp này có gì", "hàm/kiểu này khai báo ở đâu", 
 không cần đọc cả tệp.
 
 Dùng:
+    python3 Scripts/code-index.py build            # dựng + ký nhị phân (lần đầu ~35 s)
+    python3 Scripts/code-index.py map [--depth 2]  # bản đồ thư mục + số tệp
+    python3 Scripts/code-index.py outline <tệp>    # ký hiệu trong một tệp
+    python3 Scripts/code-index.py defs <tên>       # khai báo khớp tên
+    python3 Scripts/code-index.py refs <tên>       # mọi chỗ xuất hiện (kèm dòng)
+    python3 Scripts/code-index.py search <regex>   # tìm chữ trong mã nguồn
+    python3 Scripts/code-index.py stats            # số tệp / ký hiệu (tự cập nhật)
+    python3 Scripts/code-index.py sync             # cập nhật chỉ mục sau khi sửa tay
+
+Đọc (`defs`, `outline`, `map`) KHÔNG đi cả kho: chúng dùng lại chỉ mục đã có, nên
+mỗi lệnh chỉ tốn ~0,5 giây. Mọi đường ghi mã đều đi qua `code-edit.py` và nó tự cập
+nhật chỉ mục; nếu tệp bị sửa bằng tay thì chạy `sync` trước khi tin số dòng.
 
 Chỉ mục nằm ngoài kho: ~/Documents/.apelin-tools/idx-<hash>.json, cập nhật
 tăng dần theo mtime+size nên lần sau chỉ đọc tệp đã đổi.
@@ -17,7 +29,13 @@ import os
 import re
 import subprocess
 import sys
+import time
 import unicodedata
+from concurrent.futures import ThreadPoolExecutor
+
+# Số tiến trình chạy cùng lúc khi đọc cây cú pháp: máy 6 nhân, để dư 2 nhân cho
+# phần còn lại của hệ thống.
+PARALLEL_JOBS = 4
 
 
 def norm(path: str) -> str:
@@ -30,6 +48,9 @@ SKIP_DIRS = {
     "DerivedData", ".swiftpm", "Pods",
 }
 SOURCE_EXT = {".swift", ".m", ".mm", ".h", ".c"}
+# Mã sinh tự động của thư viện đóng gói sẵn: bốn tệp ngữ pháp tree-sitter mỗi tệp
+# vài MB, đọc rất lâu mà không có ký hiệu nào của dự án trong đó.
+SKIP_CONTAINS = ("/Runestone/Sources/TreeSitter",)
 TOOLS_DIR = os.path.expanduser("~/Documents/.apelin-tools")
 BIN_PATH = os.path.join(TOOLS_DIR, "tsidx")
 ENT_PATH = os.path.join(TOOLS_DIR, "ent.plist")
@@ -82,35 +103,80 @@ def tree_sitter_sources(root: str):
 
 def build(force: bool = False) -> str:
     os.makedirs(TOOLS_DIR, exist_ok=True)
+    lock = os.path.join(TOOLS_DIR, "tsidx.lock")
+    if os.path.exists(lock):
+        for _ in range(120):                     # chờ tối đa 2 phút
+            if not os.path.exists(lock):
+                break
+            time.sleep(1)
+        if os.path.exists(lock):
+            sys.exit("phiên khác đang dựng bộ đọc cây cú pháp; thử lại sau")
     src = os.path.join(repo_root(), "Scripts", "code-index", "tsidx.c")
     if not force and os.path.exists(BIN_PATH) and os.path.getmtime(BIN_PATH) > os.path.getmtime(src):
         return BIN_PATH
+    with open(lock, "w") as handle:
+        handle.write(str(os.getpid()))
     root = repo_root()
     sources, includes = tree_sitter_sources(root)
     for grammar in ("TreeSitterObjC", "TreeSitterC", "TreeSitterPython"):
         if not os.path.isdir(os.path.join(root, "Packages", "Runestone", "Sources", grammar)):
             print(f"chú ý: thiếu {grammar}, bỏ ngôn ngữ đó", file=sys.stderr)
-    argv = ["clang", "-O2", "-w", "-I", os.path.join(root, "Packages", "Runestone", "Sources", "TreeSitter", "include")]
+    flags = ["clang", "-O2", "-w"]
     for inc in includes:
-        argv += ["-I", inc]
-    argv += sources + [src, "-o", BIN_PATH]
-    result = run(argv)
-    if result.returncode != 0:
-        sys.exit("dựng thất bại:\n" + result.stderr[-4000:])
+        flags += ["-I", inc]
+    build_dir = os.path.join(TOOLS_DIR, "obj")
+    os.makedirs(build_dir, exist_ok=True)
+    jobs = []
+    for source in sources + [src]:
+        # Tên tệp .o phải duy nhất: ba bộ ngữ pháp đều có `parser.c` và `scanner.c`,
+        # nên lấy hai thành phần cuối của đường dẫn (thư mục chứa + tên tệp).
+        parts = os.path.normpath(source).split(os.sep)
+        label = "_".join(parts[-3:]).replace(".", "_")
+        obj = os.path.join(build_dir, f"{label}.o")
+        jobs.append((source, obj))
+    def compile_one(job):
+        source, obj = job
+        return run(flags + ["-c", source, "-o", obj])
+    with ThreadPoolExecutor(max_workers=PARALLEL_JOBS) as pool:
+        results = list(pool.map(compile_one, jobs))
+    for (source, _obj), result in zip(jobs, results):
+        if result.returncode != 0:
+            sys.exit(f"dựng thất bại ở {os.path.basename(source)}:\n" + result.stderr[-4000:])
+    pending = BIN_PATH + f".{os.getpid()}"
+    link = run(["clang", "-O2", "-w"] + [obj for _source, obj in jobs] + ["-o", pending])
+    if link.returncode != 0:
+        os.path.exists(lock) and os.remove(lock)
+        sys.exit("liên kết thất bại:\n" + link.stderr[-4000:])
     with open(ENT_PATH, "w") as handle:
         handle.write(ENTITLEMENTS)
-    sign = run(["ldid", "-S" + ENT_PATH, BIN_PATH])
+    sign = run(["ldid", "-S" + ENT_PATH, pending])
     if sign.returncode != 0:
+        os.path.exists(lock) and os.remove(lock)
         sys.exit("ký thất bại: " + sign.stderr)
+    os.replace(pending, BIN_PATH)
+    os.path.exists(lock) and os.remove(lock)
     return BIN_PATH
 
 
 def source_files(root: str):
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
-        for name in filenames:
-            if os.path.splitext(name)[1] in SOURCE_EXT:
-                yield norm(os.path.join(dirpath, name))
+    """Mọi tệp mã nguồn trong kho. Dùng scandir: nhanh hơn os.walk + stat."""
+    stack = [root]
+    while stack:
+        directory = stack.pop()
+        try:
+            entries = list(os.scandir(directory))
+        except OSError:
+            continue
+        for entry in entries:
+            try:
+                if entry.is_dir(follow_symlinks=False):
+                    if entry.name not in SKIP_DIRS:
+                        stack.append(entry.path)
+                elif (os.path.splitext(entry.name)[1] in SOURCE_EXT
+                      and not any(part in directory for part in SKIP_CONTAINS)):
+                    yield norm(os.path.join(directory, entry.name))
+            except OSError:
+                continue
 
 
 def cache_path(root: str) -> str:
@@ -132,8 +198,30 @@ def parse_output(text: str):
     return per_file
 
 
-def load_index(root: str, quiet: bool = True):
+def load_index(root: str, quiet: bool = True, sync: bool = True):
+    """Nạp chỉ mục. `sync=True` (mặc định) đi kho tìm tệp đã đổi trước.
+
+    Lệnh chỉ tra cứu thì truyền `sync=False` để khỏi đi cả kho (nhanh hơn ~0,5 s);
+    lúc đó chỉ mục phải đang đúng, và nó đúng vì mọi đường ghi mã đều đi qua
+    `code-edit.py`, mà nó cập nhật chỉ mục sau khi ghi.
+    """
+    cache = cache_path(root)
+    if not sync:
+        if not os.path.exists(cache):
+            binary = build()
+        else:
+            with open(cache) as handle:
+                try:
+                    return json.load(handle)
+                except (OSError, ValueError):
+                    return _rebuild_index(root, quiet)
     binary = build()
+    return _rebuild_index(root, quiet, binary=binary)
+
+
+def _rebuild_index(root: str, quiet: bool = True, binary: str = None):
+    if binary is None:
+        binary = build()
     cache = cache_path(root)
     index = {}
     if os.path.exists(cache):
@@ -156,14 +244,16 @@ def load_index(root: str, quiet: bool = True):
     for path in removed:
         del index[path]
     chunk = 40
-    for start in range(0, len(changed), chunk):
-        batch = changed[start:start + chunk]
-        result = run([binary] + batch)
-        parsed = parse_output(result.stdout)
-        for path in batch:
-            stat = os.stat(path)
-            index[path] = {"key": [stat.st_mtime, stat.st_size],
-                           "symbols": parsed.get(path, [])}
+    batches = [changed[start:start + chunk] for start in range(0, len(changed), chunk)]
+    def parse_batch(batch):
+        return batch, parse_output(run([binary] + batch).stdout)
+    if batches:
+        with ThreadPoolExecutor(max_workers=PARALLEL_JOBS) as pool:
+            for batch, parsed in pool.map(parse_batch, batches):
+                for path in batch:
+                    stat = os.stat(path)
+                    index[path] = {"key": [stat.st_mtime, stat.st_size],
+                                   "symbols": parsed.get(path, [])}
     if changed or removed:
         os.makedirs(TOOLS_DIR, exist_ok=True)
         with open(cache, "w") as handle:
@@ -198,7 +288,7 @@ def cmd_map(root, args):
     depth = 2
     if "--depth" in args:
         depth = int(args[args.index("--depth") + 1])
-    index = load_index(root)
+    index = load_index(root, sync=False)
     per_dir = {}
     for path in index:
         directory = os.path.dirname(rel(root, path))
@@ -218,7 +308,7 @@ def cmd_outline(root, args):
     if not paths:
         sys.exit("thiếu đường dẫn tệp")
     target = norm(os.path.realpath(os.path.abspath(paths[0])))
-    index = load_index(root)
+    index = load_index(root, sync=False)
     entry = index.get(target)
     if not entry:
         sys.exit(f"không có trong chỉ mục: {paths[0]}")
@@ -238,7 +328,7 @@ def cmd_defs(root, args):
     needle = names[0]
     exact = "--exact" in args
     show_locals = "--locals" in args
-    index = load_index(root)
+    index = load_index(root, sync=False)
     rows = []
     for path, entry in index.items():
         for symbol in selected(entry["symbols"], show_locals):
@@ -266,7 +356,7 @@ def cmd_refs(root, args):
             if name == needle:
                 defs.add((path, start))
     total = 0
-    for path in sorted(index):
+    for path in sorted(source_files(root)):
         try:
             with open(path, errors="replace") as handle:
                 lines = handle.readlines()
@@ -289,7 +379,7 @@ def cmd_search(root, args):
     scope = args[1] if len(args) > 1 else root
     scope = norm(os.path.realpath(os.path.abspath(scope)))
     shown = 0
-    for path in sorted(index):
+    for path in sorted(source_files(root)):
         if not path.startswith(scope):
             continue
         try:
@@ -304,7 +394,7 @@ def cmd_search(root, args):
 
 
 def cmd_stats(root, args):
-    index = load_index(root, quiet=False)
+    index = load_index(root, quiet=False, sync=True)
     symbols = sum(len(entry["symbols"]) for entry in index.values())
     kinds = {}
     for entry in index.values():
@@ -333,6 +423,12 @@ def main(argv):
     if command == "build":
         binary = build(force="--force" in argv)
         print(f"nhị phân: {binary}")
+        return 0
+    if command == "sync":
+        root = repo_root()
+        index = load_index(root, quiet=False, sync=True)
+        symbols = sum(len(e["symbols"]) for e in index.values())
+        print(f"đã cập nhật chỉ mục: {len(index)} tệp, {symbols} ký hiệu")
         return 0
     handler = COMMANDS.get(command)
     if not handler:
