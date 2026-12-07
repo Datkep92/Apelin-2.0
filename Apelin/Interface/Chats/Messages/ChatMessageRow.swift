@@ -68,10 +68,12 @@ final class ChatMessageRow: ListRowView {
 
     private var attachments: [ComposerAttachment] = []
     private var isUser = false
-    /// What a long press on a user message bubble reports: the message's
-    /// copy and deletion, requested of the controller.
+    /// What a long press on a message reports: the message's own actions,
+    /// requested of the controller. A user message and an assistant reply
+    /// both answer it.
     var onLongPress: ((ChatMessage) -> Void)?
-    /// A double tap on a user message: its words copied, without the menu.
+    /// A double tap on a message: its words copied, without the menu. A user
+    /// message and an assistant reply both answer it.
     var onDoubleTap: ((ChatMessage) -> Void)?
     private let longPress = UILongPressGestureRecognizer(target: self, action: #selector(handleLongPress(_:)))
     private let doubleTap = UITapGestureRecognizer(target: self, action: #selector(handleDoubleTap(_:)))
@@ -243,20 +245,26 @@ final class ChatMessageRow: ListRowView {
         onResend?(message)
     }
 
-    /// A long press ended on a user message: the controller offers its copy
-    /// and its send again, and the rest.
+    /// A long press on a message, the reader's or the assistant's: the
+    /// controller offers its own actions. Fired on `.began`, the moment the
+    /// press is recognised: a competing recogniser — the list's own scroll, or
+    /// the selection gestures a selectable reply installs under the text — can
+    /// end the press as `.cancelled`, which the old `state == .ended` test
+    /// never saw, so no menu ever came up on a reply. Acting once, on `.began`,
+    /// also keeps the lift (`.ended`) from opening the menu a second time.
     @objc private func handleLongPress(_ gesture: UILongPressGestureRecognizer) {
-        guard gesture.state == .ended else { return }
+        guard gesture.state == .began else { return }
         ChatMessageRow.gestureLog.notice("message press: long press on \(String(describing: self.shownMessage?.role))")
-        guard let message = shownMessage, message.role == .user else { return }
+        guard let message = shownMessage else { return }
         onLongPress?(message)
     }
 
-    /// A double tap on a user message: copied at once, no menu.
+    /// A double tap on a message, the reader's or the assistant's: copied at
+    /// once, no menu.
     @objc private func handleDoubleTap(_ gesture: UITapGestureRecognizer) {
         guard gesture.state == .ended else { return }
         ChatMessageRow.gestureLog.notice("message press: double tap on \(String(describing: self.shownMessage?.role))")
-        guard let message = shownMessage, message.role == .user else { return }
+        guard let message = shownMessage else { return }
         onDoubleTap?(message)
     }
 
