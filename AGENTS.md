@@ -428,6 +428,35 @@ hợp nhất** từng tệp (tối đa 40 dòng) để soát ngay, nên lượng
   nguyên văn kèm mọi chỗ dùng và vài dòng quanh đó. Đọc cái này trước khi sửa một
   ký hiệu thay vì mở từng tệp.
 
+## Nghiệm thu một lần — `verify.py`
+
+`python3 Scripts/verify.py <tệp>...` gói hai bước luôn đi cùng nhau: **kiểm** rồi
+**chạy thử**, và kết thúc bằng một câu kết luận đọc được ngay. Thay vì nhớ gọi
+`code-check.py` rồi tự nghĩ xem chạy thử thế nào, gọi một lệnh:
+
+```bash
+python3 Scripts/verify.py --changed            # mọi tệp đã đổi so với HEAD
+python3 Scripts/verify.py <tệp>...             # vài tệp cụ thể
+python3 Scripts/verify.py --run "lệnh" <tệp>.. # chạy bài kiểm riêng
+python3 Scripts/verify.py --swift-run TỆP.swift # dịch, ký, chạy một tệp Swift
+python3 Scripts/verify.py --full --changed     # kiểm cả kho (≈20 s) rồi chạy thử
+```
+
+Bước kiểm gọi `code-check.py`; bước chạy thử làm theo loại tệp: `.py` nạp mô-đun
+trong tiến trình con (bắt lỗi import và tên sai ở mức mô-đun, mọi script đều có
+`if __name__` nên nạp là vô hại), `.sh` chạy `bash -n`, `.json`/`.plist` đọc thử,
+`.swift` **không tự chạy** — nguồn của app chỉ chạy khi dựng cả app mà máy không
+có `xcodebuild`; muốn chạy thật một chương trình Swift độc lập thì `--swift-run`.
+Mã thoát 0 khi NGHIỆM THU ĐẠT, 1 khi có bước lỗi, 2 khi gọi sai. Đo: `--changed`
+4 tệp **8–13 giây**.
+
+**Trình dịch thật nằm trong bước kiểm.** `code-check.py` và `code-edit.py` đưa tệp
+`.swift` qua `swiftc -parse` (Swift 5.9.2 của bootstrap), gom cả bản cũ lẫn bản mới
+vào **một lần** gọi nên không chậm thêm; `code-edit.py` báo lỗi trình dịch mới và
+trả mã lỗi. Lọc trước khi dịch (`Scripts/check-swift-parse.py`) để 5.9.2 không báo
+sai những cú pháp nó chưa biết — tên hàm trong dấu huyền có khoảng trắng kiểu
+swift-testing là một ví dụ; tệp hỏng thật vẫn bị bắt.
+
 ## Đo một phiên — biết sức đi đâu
 
 `python3 Scripts/session-meter.py [--session <id|latest>]` đọc nhật ký phiên

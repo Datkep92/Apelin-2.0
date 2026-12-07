@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Kiểm đúng và nhanh cho những tệp vừa sửa — chỉ chạy cổng liên quan tới từng
-tệp, thay vì bắt cả kho chạy hết 11 cổng (Scripts/quick-check.sh).
+tệp, thay vì bắt cả kho chạy hết cả bộ cổng (Scripts/quick-check.sh).
 
 Vì sao có: sau khi sửa một hai tệp, chạy cả bộ kiểm toàn kho vừa chậm vừa thừa.
 Ở đây mỗi tệp chỉ đi qua những cổng thật sự nói về nó: tệp Swift thì kiểm cú
@@ -8,12 +8,19 @@ pháp (và nhãn điều khiển nếu nằm trong giao diện), tệp Python th
 liệu hướng dẫn thì so lại đường dẫn, plist của apelind thì kiểm đường dẫn
 launchd. Cuối cùng luôn hỏi `git diff --check` cho đúng các tệp ấy.
 
+**Kiểm cú pháp Swift bằng trình biên dịch thật.** Máy có `swiftc` (bản 5.9.2 của
+bootstrap), nên các tệp `.swift` đi qua `check-swift-parse.py` — bộ đọc Swift
+thật, gom cả lô vào một lần chạy cho khỏi trả giá khởi động nhiều lần. Chỉ khi
+máy không có `swiftc`, hoặc khi gọi kèm `--fast`, mới lùi về bộ đọc nhẹ
+`check-swift-syntax.py` (tree-sitter / cân dấu ngoặc).
+
 Cổng nào không chạy theo từng tệp được thì ghi rõ là bỏ qua kèm lý do, chứ
 không gọi sai tham số rồi báo lỗi oan.
 
 Dùng:
     python3 Scripts/code-check.py <tệp>...
     python3 Scripts/code-check.py --path GỐC_KHO <tệp>...
+    python3 Scripts/code-check.py --fast <tệp>...        # bỏ qua trình biên dịch
     python3 Scripts/code-check.py Apelin/Interface/Search/TextSearch.swift
 
 In một dòng cho mỗi cổng: đạt / LỖI / bỏ qua, kèm số giây. Mã thoát 1 khi có
@@ -53,10 +60,11 @@ def script(name: str) -> str:
     return os.path.join(HERE, name)
 
 
-def gates_for(root: str, path: str):
-    """Danh sách (tên, argv, môi trường) chạy cho tệp này, và danh sách bỏ qua.
+def gates_for(root: str, path: str, use_swiftc: bool):
+    """Danh sách (tên, argv) chạy cho tệp này, và danh sách bỏ qua (tên, lý do).
 
-    Trả về (gates, skips): một cổng là bộ (tên, argv); skip là (tên, lý do).
+    ``use_swiftc``: cú pháp Swift đã được một lô chung lo (bằng trình biên dịch),
+    nên cổng theo-tệp không nhắc lại; khi False thì mới kiểm từng tệp.
     """
     rel = norm(os.path.relpath(path, root))
     ext = os.path.splitext(path)[1]
@@ -64,8 +72,9 @@ def gates_for(root: str, path: str):
     gates, skips = [], []
 
     if ext == ".swift":
-        gates.append(("cú pháp Swift", [sys.executable, script("check-swift-syntax.py"),
-                                        "--path", path]))
+        if not use_swiftc:
+            gates.append(("cú pháp Swift", [sys.executable, script("check-swift-syntax.py"),
+                                            "--path", path]))
         if rel.startswith("Apelin" + os.sep + "Interface" + os.sep):
             gates.append(("nhãn điều khiển", [sys.executable, script("check-accessibility.py"),
                                               path]))
@@ -94,6 +103,31 @@ def gates_for(root: str, path: str):
     return gates, skips
 
 
+def check_swift_batch(swift_targets, root, env, counters):
+    """Cú pháp Swift cho cả lô bằng trình biên dịch. Trả về True nếu đã chạy.
+
+    ``counters`` là dict đếm ok / failed / skipped / total_s của main. Ghi một
+    dòng kết quả; nếu máy thiếu `swiftc` thì trả về False để main kiểm từng tệp
+    bằng bộ đọc nhẹ.
+    """
+    code, output, seconds = run(
+        [sys.executable, script("check-swift-parse.py")] + swift_targets, root, env)
+    counters["total_s"] += seconds
+    first = output.splitlines()[0].strip() if output.strip() else ""
+    if not first.startswith("mode: swiftc"):
+        return False
+    label = "cú pháp Swift (swiftc) — {} tệp".format(len(swift_targets))
+    if code == 0:
+        counters["ok"] += 1
+        print(f"  {'đạt':<6} {label:<42s} {seconds:5.2f}s")
+    else:
+        counters["failed"] += 1
+        print(f"  {'LỖI':<6} {label:<42s} {seconds:5.2f}s (mã {code})")
+        for line in output.strip().splitlines()[-20:]:
+            print(f"           {line}")
+    return True
+
+
 def main(argv):
     args = list(argv[1:])
     root = repo_root()
@@ -101,6 +135,8 @@ def main(argv):
         at = args.index("--path")
         root = norm(os.path.realpath(args[at + 1]))
         del args[at:at + 2]
+    fast = "--fast" in args
+    args = [a for a in args if a != "--fast"]
     files = [a for a in args if not a.startswith("--")]
     if not files:
         print(__doc__.strip(), file=sys.stderr)
@@ -120,33 +156,36 @@ def main(argv):
 
     print(f"Kiểm {len(targets)} tệp (gốc: {root})")
 
-    failed = 0
-    ok = 0
-    skipped = 0
-    total_s = 0.0
+    counters = {"ok": 0, "failed": 0, "skipped": 0, "total_s": 0.0}
 
     # py_compile ghi ra __pycache__; đẩy hết vào thư mục tạm để kho sạch.
     cache = tempfile.mkdtemp(prefix="code-check-pyc-")
     env = dict(os.environ, PYTHONPYCACHEPREFIX=cache)
 
     try:
+        # Cú pháp Swift: một lô duy nhất qua trình biên dịch thật (trừ --fast).
+        use_swiftc = False
+        swift_targets = [t for t in targets if t.endswith(".swift")]
+        if swift_targets and not fast:
+            use_swiftc = check_swift_batch(swift_targets, root, env, counters)
+
         for full in targets:
             rel = norm(os.path.relpath(full, root))
             print(f"  {rel}")
-            gates, skips = gates_for(root, full)
+            gates, skips = gates_for(root, full, use_swiftc)
             for name, gate in gates:
                 code, output, seconds = run(gate, root, env)
-                total_s += seconds
+                counters["total_s"] += seconds
                 if code == 0:
-                    ok += 1
+                    counters["ok"] += 1
                     print(f"    đạt    {name:<42s} {seconds:5.2f}s")
                 else:
-                    failed += 1
+                    counters["failed"] += 1
                     print(f"    LỖI    {name:<42s} {seconds:5.2f}s (mã {code})")
                     for line in output.strip().splitlines()[-20:]:
                         print(f"           {line}")
             for name, why in skips:
-                skipped += 1
+                counters["skipped"] += 1
                 print(f"    bỏ qua {name:<42s} {why}")
     finally:
         shutil.rmtree(cache, ignore_errors=True)
@@ -154,18 +193,19 @@ def main(argv):
     # Luôn kết thúc bằng git diff --check cho đúng các tệp này.
     rels = [norm(os.path.relpath(f, root)) for f in targets]
     code, output, seconds = run(["git", "diff", "--check", "--"] + rels, root)
-    total_s += seconds
+    counters["total_s"] += seconds
     if code == 0:
-        ok += 1
+        counters["ok"] += 1
         print(f"  {'đạt':<6} {'diff git':<42s} {seconds:5.2f}s")
     else:
-        failed += 1
+        counters["failed"] += 1
         print(f"  {'LỖI':<6} {'diff git':<42s} {seconds:5.2f}s (mã {code})")
         for line in output.strip().splitlines()[:20]:
             print(f"    {line}")
 
-    print(f"Xong: {ok} đạt, {failed} LỖI, {skipped} bỏ qua — {total_s:.2f}s")
-    return 1 if failed else 0
+    print(f"Xong: {counters['ok']} đạt, {counters['failed']} LỖI, "
+          f"{counters['skipped']} bỏ qua — {counters['total_s']:.2f}s")
+    return 1 if counters["failed"] else 0
 
 
 if __name__ == "__main__":

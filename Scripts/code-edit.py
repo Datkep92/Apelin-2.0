@@ -48,6 +48,9 @@ gần nhất *của riêng tệp đó*, dù lượt ghi mới nhất có đụng
 trả lại cả ba lượt gần nhất, còn `--file` chỉ trả lại phần của tệp được nêu.
 
 Sau khi ghi, mỗi tệp in một diff hợp nhất (tối đa 40 dòng) để đọc lại ngay.
+Rồi cú pháp được kiểm lại: bằng bộ đọc tree-sitter cho mọi loại tệp, và — với
+tệp `.swift` — bằng chính trình biên dịch `swiftc` trên máy, một lần chạy cho cả
+bản trước lẫn bản sau để biết lỗi nào do lần sửa này.
 Sao lưu nằm ở ~/Documents/.apelin-tools/backups/<thời-điểm>/, kèm một tệp
 `.apelin-meta.json` ghi nhãn phiên và loại việc cho `undo --list`.
 """
@@ -60,6 +63,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import unicodedata
 
@@ -77,6 +81,15 @@ def _load_index_module():
 def _load_claim_module():
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "code-claim.py")
     spec = importlib.util.spec_from_file_location("code_claim", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _load_swift_parse_module():
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                        "check-swift-parse.py")
+    spec = importlib.util.spec_from_file_location("check_swift_parse", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -271,7 +284,17 @@ def commit_edits(root: str, edits, by: str = "", force: bool = False,
     for path in sorted(fresh):
         print(f"  ⚠ cú pháp MỚI có chỗ chưa hiểu sau khi sửa: "
               f"{os.path.relpath(path, root)}", file=sys.stderr)
-    return 1 if fresh else 0
+    # Trình biên dịch thật (swiftc): một lần chạy cho cả bản trước lẫn bản sau.
+    compiled_before, compiled_after, messages = swift_compiler_problems(contents)
+    fresh_compiled = compiled_after - compiled_before
+    for path in sorted(compiled_after - fresh_compiled):
+        print(f"  (trình dịch: tệp này vốn đã có lỗi cú pháp: "
+              f"{os.path.relpath(path, root)} — không phải do lần sửa này)")
+    for path in sorted(fresh_compiled):
+        detail = messages.get(path, "")
+        print(f"  ⚠ trình dịch thấy lỗi cú pháp MỚI sau khi sửa: "
+              f"{os.path.relpath(path, root)} {detail}".rstrip(), file=sys.stderr)
+    return 1 if (fresh or fresh_compiled) else 0
 
 
 # --- apply: nhiều khối trong một lần -----------------------------------------
@@ -588,6 +611,68 @@ def parse_problems(root, paths):
     return bad
 
 
+def swift_compiler_problems(contents):
+    """Kiểm cú pháp tệp `.swift` bằng chính trình biên dịch trên máy (`swiftc`).
+
+    ``contents`` là ``{đường dẫn: (nội dung cũ, nội dung mới)}``. Trả về
+    ``(lỗi_trước, lỗi_sau, thông_điệp)`` — hai tập đường dẫn có lỗi cú pháp, và
+    ``{đường dẫn: "dòng:cột thông điệp"}`` của bản sau để in ra.
+
+    Bản cũ lẫn bản mới của mọi tệp được gom vào **một lần** `swiftc -parse`: nhờ
+    thế so được "lỗi này vốn đã có hay do lần sửa", mà chỉ trả giá khởi động
+    swiftc một lần. Máy không có `swiftc` thì trả về rỗng — bộ đọc tree-sitter
+    trong ``parse_problems`` vẫn lo phần của nó.
+    """
+    swift = _load_swift_parse_module()
+    swiftc = swift.swiftc_path()
+    if not swiftc:
+        return set(), set(), {}
+    workdir = tempfile.mkdtemp(prefix="code-edit-swift-")
+    try:
+        mapping, side, temp_paths = {}, {}, []
+        for index, (path, (old, new)) in enumerate(contents.items()):
+            if not path.endswith(".swift"):
+                continue
+            base = os.path.basename(path) or "file.swift"
+            for tag, text in (("truoc", old), ("sau", new)):
+                temp_path = os.path.join(workdir, f"{index}-{tag}-{base}")
+                with open(temp_path, "w", encoding="utf-8") as handle:
+                    handle.write(swift.normalize_for_parser(text))
+                mapping[temp_path] = path
+                side[temp_path] = tag
+                temp_paths.append(temp_path)
+        if not temp_paths:
+            return set(), set(), {}
+        try:
+            done = subprocess.run([swiftc, "-parse"] + temp_paths,
+                                  capture_output=True, text=True,
+                                  timeout=swift.BATCH_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            print("  (trình dịch Swift quá hạn chờ — bỏ qua bước kiểm này)",
+                  file=sys.stderr)
+            return set(), set(), {}
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+
+    before, after, messages = set(), set(), {}
+    for line in (done.stdout + done.stderr).splitlines():
+        if ": error:" not in line:
+            continue
+        for temp_path, real in mapping.items():
+            if temp_path not in line:
+                continue
+            if side[temp_path] == "truoc":
+                before.add(real)
+            else:
+                after.add(real)
+                record = swift.record_from_line(line, mapping)
+                if record is not None:
+                    messages.setdefault(real, "{line}:{column} {message}".format(
+                        **record))
+            break
+    return before, after, messages
+
+
 def verify_paths(root, paths):
     module = _load_index_module()
     binary = module.build()
@@ -597,6 +682,19 @@ def verify_paths(root, paths):
         if "parse-error" in result.stderr or "grammar-mismatch" in result.stderr:
             print(f"  ⚠ cú pháp có chỗ chưa hiểu: {os.path.relpath(path, root)}",
                   file=sys.stderr)
+            bad += 1
+    # Tệp Swift: hỏi thêm chính trình biên dịch trên máy (swiftc).
+    contents = {}
+    for path in paths:
+        if os.path.isfile(path) and path.endswith(".swift"):
+            text = read_text(path)
+            contents[path] = (text, text)
+    if contents:
+        _, compiled, messages = swift_compiler_problems(contents)
+        for path in sorted(compiled):
+            detail = messages.get(path, "")
+            print(f"  ⚠ trình dịch thấy lỗi cú pháp: {os.path.relpath(path, root)} "
+                  f"{detail}".rstrip(), file=sys.stderr)
             bad += 1
     if bad:
         print(f"  {bad} tệp cần xem lại", file=sys.stderr)

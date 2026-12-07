@@ -16,24 +16,32 @@ chỉ đưa mã về dạng mà bản 5.9.2 hiểu được. Chỉ đụng dấu
 đụng chuỗi, chuỗi thô và chú thích.
 
 Trở ngại thứ hai: bản 5.9.2 cũng không nhận tên trong dấu huyền có khoảng trắng
-(`func \`một tên dài\`()`), đúng lối đặt tên của swift-testing; nó báo oan
+(`func `một tên dài`()`), đúng lối đặt tên của swift-testing; nó báo oan
 `expected identifier in function declaration`. Với những tên ấy script **đổi mọi
 khoảng trắng bên trong thành `_`** trong bản tạm. Vì chỉ chạy ở chế độ đọc cú
 pháp, tên đổi đi không ảnh hưởng việc kiểm; chỉ đụng dấu huyền ở vị trí mã, không
 đụng chuỗi, chuỗi thô và chú thích.
 
+Vì sao **gộp lô**: `swiftc` mất ~2 giây chỉ để khởi động. Gọi riêng từng tệp thì
+N tệp tốn N lần khởi động; gom hết vào **một lần gọi `swiftc -parse`** thì N tệp
+chỉ tốn một lần khởi động cộng chút ít cho mỗi tệp. Chế độ `--typecheck` vẫn
+từng tệp một (cần SDK, và mỗi tệp là một module riêng).
+
 Dùng:
     python3 Scripts/check-swift-parse.py <tệp>...
+    python3 Scripts/check-swift-parse.py --json <tệp>...
     python3 Scripts/check-swift-parse.py --typecheck --sdk <đường-dẫn> <tệp>...
 
 In mỗi lỗi một dòng `error: tệp:dòng:cột thông-điệp`; mã thoát 1 khi có lỗi.
-Máy không có `swiftc` thì in `mode: none` và thoát 0 — coi như bỏ qua, không
-phá cổng gọi nó.
+`--json` in `{"mode": …, "errors": [{"path","line","column","message"} …]}` để
+máy đọc. Máy không có `swiftc` thì in `mode: none` và thoát 0 — coi như bỏ qua,
+không phá cổng gọi nó.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import subprocess
@@ -43,6 +51,8 @@ import tempfile
 DEFAULT_SDK = "/var/mobile/Documents/wiki.qaq.apelin/SDKs/iphoneos16.4-7e4638db"
 TARGET = "arm64-apple-ios16.0"
 LIMITS = {"max_errors": 100}
+# swiftc khởi động chậm; cho dư thời gian cho một lô lớn.
+BATCH_TIMEOUT = 180
 
 
 def parse_args():
@@ -55,6 +65,8 @@ def parse_args():
     parser.add_argument("--sdk", default=DEFAULT_SDK, help="đường dẫn SDK")
     parser.add_argument("--max-errors", type=int, default=LIMITS["max_errors"],
                         help="số lỗi in tối đa")
+    parser.add_argument("--json", action="store_true",
+                        help="in kết quả dạng JSON cho máy đọc")
     return parser.parse_args()
 
 
@@ -152,60 +164,146 @@ def swiftc_path():
     return shutil.which("swiftc")
 
 
-def check_one(swiftc: str, path: str, args) -> list:
-    with open(path, "r", encoding="utf-8", errors="replace") as handle:
-        source = handle.read()
+def real_path_for(line: str, mapping: dict) -> str:
+    """swiftc in đường dẫn tệp tạm; đổi về đường dẫn thật của người dùng."""
+    for temp_path, real_path in mapping.items():
+        if temp_path in line:
+            return line.replace(temp_path, real_path, 1)
+    return line
 
-    normalized = normalize_for_parser(source)
+
+def record_from_line(line: str, mapping: dict):
+    """Đổi một dòng `tệp:dòng:cột: error: thông-điệp` thành dict, hoặc None.
+
+    Đường dẫn tệp tạm được đổi về đường dẫn thật trước khi tách.
+    """
+    line = real_path_for(line, mapping)
+    marker = ": error: "
+    at = line.find(marker)
+    if at < 0:
+        return None
+    head, message = line[:at], line[at + len(marker):]
+    parts = head.rsplit(":", 2)
+    if len(parts) != 3:
+        return {"path": head, "line": 0, "column": 0, "message": message}
+    path, line_no, column = parts
+    try:
+        line_no = int(line_no)
+        column = int(column)
+    except ValueError:
+        line_no = column = 0
+    return {"path": path, "line": line_no, "column": column, "message": message}
+
+
+def write_temp_sources(paths, workdir):
+    """Chép bản đã chuẩn hoá của từng tệp vào workdir, trả về (mapping, temp_paths).
+
+    mapping: đường dẫn tệp tạm → đường dẫn thật (để đổi lại khi báo lỗi). Tên
+    tệp tạm trùng nhau thì thêm tiền tố số đếm để không đè lên nhau.
+    """
+    mapping, temp_paths = {}, []
+    for path in paths:
+        with open(path, "r", encoding="utf-8", errors="replace") as handle:
+            source = handle.read()
+        base = os.path.basename(path) or "file.swift"
+        temp_path = os.path.join(workdir, base)
+        bump = 1
+        while temp_path in mapping:
+            temp_path = os.path.join(workdir, "{}_{}".format(bump, base))
+            bump += 1
+        with open(temp_path, "w", encoding="utf-8") as handle:
+            handle.write(normalize_for_parser(source))
+        mapping[temp_path] = path
+        temp_paths.append(temp_path)
+    return mapping, temp_paths
+
+
+def parse_batch(swiftc: str, paths) -> list:
+    """Chạy `swiftc -parse` một lần cho cả lô, trả về danh sách dict lỗi."""
     workdir = tempfile.mkdtemp(prefix="check-swift-parse-")
     try:
-        temp_path = os.path.join(workdir, os.path.basename(path) or "file.swift")
-        with open(temp_path, "w", encoding="utf-8") as handle:
-            handle.write(normalized)
-
-        cmd = [swiftc, "-parse"]
-        if args.typecheck:
-            cmd += ["-typecheck", "-sdk", args.sdk, "-target", TARGET]
-        cmd.append(temp_path)
-
+        mapping, temp_paths = write_temp_sources(paths, workdir)
         try:
-            done = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+            done = subprocess.run([swiftc, "-parse"] + temp_paths,
+                                  capture_output=True, text=True,
+                                  timeout=BATCH_TIMEOUT)
         except subprocess.TimeoutExpired:
-            return [f"error: {path}:0:0 quá hạn chờ swiftc"]
+            return [{"path": "", "line": 0, "column": 0,
+                     "message": "quá hạn chờ swiftc"}]
         text = done.stdout + done.stderr
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
-
-    problems = []
+    records = []
     for line in text.splitlines():
         if ": error:" not in line:
             continue
-        # swiftc in đường dẫn tệp tạm; đổi về đường dẫn thật của người dùng.
-        problems.append("error: " + line.replace(temp_path, path, 1))
-    return problems
+        record = record_from_line(line, mapping)
+        if record is not None:
+            records.append(record)
+    return records
+
+
+def parse_one(swiftc: str, path, args) -> list:
+    """Chế độ --typecheck: từng tệp một, kèm SDK và target."""
+    workdir = tempfile.mkdtemp(prefix="check-swift-parse-")
+    try:
+        mapping, temp_paths = write_temp_sources([path], workdir)
+        temp_path = temp_paths[0]
+        cmd = [swiftc, "-parse", "-typecheck", "-sdk", args.sdk, "-target", TARGET,
+               temp_path]
+        try:
+            done = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+        except subprocess.TimeoutExpired:
+            return [{"path": path, "line": 0, "column": 0,
+                     "message": "quá hạn chờ swiftc"}]
+        text = done.stdout + done.stderr
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+    records = []
+    for line in text.splitlines():
+        if ": error:" not in line:
+            continue
+        record = record_from_line(line, mapping)
+        if record is not None:
+            records.append(record)
+    return records
+
+
+def emit(records, args, mode) -> None:
+    if args.json:
+        print(json.dumps({"mode": mode, "errors": records}, ensure_ascii=False))
+        return
+    print("mode: swiftc" if mode == "swiftc" else "mode: none (không có swiftc)")
+    for record in records[:args.max_errors]:
+        print("error: {}:{}:{} {}".format(
+            record["path"], record["line"], record["column"], record["message"]))
+    if len(records) > args.max_errors:
+        print("errors truncated at {}".format(args.max_errors))
 
 
 def main(argv):
     args = parse_args()
     swiftc = swiftc_path()
-    print("mode: swiftc ({})".format(swiftc) if swiftc else "mode: none (không có swiftc)")
     if not swiftc:
+        emit([], args, "none")
         return 0
 
-    total = 0
+    records = []
     for path in args.files:
         if not os.path.isfile(path):
-            print("error: không có tệp: {}".format(path))
-            total += 1
-            continue
-        problems = check_one(swiftc, path, args)
-        for problem in problems:
-            if total >= args.max_errors:
-                print("errors truncated at {}".format(args.max_errors))
-                return 1
-            print(problem)
-            total += 1
-    return 1 if total else 0
+            records.append({"path": path, "line": 0, "column": 0,
+                            "message": "không có tệp"})
+    missing = {r["path"] for r in records}
+    present = [p for p in args.files if p not in missing]
+
+    if args.typecheck:
+        for path in present:
+            records.extend(parse_one(swiftc, path, args))
+    elif present:
+        records.extend(parse_batch(swiftc, present))
+
+    emit(records, args, "swiftc")
+    return 1 if records else 0
 
 
 if __name__ == "__main__":
