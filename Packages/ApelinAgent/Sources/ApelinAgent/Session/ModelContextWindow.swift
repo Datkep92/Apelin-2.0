@@ -12,6 +12,10 @@ import KWWKAI
 /// - `apelinLearnedWindows` — `{"<model id>": tokens}`, what the endpoint's own
 ///   refusal named when the conversation was too long for the real window. The
 ///   figure was paid for in a failed request, so it wins.
+/// - `apelinTunedWindow` — the figure the reader set for this model under
+///   Model Settings, which the app sends with the run. It stands above what the
+///   endpoint published, which is often stale or generic, and below what a
+///   refusal taught, which is what this endpoint really answers within.
 /// - `apelinContextWindows` — `{"<model id>": tokens}`, what the endpoint's
 ///   `/models` published when the model list was last read.
 /// - `contextWindow` — the sign-in field: what the reader declared for the
@@ -24,6 +28,11 @@ import KWWKAI
 public enum ModelContextWindow {
     /// The extra the windows an endpoint's own refusal taught are kept under.
     public static let learnedExtra = "apelinLearnedWindows"
+
+    /// The extra the figure the reader set for this model is kept under, on
+    /// the copy of the sign-in one run reads: `AgentModelTuning` writes it,
+    /// and nothing writes it back into the saved configuration.
+    public static let tunedExtra = "apelinTunedWindow"
 
     /// The extra discovery records the published windows under.
     public static let discoveredExtra = "apelinContextWindows"
@@ -105,6 +114,14 @@ public enum ModelContextWindow {
         return decode(json)
     }
 
+    /// The window the reader set for the model this run carries, if any: one
+    /// figure for the run, since the tuning travels with the model it was set
+    /// for (`AgentModelTuning`).
+    public static func tuned(in credentials: OAuthCredentials) -> Int? {
+        guard case let .string(text)? = credentials.extras[tunedExtra] else { return nil }
+        return parse(text)
+    }
+
     /// The extras value for a discovery result or a learned figure: compact,
     /// keys sorted, so one unchanged list encodes to one unchanged string. Nil
     /// when there is nothing worth recording.
@@ -146,10 +163,13 @@ public enum ModelContextWindow {
     }
 
     /// The model with the window that applies to it: the one its own refusal
-    /// taught, else the one published for its ID, else the one the
-    /// configuration declares, else its own.
+    /// taught, else the one the reader set for it, else the one published for
+    /// its ID, else the one the configuration declares, else its own.
     public static func applying(to model: Model, credentials: OAuthCredentials) -> Model {
         if let tokens = learned(in: credentials)[model.id] {
+            return applying(tokens, to: model)
+        }
+        if let tokens = tuned(in: credentials) {
             return applying(tokens, to: model)
         }
         if let tokens = windows(in: credentials)[model.id] {
@@ -174,6 +194,9 @@ public enum ModelContextWindow {
     public static func source(for model: Model, credentials: OAuthCredentials?) -> Source {
         if let credentials {
             if learned(in: credentials)[model.id] != nil { return .learned }
+            // The reader's own figure is a guess as much as one typed into the
+            // sign-in, and is marked as one.
+            if tuned(in: credentials) != nil { return .declared }
             if windows(in: credentials)[model.id] != nil { return .provider }
             if declared(in: credentials) != nil { return .declared }
         }

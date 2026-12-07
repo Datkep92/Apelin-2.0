@@ -831,7 +831,6 @@ final class ChatController: UIViewController {
         let selection = barSelection
         shownModel = selection
         composer.modelBar.setModelName(selection?.model)
-        composer.modelBar.setModelsLabel(selection?.model)
         let keys = keyChoices(for: selection)
         composer.modelBar.setKeys(keys.keys, selected: keys.current)
         composer.modelBar.setEfforts(
@@ -1034,6 +1033,13 @@ final class ChatController: UIViewController {
             )
             return
         }
+        // What the app already knows about this model, so the sheet shows it
+        // instead of four empty boxes: the figure the last answer was counted
+        // against, and the name of the configuration these settings belong to.
+        let usage = chat.flatMap { runtime.transcript($0.id).contextUsage }
+        let account = keyOptions.first {
+            $0.provider == selection.provider && $0.profileID == selection.profileID
+        }
         tuningLoader?.cancel()
         tuningLoader = Task { [weak self] in
             guard let self else { return }
@@ -1042,13 +1048,24 @@ final class ChatController: UIViewController {
                 profileID: selection.profileID,
             )
             guard !Task.isCancelled, presentedViewController == nil else { return }
+            let tuning = ModelTuningStore.tuning(for: selection)
+            // A window the reader set is the one being used, so the last
+            // answer's figure is not what an empty row would fall back to.
+            let detected = tuning?.contextWindow == nil && usage?.windowEstimated == false
+                ? usage?.contextWindow
+                : nil
             let page = ModelTuningController(
                 selection: selection,
-                tuning: ModelTuningStore.tuning(for: selection),
+                tuning: tuning,
                 configuration: configuration?.values ?? [:],
+                configurationName: account?.name,
+                detectedWindow: detected,
             )
             page.onSave = { tuned in
                 ModelTuningStore.set(tuned, for: selection)
+            }
+            page.onReset = {
+                ModelTuningStore.set(AgentModelTuning(), for: selection)
             }
             presentPageAsFormSheet(page)
         }

@@ -54,6 +54,49 @@ struct AgentModelTuningTests {
         #expect(ModelContextWindow.source(for: Self.model("hy4-flash-free"), credentials: credentials) == .declared)
     }
 
+    @Test func `a window the reader set wins over the one the endpoint published`() async throws {
+        var stored = Self.stored()
+        stored.extras[ModelContextWindow.discoveredExtra] = .string(#"{"hy4-flash-free":1000000}"#)
+        let source = TuningCredentialSource(
+            base: DeliveredCredentialSource([CredentialProviderID.openAICompatible: stored]),
+            storeID: CredentialProviderID.openAICompatible,
+            tuning: AgentModelTuning(contextWindow: 65_536),
+        )
+        let answer = try await source.credentials(for: CredentialProviderID.openAICompatible)
+        let credentials = try #require(answer)
+        let applied = ModelContextWindow.applying(to: Self.model("hy4-flash-free"), credentials: credentials)
+        #expect(applied.contextWindow == 65_536)
+    }
+
+    @Test func `a write-back saves the configuration as it was, not as it was tuned`() async throws {
+        var stored = Self.stored()
+        stored.extras[AgentSignInField.baseURL.rawValue] = .string("https://words.example.invalid/v1")
+        let base = DeliveredCredentialSource([CredentialProviderID.openAICompatible: stored])
+        let source = TuningCredentialSource(
+            base: base,
+            storeID: CredentialProviderID.openAICompatible,
+            tuning: AgentModelTuning(
+                contextWindow: 65_536,
+                textEndpoint: "https://other.example.invalid/v1",
+                imageEndpoint: "https://pics.example.invalid/v1",
+                imageModel: "pics-1",
+            ),
+        )
+        // A session reads the tuned copy — learning a real window from a
+        // refusal does exactly this — and writes it back.
+        let answer = try await source.credentials(for: CredentialProviderID.openAICompatible)
+        var read = try #require(answer)
+        read.extras[ModelContextWindow.learnedExtra] = .string(#"{"hy4-flash-free":32768}"#)
+        try await source.store(read, for: CredentialProviderID.openAICompatible)
+        let saved = try #require(await base.credentials(for: CredentialProviderID.openAICompatible))
+        #expect(Self.text(saved, ModelContextWindow.learnedExtra) == #"{"hy4-flash-free":32768}"#)
+        #expect(Self.text(saved, AgentSignInField.baseURL.rawValue) == "https://words.example.invalid/v1")
+        #expect(ModelContextWindow.declared(in: saved) == nil)
+        #expect(ModelContextWindow.tuned(in: saved) == nil)
+        #expect(Self.text(saved, AgentSignInField.imageModel.rawValue) == nil)
+        #expect(Self.text(saved, AgentTuningExtra.imageBaseURL) == nil)
+    }
+
     @Test func `a window outside the plausible range is left to the configuration`() {
         let tuning = AgentModelTuning(contextWindow: 12)
         #expect(ModelContextWindow.declared(in: tuning.applying(to: Self.stored())) == nil)

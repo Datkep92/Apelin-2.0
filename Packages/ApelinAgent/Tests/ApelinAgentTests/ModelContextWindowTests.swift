@@ -120,6 +120,23 @@ struct ModelContextWindowTests {
     }
 
     @Test
+    func `the figure the reader set for the model wins over the published one`() {
+        let credentials = OAuthCredentials(access: "key", refresh: "", expires: .max, extras: [
+            ModelContextWindow.tunedExtra: .string("200k"),
+            ModelContextWindow.discoveredExtra: .string(#"{"typed":1000000}"#),
+            ModelContextWindow.declaredExtra: .string("250k"),
+        ])
+        #expect(ModelContextWindow.tuned(in: credentials) == 200_000)
+        #expect(ModelContextWindow.applying(to: Self.model("typed"), credentials: credentials).contextWindow == 200_000)
+        #expect(ModelContextWindow.source(for: Self.model("typed"), credentials: credentials) == .declared)
+        // What a refusal taught was paid for in a failed request: it still wins,
+        // so a figure typed too large cannot keep overflowing every turn.
+        var learned = credentials
+        learned.extras[ModelContextWindow.learnedExtra] = .string(#"{"typed":131072}"#)
+        #expect(ModelContextWindow.applying(to: Self.model("typed"), credentials: learned).contextWindow == 131_072)
+    }
+
+    @Test
     func `the source says whose figure the model carries`() {
         let credentials = OAuthCredentials(access: "key", refresh: "", expires: .max, extras: [
             ModelContextWindow.discoveredExtra: .string(#"{"published":1000000}"#),

@@ -21,7 +21,12 @@ extension AgentModelTuning {
     public func applying(to credentials: OAuthCredentials) -> OAuthCredentials {
         var tuned = credentials
         if let contextWindow, ModelContextWindow.valid(contextWindow) {
+            // Two records of one figure: the sign-in field's own name, which
+            // says the reader declared it, and the tuned one, which is what
+            // decides — the endpoint's published figure would otherwise win
+            // (`ModelContextWindow.applying`).
             tuned.extras[ModelContextWindow.declaredExtra] = .string(String(contextWindow))
+            tuned.extras[ModelContextWindow.tunedExtra] = .string(String(contextWindow))
         }
         if let textEndpoint, !textEndpoint.isEmpty {
             tuned.extras[AgentSignInField.baseURL.rawValue] = .string(textEndpoint)
@@ -33,6 +38,39 @@ extension AgentModelTuning {
             tuned.extras[AgentSignInField.imageModel.rawValue] = .string(imageModel)
         }
         return tuned
+    }
+
+    /// Every extra this tuning writes over the configuration's own, whether or
+    /// not it is set: what a write-back has to put back before the sign-in the
+    /// copy came from is saved again.
+    public var touchedExtras: [String] {
+        [
+            ModelContextWindow.tunedExtra,
+            ModelContextWindow.declaredExtra,
+            AgentSignInField.baseURL.rawValue,
+            AgentSignInField.imageModel.rawValue,
+            AgentTuningExtra.imageBaseURL,
+        ]
+    }
+
+    /// `live` as the sign-in `saved` would hold it: each extra this tuning
+    /// writes put back to what that sign-in had, and dropped when it had none.
+    ///
+    /// A session that writes the credentials it read — learning a real window
+    /// from a refusal is the one that does — must not carry the reader's
+    /// tuning into the keychain with it, which would silently change the
+    /// endpoint, the image model and the window of every other model of the
+    /// configuration.
+    public func restored(_ live: OAuthCredentials, over saved: OAuthCredentials) -> OAuthCredentials {
+        var restored = live
+        for key in touchedExtras {
+            if let value = saved.extras[key] {
+                restored.extras[key] = value
+            } else {
+                restored.extras.removeValue(forKey: key)
+            }
+        }
+        return restored
     }
 }
 
@@ -65,10 +103,17 @@ public struct TuningCredentialSource: CredentialSource {
         return tuning.applying(to: stored)
     }
 
-    /// Writes reach the store as they are: a tuning never changes what is
-    /// saved.
+    /// Writes reach the store with the tuning taken back off: a session that
+    /// writes the credentials it read — a learned window is one — saves the
+    /// configuration as it was, never as this model was tuned to use it.
     public func store(_ credentials: OAuthCredentials, for providerID: String) async throws {
-        try await base.store(credentials, for: providerID)
+        guard providerID == storeID, !tuning.isEmpty,
+              let saved = try? await base.credentials(for: providerID)
+        else {
+            try await base.store(credentials, for: providerID)
+            return
+        }
+        try await base.store(tuning.restored(credentials, over: saved), for: providerID)
     }
 
     public func remove(_ providerID: String) async throws {
