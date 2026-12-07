@@ -120,6 +120,10 @@ TEMPLATES_CHECK     := $(ROOT_DIR)/Extensions/Development/check-templates.py
 EXTENSIONS_PACKAGER := $(ROOT_DIR)/Extensions/Development/package-extensions.sh
 AGENT_TOOLS_BUILDER := $(ROOT_DIR)/Extensions/AgentTools/Disassembler/Scripts/build-agent-tools.sh
 AGENT_TOOLS_SCRATCH ?= $(DERIVED_DATA)/AgentToolsSPM
+# The toolbox's four extensions (package inspector, images, translations,
+# binaries), built and packaged by their own folder's script.
+TOOLBOX_BUILDER     := $(ROOT_DIR)/Extensions/AgentTools/Toolbox/Scripts/build-agent-tools.sh
+TOOLBOX_SCRATCH     ?= $(DERIVED_DATA)/ToolboxSPM
 # What the IDE's control recommends, in this order. Agent tool extensions
 # are never recommended (some are GPL; the user installs them on purpose).
 DEV_EXTENSIONS      := wiki.qaq.apelin.dev.app wiki.qaq.apelin.dev.tweak wiki.qaq.apelin.dev.cli wiki.qaq.apelin.dev.preferences
@@ -183,7 +187,7 @@ endif
 
 shell_word = '$(subst ','\'',$(1))'
 
-.PHONY: checklist sdk-tier all help print-version print-build-number print-deb-path set-version check check-parallel format harness build _package deb deb-roothide deb-rootless deb-all deb-extensions deb-agent-tools template-archive install vphone install-app vphone-app device-status device-install device-test device-run clean
+.PHONY: checklist sdk-tier all help print-version print-build-number print-deb-path set-version check check-parallel format harness build _package deb deb-roothide deb-rootless deb-all deb-extensions deb-agent-tools deb-toolbox template-archive install vphone install-app vphone-app device-status device-install device-test device-run clean
 
 all: deb
 
@@ -199,6 +203,7 @@ help:
 	@echo "  deb-all       Both packages from one build, then every extension package"
 	@echo "  deb-extensions  The four development extensions, roothide and rootless"
 	@echo "  deb-agent-tools The agent tool extensions and the assembler's source archive"
+	@echo "  deb-toolbox   The toolbox's four extensions: package, images, translations, binaries"
 	@echo "  install       Package for FLAVOR and update the installation on DEVICE_HOST:DEVICE_PORT"
 	@echo "  vphone        Package roothide and update the installation on the vphone (VPHONE=<name>, or the one running)"
 	@echo "  vphone-app    Build and put only Apelin.app over the vphone's installed one (no gates, harness or package)"
@@ -236,7 +241,7 @@ sdk-tier:
 	fi; \
 	echo "ok: iPhoneOS SDK $$sdk"
 
-check harness vphone deb-extensions deb-agent-tools template-archive: checklist
+check harness vphone deb-extensions deb-agent-tools deb-toolbox template-archive: checklist
 
 # Swift sources as SwiftFormat writes them for Swift 6.2 (`.swiftformat`:
 # vendored code, the templates and generated files are left alone).
@@ -253,7 +258,7 @@ check:
 		"$(LICENSE_COLLECTOR)" "$(ACCESSIBILITY_CHECK)" "$(SWIFT_SYNTAX_CHECK)" "$(STALE_STRINGS_CHECK)" "$(FORMAT_STRINGS_CHECK)" "$(TRANSLATIONS_CHECK)" \
 		"$(CATALOG_KEYS_CHECK)" "$(SHELL_DELETES_CHECK)" "$(SESSION_HOST_SOURCES_CHECK)" \
 		"$(SYMBOL_CHECK)" "$(RPATH_CHECK)" "$(SCHEMA_FIXTURES_CHECK)" "$(TEMPLATES_CHECK)" \
-		"$(EXTENSIONS_PACKAGER)" "$(AGENT_TOOLS_BUILDER)" "$(DEVICE_TOOL)"; do \
+		"$(EXTENSIONS_PACKAGER)" "$(AGENT_TOOLS_BUILDER)" "$(TOOLBOX_BUILDER)" "$(DEVICE_TOOL)"; do \
 		test -x "$$script" || { echo "error: $${script#$(ROOT_DIR)/} is not executable" >&2; exit 66; }; \
 	done
 	@for xcconfig in Version Base Development Release; do \
@@ -616,7 +621,7 @@ deb-rootless:
 deb-all: build
 	@$(MAKE) --no-print-directory _package FLAVOR=roothide BUILD_NUMBER="$(BUILD_NUMBER)"
 	@$(MAKE) --no-print-directory _package FLAVOR=rootless BUILD_NUMBER="$(BUILD_NUMBER)"
-	@$(MAKE) --no-print-directory deb-extensions deb-agent-tools template-archive
+	@$(MAKE) --no-print-directory deb-extensions deb-agent-tools deb-toolbox template-archive
 
 # The four development extensions, roothide and rootless: data only, each
 # template built on the Mac with the iPhoneOS SDK first, and every package
@@ -632,6 +637,11 @@ deb-extensions:
 # written beside its debs and ships wherever they do.
 deb-agent-tools:
 	SCRATCH_PATH="$(AGENT_TOOLS_SCRATCH)" "$(AGENT_TOOLS_BUILDER)" "$(PACKAGES_DIR)"
+
+# The toolbox: a package for each of its four extensions, per layout, built
+# for iPhoneOS with SwiftPM and verified after packaging.
+deb-toolbox:
+	SCRATCH_PATH="$(TOOLBOX_SCRATCH)" "$(TOOLBOX_BUILDER)" "$(PACKAGES_DIR)"
 
 # Updates an existing installation; the first one still goes through the
 # device's package manager. Confirm the payload and the launch: a locked

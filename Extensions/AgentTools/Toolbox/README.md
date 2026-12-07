@@ -113,6 +113,8 @@ Sources/ScaffoldProbe/            a stand-in extension, never packaged
 Packaging/<tool>/                 manifest.json, control, entitlements.plist
 Licenses/review.json              the reviewed notice hash
 Scripts/build-device.sh           build + sign on the device (fast loop)
+Scripts/build-agent-tools.sh      build all four with SwiftPM, then package each
+Scripts/package-agent-tool.sh     one tool, one layout: sign, strip, verify, .deb
 Scripts/host-harness.py           a stand-in host: hello, calls, expectations
 Scripts/dev-entitlements.plist    the minimum a dev build is signed with
 Tests/<tool>.json                 scenarios the harness runs
@@ -158,14 +160,12 @@ Scripts/host-harness.py --binary <that path> --scenario Tests/package-inspector.
 Scripts/host-harness.py --binary <that path> --check-manifest Packaging/package-inspector/manifest.json
 ```
 
-`Tests/images.json` writes into `/tmp/apelin-image-tools-test/` and the tool
-never creates a directory or overwrites a file, so make its destinations first
-(or a second run fails on a file the first one left):
+`Tests/images.json` writes into `/tmp/apelin-image-tools-test/`, and the tool
+never creates a directory or overwrites a file. The scenario's own `setup`
+block removes that folder and makes its destinations first, so a second run
+finds neither a stale folder nor a file the first one left:
 
 ```sh
-rm -rf /tmp/apelin-image-tools-test
-mkdir -p /tmp/apelin-image-tools-test/AppIcon.appiconset \
-         /tmp/apelin-image-tools-test/AppIconMark.imageset
 Scripts/build-device.sh images --print-path          # apelin-image-tools
 Scripts/host-harness.py --binary <that path> --scenario Tests/images.json
 ```
@@ -181,10 +181,16 @@ On CI / the Mac, which is what ships:
 
 ```sh
 Scripts/build-agent-tools.sh [output-directory]   # SwiftPM, four packages, both layouts
+make deb-toolbox                                  # the same, into build/Packages
 ```
 
 `Package.swift` names every target from the start, so a target without a
 source file yet fails a SwiftPM build until the folder exists.
+
+`build-agent-tools.sh` needs `xcrun`, so it runs where a macOS toolchain is
+(the device builds and signs with `build-device.sh` instead). `deb-all` runs
+it, which is how CI gets these four packages; `release.yml` then refuses to
+publish unless each id is in CI's packages for both architectures.
 
 ## Packaging
 
@@ -199,3 +205,14 @@ draw a broken one.
 `com.apple.private.security.storage.AppBundles` — the extension runs outside
 the project, reads files the model names, and starts the bootstrap's own
 programs.
+
+`Scripts/package-agent-tool.sh <tool> <executable> <roothide|rootless> <output>`
+does the rest and refuses rather than shipping something wrong: a package id
+the manifest's `executable` and the control's `Package:` must agree with, a
+binary that is not a thin arm64 iOS build or that links `libvroot`, a notice
+whose hash differs from `Licenses/review.json`, an unsubstituted `@PLACEHOLDER@`,
+an entitlement missing or one it must not carry, a file not root-owned `0755`
+(or `0644` under `usr/share`), anything group- or world-writable, or a private
+build path left in the binary. It runs on the device as well as on CI — it
+uses `python3` and `cp`, not `PlistBuddy` and `ditto` — which is how the four
+packages were first checked.

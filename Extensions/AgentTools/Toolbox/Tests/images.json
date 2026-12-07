@@ -1,4 +1,12 @@
 {
+  "setup": {
+    "clean": ["/tmp/apelin-image-tools-test"],
+    "mkdir": [
+      "/tmp/apelin-image-tools-test",
+      "/tmp/apelin-image-tools-test/AppIcon.appiconset",
+      "/tmp/apelin-image-tools-test/AppIconMark.imageset"
+    ]
+  },
   "calls": [
     {
       "tool": "image_info",

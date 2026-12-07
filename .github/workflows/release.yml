@@ -96,7 +96,9 @@ jobs:
                  "wiki.qaq.apelin_${version}_iphoneos-arm64.deb")
           for id in wiki.qaq.apelin.dev.app wiki.qaq.apelin.dev.tweak \
                     wiki.qaq.apelin.dev.cli wiki.qaq.apelin.dev.preferences \
-                    wiki.qaq.apelin.agent-tools.disassembler wiki.qaq.apelin.agent-tools.assembler; do
+                    wiki.qaq.apelin.agent-tools.disassembler wiki.qaq.apelin.agent-tools.assembler \
+                    wiki.qaq.apelin.agent-tools.package-inspector wiki.qaq.apelin.agent-tools.images \
+                    wiki.qaq.apelin.agent-tools.translations wiki.qaq.apelin.agent-tools.binaries; do
             for architecture in iphoneos-arm64e iphoneos-arm64; do
               files+=("$(one "${id}_*_${architecture}.deb")")
             done

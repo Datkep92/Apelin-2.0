@@ -11,6 +11,15 @@ A scenario is JSON:
 
     {"calls": [{"tool": "probe", "args": {}, "expect": ["uid: 501"], "notExpect": []}]}
 
+A scenario may also prepare the folders its calls write into, since a tool
+writes into a folder that is there and never makes one:
+
+    {"setup": {"clean": ["/tmp/x"], "mkdir": ["/tmp/x", "/tmp/x/AppIcon.appiconset"]},
+     "calls": [...]}
+
+Every path in "clean" is removed first (a missing one is not an error) and every
+path in "mkdir" is made, parents included.
+
 Exit status is 0 only when every call answered what it was expected to answer
 (it failed, and an "error" was not expected, otherwise). The text of each
 answer is printed, so the run is also the record of what the tool said.
@@ -20,6 +29,7 @@ import argparse
 import json
 import os
 import select
+import shutil
 import subprocess
 import sys
 
@@ -202,6 +212,16 @@ def check_manifest(binary, manifest_path):
     return 0
 
 
+def prepare(setup):
+    """Make the folders a scenario's calls write into, as it asks."""
+    if not setup:
+        return
+    for path in setup.get("clean", []):
+        shutil.rmtree(path, ignore_errors=True)
+    for path in setup.get("mkdir", []):
+        os.makedirs(path, exist_ok=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--binary", required=True, help="the extension executable to drive")
@@ -227,6 +247,7 @@ def main():
         with open(arguments.scenario, encoding="utf-8") as handle:
             scenario = json.load(handle)
         calls.extend(scenario.get("calls", []))
+        prepare(scenario.get("setup"))
     if arguments.call:
         tool, raw = arguments.call
         calls.append({"tool": tool, "args": json.loads(raw)})
