@@ -1,0 +1,15 @@
+{
+  "note": "Every notice the four agent-tool packages in this folder ship: the text hash a person reviewed. Nothing here links a third-party library — the tools use the device's own dpkg-deb, tesseract and ldid, and read Mach-O, ar and tar themselves — so Apelin's own license is the only notice. Scripts/package-agent-tool.sh refuses a package whose notice differs from this hash.",
+  "components": {
+    "Apelin": {
+      "license": "MIT",
+      "covers": "ApelinToolHost, ToolboxSupport and the four extensions' own code",
+      "files": {
+        "LICENSE": {
+          "sha256": "79b8af7a9877c42384ecc70ee213d554ec4ba0c65a029ff3e6af2fe045595523",
+          "repository": "LICENSE"
+        }
+      }
+    }
+  }
+}

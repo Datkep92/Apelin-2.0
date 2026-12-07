@@ -1,0 +1,71 @@
+{
+  "calls": [
+    {
+      "tool": "image_info",
+      "args": {
+        "path": "/var/mobile/Documents/wiki.qaq.apelin/Projects/Apelin ứng dụng/Documents/screenshots.jpg"
+      },
+      "expect": ["pixels:", "format: JPEG", "colour model:", "byte size:"]
+    },
+    {
+      "tool": "image_info",
+      "args": {
+        "path": "/var/mobile/Documents/wiki.qaq.apelin/Projects/Apelin ứng dụng/Documents/Site/icon.png"
+      },
+      "expect": ["format: PNG", "alpha:", "orientation: 1"]
+    },
+    {
+      "tool": "image_convert",
+      "args": {
+        "path": "/var/mobile/Documents/wiki.qaq.apelin/Projects/Apelin ứng dụng/Documents/screenshots.jpg",
+        "output": "/tmp/apelin-image-tools-test/half.jpg",
+        "scale": 0.5,
+        "quality": 0.8
+      },
+      "expect": ["wrote: /tmp/apelin-image-tools-test/half.jpg", "format: JPEG → JPEG", "pixels:", "quality: 0.8"]
+    },
+    {
+      "tool": "image_convert",
+      "args": {
+        "path": "/var/mobile/Documents/wiki.qaq.apelin/Projects/Apelin ứng dụng/Documents/screenshots.jpg",
+        "output": "/tmp/apelin-image-tools-test/square.png",
+        "crop": {"x": 0, "y": 0, "width": 512, "height": 512},
+        "format": "png"
+      },
+      "expect": ["crop: x=0 y=0 512 × 512", "→ 512 × 512", "format: JPEG → PNG"]
+    },
+    {
+      "tool": "app_icon",
+      "args": {
+        "directory": "/tmp/apelin-image-tools-test/AppIcon.appiconset",
+        "source_any": "/tmp/apelin-image-tools-test/square.png",
+        "sizes": [256, 128],
+        "mark": "/tmp/apelin-image-tools-test/AppIconMark.imageset"
+      },
+      "expect": ["wrote 2 file(s):", "AppIcon-256.jpg", "AppIcon-128.jpg", "wrote 3 mark file(s):", "mark-light@3x.jpg"]
+    },
+    {
+      "tool": "image_text",
+      "args": {
+        "path": "/var/mobile/Documents/wiki.qaq.apelin/Projects/Apelin ứng dụng/Documents/screenshots.jpg"
+      },
+      "timeout": 180,
+      "expect": ["file:", "languages: vie, eng", "read from:"]
+    },
+    {
+      "tool": "image_convert",
+      "args": {
+        "path": "/var/mobile/Documents/wiki.qaq.apelin/Projects/Apelin ứng dụng/Documents/screenshots.jpg",
+        "output": "/tmp/apelin-image-tools-test/half.jpg"
+      },
+      "kind": "error",
+      "expect": ["invalidArguments"]
+    },
+    {
+      "tool": "image_info",
+      "args": {},
+      "kind": "error",
+      "expect": ["invalidArguments"]
+    }
+  ]
+}

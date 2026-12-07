@@ -1,0 +1,238 @@
+{
+  "schemaVersion": 1,
+  "id": "wiki.qaq.apelin.agent-tools.images",
+  "name": "Image Tools",
+  "version": "1.0.0",
+  "license": "MIT",
+  "licenseFiles": [
+    "licenses/Apelin/LICENSE"
+  ],
+  "executable": "usr/libexec/apelin/agent-tools/apelin-image-tools",
+  "protocolVersions": [
+    1
+  ],
+  "tools": [
+    {
+      "description": "Report what an image file is: its pixel size, colour model, whether it carries an alpha channel, its format, its EXIF orientation, its colour profile if any, and how many bytes it takes. Reads only — nothing is written and the file is never changed. Call it before image_convert or image_text to know what the source is: a crop is given in the pixels this call reports, and an orientation other than 1 means the file's pixels are not the picture's upright shape.",
+      "name": "image_info",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "description": "Absolute path to the image file to inspect.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "risk": "readOnly",
+      "timeoutSeconds": 30
+    },
+    {
+      "description": "Write one image as one new file, cropping, scaling and changing its format. Give output, which must not exist yet: this tool never overwrites a file, its own input included. Scale with scale, or with width and height (a single one keeps the picture's proportions); it never enlarges, so a target larger than the source is refused rather than stretched. crop takes x, y, width and height in the source's own pixels, as image_info reports them, and is taken first, so width and height size the crop. quality 0–1 applies to a lossy format and is ignored by a lossless one; without format the output's own name decides, and then the source's format. The answer names what was written, the size and format before and after, and how many bytes the file gained or lost.",
+      "name": "image_convert",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "crop": {
+            "additionalProperties": false,
+            "description": "A rectangle in the source's own pixels, taken out before any scaling and before width and height are applied. Its origin is the top left corner of the file as stored; with an orientation other than 1, run image_info first, because a quarter-turned file's pixels are not what the picture looks like.",
+            "properties": {
+              "height": {
+                "description": "Height of the rectangle in pixels.",
+                "minimum": 1,
+                "type": "integer"
+              },
+              "width": {
+                "description": "Width of the rectangle in pixels.",
+                "minimum": 1,
+                "type": "integer"
+              },
+              "x": {
+                "description": "Distance in pixels from the left edge.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "y": {
+                "description": "Distance in pixels from the top edge.",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "x",
+              "y",
+              "width",
+              "height"
+            ],
+            "type": "object"
+          },
+          "format": {
+            "description": "jpeg, png, tiff, gif, heic, bmp or webp. Left out, the output's own name decides, and failing that the source keeps its format.",
+            "type": "string"
+          },
+          "height": {
+            "description": "Height in pixels. With width, the exact size; alone, the width follows to keep the proportions.",
+            "maximum": 20000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "output": {
+            "description": "Absolute path of the file to write. It must not exist, and its folder must be there already. This tool writes exactly this one file and touches nothing else.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "path": {
+            "description": "Absolute path to the image to read. It is only ever read.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "quality": {
+            "description": "0–1 for a lossy format such as jpeg, 1 keeping the most detail. Ignored by a lossless format. Left out, ImageIO's own default is used.",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "scale": {
+            "description": "Multiply the size by this. 0.5 halves it. Cannot be given with width or height. Above 1 is refused: this tool never enlarges.",
+            "maximum": 8,
+            "minimum": 0.01,
+            "type": "number"
+          },
+          "width": {
+            "description": "Width in pixels. With height, the exact size; alone, the height follows to keep the proportions.",
+            "maximum": 20000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "output"
+        ],
+        "type": "object"
+      },
+      "risk": "system",
+      "timeoutSeconds": 60
+    },
+    {
+      "description": "Write an app icon set (an AppIcon.appiconset, and optionally the small AppIconMark it is shown with inside the app) from square source renders. Each variant is written only when its source is given: source_any is required, source_dark and source_tinted are not, and a variant without a source keeps whatever file is already there. The defaults match Apelin's own icon set — one 1024 × 1024 JPEG per variant — and sizes asks for other pixel sizes as well; a size larger than a source is refused rather than stretched. Output is always JPEG, named AppIcon.jpg, AppIcon-dark.jpg, AppIcon-tinted.jpg (with -<size> before .jpg for a size other than 1024), because an Icon Composer source has no alpha and a JPEG is a fraction of the size. mark names a folder for the small in-app icon: mark-light and (with source_dark) mark-dark at 1×, 2× and 3× of 88 pt. The answer lists every file written, and every file of the set left as it was.",
+      "name": "app_icon",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "directory": {
+            "description": "Absolute path of the folder to write the icon set into — the app target's Assets.xcassets/AppIcon.appiconset. It must already exist; the files in it other than this tool's own are left alone.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "mark": {
+            "description": "Absolute path of the folder to write the small in-app icon into — the AppIconMark.imageset. It must already exist. Left out, no mark is written. The mark is 88 pt, so 88, 176 and 264 pixels.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "sizes": {
+            "description": "Pixel sizes of each side to write, such as [1024] or [1024, 180, 120]. Left out, 1024 alone, which is what Apelin's own app icon set holds.",
+            "items": {
+              "maximum": 4096,
+              "minimum": 16,
+              "type": "integer"
+            },
+            "maxItems": 40,
+            "type": "array"
+          },
+          "source_any": {
+            "description": "Absolute path of the square picture the icon is drawn from — the any (light) render of the Icon Composer source. Required: it is the one variant an icon set cannot do without.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "source_dark": {
+            "description": "Absolute path of the square picture for the dark appearance. Left out, no dark variant is written.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "source_tinted": {
+            "description": "Absolute path of the square picture for the tinted appearance. Left out, no tinted variant is written.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "directory",
+          "source_any"
+        ],
+        "type": "object"
+      },
+      "risk": "system",
+      "timeoutSeconds": 60
+    },
+    {
+      "description": "Read the text in a screenshot, a photo of a page or any other picture, with the tesseract installed in the bootstrap, and answer the words it found. Reads only: nothing is written in the folder you name, and any temporary file it needs is removed before it answers. languages is a '+'-joined list such as vie+eng (the default: Vietnamese then English); a language the device's tesseract has no data for is refused, and the answer then lists the ones it has. region takes x, y, width and height in the source's own pixels — as image_info reports them — and reads only that part, which is the way to reach small text. confidence, from 0 to 100, also reports each line tesseract was less sure of than that, so a bad reading can be seen instead of trusted. Every picture tesseract cannot open itself, such as HEIC or WebP, is decoded into a temporary PNG first.",
+      "name": "image_text",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "confidence": {
+            "description": "Report every line tesseract was less sure of than this, in percent. Left out, only the text is answered, and tesseract runs once instead of twice.",
+            "maximum": 100,
+            "minimum": 0,
+            "type": "number"
+          },
+          "languages": {
+            "description": "Languages for tesseract, '+'-joined: vie+eng by default. Each one must be data the device's tesseract has; the answer lists them when one is not.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "path": {
+            "description": "Absolute path of the picture to read.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "region": {
+            "additionalProperties": false,
+            "description": "Read only this rectangle, in the source's own pixels, from its top left corner. Small text in a large screenshot is far more often read correctly this way.",
+            "properties": {
+              "height": {
+                "description": "Height of the rectangle in pixels.",
+                "minimum": 1,
+                "type": "integer"
+              },
+              "width": {
+                "description": "Width of the rectangle in pixels.",
+                "minimum": 1,
+                "type": "integer"
+              },
+              "x": {
+                "description": "Distance in pixels from the left edge.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "y": {
+                "description": "Distance in pixels from the top edge.",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "x",
+              "y",
+              "width",
+              "height"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "risk": "readOnly",
+      "timeoutSeconds": 120
+    }
+  ]
+}

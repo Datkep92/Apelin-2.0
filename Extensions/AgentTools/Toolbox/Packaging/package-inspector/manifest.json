@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 1,
+  "id": "wiki.qaq.apelin.agent-tools.package-inspector",
+  "name": "Package Inspector",
+  "version": "1.0.0",
+  "license": "MIT",
+  "licenseFiles": [
+    "licenses/Apelin/LICENSE"
+  ],
+  "executable": "usr/libexec/apelin/agent-tools/apelin-package-inspector",
+  "protocolVersions": [
+    1
+  ],
+  "tools": [
+    {
+      "description": "Report what a Mach-O binary's code signature says: its slices and architectures, the platform it targets, the signature's identifier, whether it is ad-hoc, and every entitlement one per line, with get-task-allow, task_for_pid-allow and com.apple.private.security.container-required called out as dangerous. A binary with no signature says exactly that.",
+      "name": "code_signature",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "description": "Absolute path to a Mach-O file, thin or fat.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "risk": "readOnly",
+      "timeoutSeconds": 30
+    },
+    {
+      "description": "List what is inside a .deb: one line per entry with its mode, owner, size and path, symlinks shown with their target, cut to `limit` entries with the number left out named. `only` chooses the data archive's files, the control archive, the maintainer scripts, or all of them; `filter` keeps the entries whose path contains a text.",
+      "name": "package_contents",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "filter": {
+            "description": "Keep only the entries whose path contains this text, case-insensitively.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "limit": {
+            "description": "How many entries to print. Default 200.",
+            "maximum": 5000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "only": {
+            "description": "Which entries: all (default), files (the data archive), scripts (preinst, postinst, prerm, postrm), or control (every file in the control archive).",
+            "enum": [
+              "all",
+              "files",
+              "scripts",
+              "control"
+            ],
+            "type": "string"
+          },
+          "path": {
+            "description": "Absolute path to the .deb to list.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "risk": "readOnly",
+      "timeoutSeconds": 60
+    },
+    {
+      "description": "Read a .deb as a person would before installing it: its control fields (package, name, version, architecture, depends, section, installed size), which maintainer scripts it carries and what each one starts with, how many files its data archive holds and their total size, and — when `checksums` names a SHA256SUMS file — whether this package's own entry matches. It unpacks only into a temporary directory, removed before it answers.",
+      "name": "package_inspect",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "checksums": {
+            "description": "Absolute path to a SHA256SUMS file; when given, the answer says whether this file's own entry matches, mismatches, or is not listed.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "path": {
+            "description": "Absolute path to the .deb to read.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "risk": "readOnly",
+      "timeoutSeconds": 60
+    }
+  ]
+}

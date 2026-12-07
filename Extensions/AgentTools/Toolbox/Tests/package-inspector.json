@@ -1,0 +1,122 @@
+{
+  "calls": [
+    {
+      "tool": "package_inspect",
+      "args": {
+        "path": "/var/mobile/Documents/.apelin-tmp/0.4.147/wiki.qaq.apelin_0.4.147_iphoneos-arm64.deb",
+        "checksums": "/var/mobile/Documents/.apelin-tmp/0.4.147/SHA256SUMS"
+      },
+      "expect": [
+        "Package: wiki.qaq.apelin",
+        "Name: Apelin",
+        "Version: 0.4.147",
+        "Architecture: iphoneos-arm64",
+        "Depends: firmware",
+        "Section: Utilities",
+        "Installed-Size:",
+        "Control archive: control, postinst, postrm, prerm",
+        "preinst: absent",
+        "postinst: #!/bin/sh",
+        "Data archive:",
+        "Checksum: match"
+      ]
+    },
+    {
+      "tool": "package_inspect",
+      "args": {
+        "path": "/var/mobile/Documents/.apelin-tmp/0.4.147/wiki.qaq.apelin_0.4.147_iphoneos-arm64.deb",
+        "checksums": "/var/mobile/Documents/wiki.qaq.apelin/SHA256SUMS"
+      },
+      "expect": ["Checksum: not listed"]
+    },
+    {
+      "tool": "package_inspect",
+      "args": {
+        "path": "/var/mobile/Documents/.apelin-tmp/0.4.147/wiki.qaq.apelin_0.4.147_iphoneos-arm64.deb"
+      },
+      "expect": ["Architecture: iphoneos-arm64", "Data archive:"],
+      "notExpect": ["Checksum:"]
+    },
+    {
+      "tool": "package_contents",
+      "args": {
+        "path": "/var/mobile/Documents/.apelin-tmp/0.4.147/wiki.qaq.apelin_0.4.147_iphoneos-arm64.deb",
+        "only": "control",
+        "limit": 5
+      },
+      "expect": ["4 entries", "MODE", "OWNER", "control", "-rwxr-xr-x", "postinst"]
+    },
+    {
+      "tool": "package_contents",
+      "args": {
+        "path": "/var/mobile/Documents/.apelin-tmp/0.4.147/wiki.qaq.apelin_0.4.147_iphoneos-arm64.deb",
+        "filter": "LICENSE",
+        "only": "files",
+        "limit": 4
+      },
+      "expect": [
+        "6 entries matching LICENSE",
+        "-rw-r--r--",
+        "root/root",
+        "bash-preexec.md",
+        "more entries not shown",
+        "raise limit"
+      ]
+    },
+    {
+      "tool": "package_contents",
+      "args": {
+        "path": "/var/mobile/Documents/.apelin-tmp/0.4.147/wiki.qaq.apelin_0.4.147_iphoneos-arm64.deb",
+        "only": "scripts",
+        "limit": 3
+      },
+      "expect": ["3 entries", "postinst", "postrm", "prerm"],
+      "notExpect": ["control"]
+    },
+    {
+      "tool": "code_signature",
+      "args": {
+        "path": "/var/mobile/Documents/.apelin-tools/toolbox/bin/apelin-package-inspector"
+      },
+      "expect": [
+        "Mach-O, 1 slice",
+        "slice arm64: executable",
+        "platform: iOS, minimum 16",
+        "code signature: ad-hoc",
+        "identifier: apelin-package-inspector",
+        "entitlements (",
+        "DANGEROUS"
+      ]
+    },
+    {
+      "tool": "code_signature",
+      "args": {
+        "path": "/var/jb/Applications/Apelin.app/Apelin"
+      },
+      "expect": [
+        "slice arm64: executable",
+        "code signature: ad-hoc",
+        "identifier: Apelin",
+        "DER entitlements:",
+        "entitlements (13):",
+        "com.apple.private.security.storage.AppBundles = true"
+      ]
+    },
+    {
+      "tool": "package_inspect",
+      "args": {
+        "path": "package.deb"
+      },
+      "kind": "error",
+      "expect": ["invalidArguments", "absolute path"]
+    },
+    {
+      "tool": "code_signature",
+      "args": {
+        "path": "/var/mobile/Documents/wiki.qaq.apelin/Projects/Apelin ứng dụng/Extensions/AgentTools/Toolbox/Packaging/package-inspector/manifest.json"
+      },
+      "kind": "error",
+      "expect": ["not a Mach-O file"]
+    }
+  ]
+}

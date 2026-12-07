@@ -1,0 +1,19 @@
+Package: wiki.qaq.apelin.agent-tools.images
+Name: Apelin Image Tools
+Version: @VERSION@
+Architecture: @ARCHITECTURE@
+Description: Image tools for Apelin's agent, for @FLAVOR@ jailbreaks
+ An agent tool extension for Apelin. It gives the agent four tools:
+ image_info, which reports a picture's size, colour model, alpha, format and
+ orientation; image_convert, which writes one cropped and scaled copy in a
+ named format and never overwrites a file; app_icon, which writes an app's
+ icon set and the small mark it is shown with; and image_text, which reads the
+ text in a picture with the tesseract in the bootstrap. It runs as its own
+ process and only when Apelin's agent calls it.
+Maintainer: OwnGoal Studio <not-gonna-reply@owngoal.dev>
+Author: OwnGoal Studio <not-gonna-reply@owngoal.dev>
+Section: Development
+Priority: optional
+Depends: firmware (>= 16.0)
+Enhances: wiki.qaq.apelin
+Installed-Size: @INSTALLED_SIZE@

@@ -1,0 +1,23 @@
+Package: wiki.qaq.apelin.agent-tools.package-inspector
+Name: Apelin Package Inspector
+Version: @VERSION@
+Architecture: @ARCHITECTURE@
+Description: Package and code-signature inspection tools for Apelin's agent, for @FLAVOR@ jailbreaks
+ An agent tool extension for Apelin. It gives the agent three read-only
+ tools: package_inspect reads a .deb the way a person would before
+ installing it — its control fields, which maintainer scripts it carries
+ and what each starts with, how many files its data archive holds and their
+ total size, and whether its line in a SHA256SUMS matches the file;
+ package_contents lists what is inside a .deb with mode, owner and size;
+ code_signature says what a Mach-O binary's signature claims, its
+ entitlements one per line with the dangerous ones called out. Nothing is
+ ever unpacked outside a temporary directory, and nothing is installed. It
+ runs as its own process and only when Apelin's agent calls it.
+Maintainer: OwnGoal Studio <not-gonna-reply@owngoal.dev>
+Author: OwnGoal Studio <not-gonna-reply@owngoal.dev>
+Section: Development
+Priority: optional
+Depends: firmware (>= 16.0)
+Enhances: wiki.qaq.apelin
+Installed-Size: @INSTALLED_SIZE@
+

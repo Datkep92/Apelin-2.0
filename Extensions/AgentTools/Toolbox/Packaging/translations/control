@@ -1,0 +1,17 @@
+Package: wiki.qaq.apelin.agent-tools.translations
+Name: Apelin Translation Tools
+Version: @VERSION@
+Architecture: @ARCHITECTURE@
+Description: String-catalogue translation tools for Apelin's agent, for @FLAVOR@ jailbreaks
+ An agent tool extension for Apelin. It gives the agent one read-only
+ tool, translation_gaps, which reads a .xcstrings string catalogue and
+ lists the keys still missing a translation in one language — Vietnamese
+ by default — with the English text beside each. It runs as its own
+ process and only when Apelin's agent calls it.
+Maintainer: OwnGoal Studio <not-gonna-reply@owngoal.dev>
+Author: OwnGoal Studio <not-gonna-reply@owngoal.dev>
+Section: Development
+Priority: optional
+Depends: firmware (>= 16.0)
+Enhances: wiki.qaq.apelin
+Installed-Size: @INSTALLED_SIZE@

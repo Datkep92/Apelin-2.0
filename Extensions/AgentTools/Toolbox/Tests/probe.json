@@ -1,0 +1,12 @@
+{
+  "calls": [
+    {
+      "tool": "probe",
+      "args": {},
+      "expect": [
+        "uid: 501",
+        "dpkg-deb status: 0"
+      ]
+    }
+  ]
+}

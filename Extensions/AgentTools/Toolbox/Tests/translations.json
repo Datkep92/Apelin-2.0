@@ -1,0 +1,88 @@
+{
+  "calls": [
+    {
+      "tool": "translation_gaps",
+      "args": {
+        "path": "/private/var/mobile/Documents/wiki.qaq.apelin/Projects/Apelin ứng dụng/Apelin/Resources/Localizable.xcstrings"
+      },
+      "expect": [
+        "Vietnamese (vi) is the default language; pass \"language\" to check another one.",
+        "16 skipped (shouldTranslate: false)",
+        ", 0 missing, ",
+        "only: suspect to list them."
+      ],
+      "notExpect": [
+        "── missing"
+      ]
+    },
+    {
+      "tool": "translation_gaps",
+      "args": {
+        "path": "/private/var/mobile/Documents/wiki.qaq.apelin/Projects/Apelin ứng dụng/Apelin/Resources/Localizable.xcstrings",
+        "only": "all",
+        "limit": 5
+      },
+      "expect": [
+        ", 0 missing, ",
+        "── suspect,",
+        "Read each of these: a name that stays the same in both languages is listed too, and a form that varies only when its count does not match the English.",
+        "(the same as the English)",
+        "more not listed (limit 5); raise limit, at most 2000, or pass filter to narrow."
+      ],
+      "notExpect": [
+        "── missing"
+      ]
+    },
+    {
+      "tool": "translation_gaps",
+      "args": {
+        "path": "/private/var/mobile/Documents/wiki.qaq.apelin/Projects/Apelin ứng dụng/Apelin/Resources/Localizable.xcstrings",
+        "language": "nl",
+        "only": "missing",
+        "limit": 3
+      },
+      "expect": [
+        "Vietnamese (vi) is the default language; nl was asked for instead.",
+        "missing, 0 suspect,",
+        "── missing,",
+        "more not listed (limit 3); raise limit, at most 2000, or pass filter to narrow."
+      ],
+      "notExpect": [
+        "the same as the English"
+      ]
+    },
+    {
+      "tool": "translation_gaps",
+      "args": {
+        "path": "/private/var/mobile/Documents/wiki.qaq.apelin/Projects/Apelin ứng dụng/Apelin/Resources/Localizable.xcstrings",
+        "only": "suspect",
+        "filter": "model",
+        "limit": 4
+      },
+      "expect": [
+        "key(s) checked (after the filter)",
+        "BigModel Coding Plan   (the same as the English)"
+      ]
+    },
+    {
+      "tool": "translation_gaps",
+      "args": {
+        "path": "Apelin/Resources/Localizable.xcstrings"
+      },
+      "kind": "error",
+      "expect": [
+        "invalidArguments",
+        "path must be an absolute path"
+      ]
+    },
+    {
+      "tool": "translation_gaps",
+      "args": {
+        "path": "/private/var/mobile/Documents/wiki.qaq.apelin/Projects/Apelin ứng dụng/Extensions/AgentTools/Toolbox/Package.swift"
+      },
+      "expect": [
+        "is not a string catalogue (.xcstrings)"
+      ]
+    }
+  ]
+}

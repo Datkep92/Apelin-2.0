@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "id": "wiki.qaq.apelin.agent-tools.translations",
+  "name": "Translation Tools",
+  "version": "1.0.0",
+  "license": "MIT",
+  "licenseFiles": [
+    "licenses/Apelin/LICENSE"
+  ],
+  "executable": "usr/libexec/apelin/agent-tools/apelin-translation-tools",
+  "protocolVersions": [
+    1
+  ],
+  "tools": [
+    {
+      "description": "Read a .xcstrings string catalogue and list what it still needs in one language — Vietnamese by default, the language this project ships besides English. Each line carries the key and its English text, so a gap can be filled without opening the file. Reports every key with no complete translation, and separately the ones whose translation looks unfinished: the same words as the English, or placeholders in a different order or changed.",
+      "name": "translation_gaps",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "filter": {
+            "description": "Only keys whose key or English text contains this text, ignoring case.",
+            "type": "string"
+          },
+          "language": {
+            "description": "Language code to check. Default vi, Vietnamese, the language this project ships besides English; another code runs the same checks but is not the default.",
+            "minLength": 2,
+            "type": "string"
+          },
+          "limit": {
+            "description": "Keys to list. Default 100. What is left over is counted, not printed.",
+            "maximum": 2000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "only": {
+            "description": "What to list. missing (the default): keys with no complete translation. suspect: keys whose translation looks unfinished. all: both.",
+            "enum": [
+              "missing",
+              "suspect",
+              "all"
+            ],
+            "type": "string"
+          },
+          "path": {
+            "description": "Absolute path to the .xcstrings string catalogue to read.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "risk": "readOnly",
+      "timeoutSeconds": 60
+    }
+  ]
+}
