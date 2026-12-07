@@ -15,5 +15,6 @@ Author: OwnGoal Studio <not-gonna-reply@owngoal.dev>
 Section: Development
 Priority: optional
 Depends: firmware (>= 16.0)
+Recommends: tesseract-ocr
 Enhances: wiki.qaq.apelin
 Installed-Size: @INSTALLED_SIZE@

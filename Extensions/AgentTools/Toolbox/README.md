@@ -71,7 +71,10 @@ listed as left alone, so an edit to one variant never silently rewrites three.
 `{path, languages?, region?, confidence?}`. Recognises text with the device's
 `tesseract` (`vie` and `eng` are installed), returns the text, and with
 `confidence` adds each line's confidence so a bad read is visible. `region` is
-`{x, y, width, height}` to read only part of the picture.
+`{x, y, width, height}` to read only part of the picture. The bootstrap's
+`tesseract-ocr` is not installed with the package: this package
+`Recommends:` it (a missing recommended package never blocks an install), and
+a call without it answers what to install rather than failing at the load.
 
 ### translation_gaps — the Vietnamese a catalogue is missing
 
