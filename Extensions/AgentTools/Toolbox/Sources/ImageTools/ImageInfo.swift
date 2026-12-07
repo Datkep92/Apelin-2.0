@@ -1,5 +1,5 @@
 import Foundation
-#if canImport(ApelintToolExtension)
+#if canImport(ApelinToolExtension)
 import ApelinToolExtension
 #endif
 #if canImport(ToolboxSupport)
