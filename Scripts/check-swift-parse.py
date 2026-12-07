@@ -15,17 +15,29 @@ script chép mã sang một tệp tạm và **bỏ dấu phẩy cuối dòng đ�
 chỉ đưa mã về dạng mà bản 5.9.2 hiểu được. Chỉ đụng dấu phẩy ở vị trí mã, không
 đụng chuỗi, chuỗi thô và chú thích.
 
-Trở ngại thứ hai: bản 5.9.2 cũng không nhận tên trong dấu huyền có khoảng trắng
-(`func `một tên dài`()`), đúng lối đặt tên của swift-testing; nó báo oan
-`expected identifier in function declaration`. Với những tên ấy script **đổi mọi
-khoảng trắng bên trong thành `_`** trong bản tạm. Vì chỉ chạy ở chế độ đọc cú
-pháp, tên đổi đi không ảnh hưởng việc kiểm; chỉ đụng dấu huyền ở vị trí mã, không
-đụng chuỗi, chuỗi thô và chú thích.
+Trở ngại thứ hai: bản 5.9.2 cũng không nhận tên trong dấu huyền có ký tự ngoài
+chữ–số–gạch dưới (`func `một tên dài`()`, `func `==`()`), đúng lối đặt tên của
+swift-testing; nó báo oan `expected identifier in function declaration`. Với những
+tên ấy script **đổi mọi ký tự không phải chữ, số hay gạch dưới thành `_`** trong
+bản tạm. Vì chỉ chạy ở chế độ đọc cú pháp, tên đổi đi không ảnh hưởng việc kiểm;
+chỉ đụng dấu huyền ở vị trí mã, không đụng chuỗi, chuỗi thô và chú thích.
+
+Trở ngại thứ ba: `nonisolated(unsafe)` (Swift 5.10, dùng trong mã kiểm của kho) —
+bản 5.9.2 không biết tham số `(unsafe)` nên báo oan `expected 'var' keyword`. Bản
+tạm bỏ phần `(unsafe)`, chỉ còn `nonisolated`; đây cũng là thao tác ở vị trí mã.
+Cùng lối ấy, script bỏ dấu phẩy cuối dòng và chuẩn hoá tên trong dấu huyền.
 
 Vì sao **gộp lô**: `swiftc` mất ~2 giây chỉ để khởi động. Gọi riêng từng tệp thì
 N tệp tốn N lần khởi động; gom hết vào **một lần gọi `swiftc -parse`** thì N tệp
 chỉ tốn một lần khởi động cộng chút ít cho mỗi tệp. Chế độ `--typecheck` vẫn
 từng tệp một (cần SDK, và mỗi tệp là một module riêng).
+
+Trở ngại thứ tư: `swiftc` chỉ cho mã cấp cao nhất nằm trong tệp **đúng tên**
+`main.swift`, và chỉ **một** tệp như thế mỗi lần gọi. Kho có 28 tệp `main.swift`;
+gộp chúng vào lô thì mọi tệp ngoài cái đầu tiên bị báo oan
+`expressions are not allowed at the top level` và lỗi dây chuyền theo sau. Vì vậy
+script tách tệp tên `main.swift` ra **kiểm riêng từng tệp**, giữ nguyên tên, còn
+phần còn lại mới gộp lô (mỗi lô `CHUNK` tệp).
 
 Dùng:
     python3 Scripts/check-swift-parse.py <tệp>...
@@ -51,6 +63,11 @@ import tempfile
 DEFAULT_SDK = "/var/mobile/Documents/wiki.qaq.apelin/SDKs/iphoneos16.4-7e4638db"
 TARGET = "arm64-apple-ios16.0"
 LIMITS = {"max_errors": 100}
+# `swiftc` chỉ cho mã cấp cao nhất nằm trong tệp **đúng tên** `main.swift`, và chỉ
+# một tệp như thế mỗi lần gọi; tệp ấy phải kiểm riêng, không gộp lô.
+MAIN_NAME = "main.swift"
+# Số tệp mỗi lần gọi `swiftc -parse`; nhỏ để một tệp lớn không kéo cả lô.
+CHUNK = 150
 # swiftc khởi động chậm; cho dư thời gian cho một lô lớn.
 BATCH_TIMEOUT = 180
 
@@ -73,9 +90,9 @@ def parse_args():
 def normalize_for_parser(source: str) -> str:
     """Đưa mã về dạng bản swiftc 5.9.2 đọc được, không đổi nghĩa.
 
-    Bỏ dấu phẩy cuối dòng đứng ngay trước `)`/`]`, và đổi khoảng trắng bên trong
-    tên nằm giữa hai dấu huyền thành `_`. Đi qua từng ký tự, sao chép nguyên
-    chuỗi, chuỗi thô và chú thích.
+    Bỏ dấu phẩy cuối dòng đứng ngay trước `)`/`]`, và đổi mọi ký tự không phải
+    chữ, số hay gạch dưới bên trong tên nằm giữa hai dấu huyền thành `_`. Đi qua
+    từng ký tự, sao chép nguyên chuỗi, chuỗi thô và chú thích.
     """
     n = len(source)
     out = []
@@ -143,8 +160,18 @@ def normalize_for_parser(source: str) -> str:
                 break
             name = source[i + 1:end]
             out.append("`" + "".join(
-                "_" if c.isspace() else c for c in name) + "`")
+                c if (c.isascii() and (c.isalnum() or c == "_")) else "_"
+                for c in name) + "`")
             i = end + 1
+            continue
+
+        # `nonisolated(unsafe)` (Swift 5.10) — bản 5.9.2 không biết tham số này
+        # nên báo oan `expected 'var' keyword`. Bỏ phần trong ngoặc là đủ.
+        if (source.startswith("nonisolated(unsafe)", i)
+                and not (i > 0 and (source[i - 1].isalnum()
+                                    or source[i - 1] == "_"))):
+            out.append("nonisolated")
+            i += len("nonisolated(unsafe)")
             continue
 
         if ch == ",":
@@ -293,14 +320,20 @@ def main(argv):
         if not os.path.isfile(path):
             records.append({"path": path, "line": 0, "column": 0,
                             "message": "không có tệp"})
-    missing = {r["path"] for r in records}
-    present = [p for p in args.files if p not in missing]
+
+    # Tệp tên `main.swift` kiểm riêng (xem MAIN_NAME); phần còn lại gộp lô.
+    present = [p for p in args.files if os.path.isfile(p)]
+    mains = [p for p in present if os.path.basename(p) == MAIN_NAME]
+    others = [p for p in present if p not in mains]
 
     if args.typecheck:
         for path in present:
             records.extend(parse_one(swiftc, path, args))
-    elif present:
-        records.extend(parse_batch(swiftc, present))
+    else:
+        for i in range(0, len(others), CHUNK):
+            records.extend(parse_batch(swiftc, others[i:i + CHUNK]))
+        for path in mains:
+            records.extend(parse_batch(swiftc, [path]))
 
     emit(records, args, "swiftc")
     return 1 if records else 0
