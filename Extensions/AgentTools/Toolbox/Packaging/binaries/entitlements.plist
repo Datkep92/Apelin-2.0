@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Reading any file the model names, wherever it is — a project, the
+	     bootstrap, /tmp — takes the storage class beside no-sandbox (a plain
+	     file outside this process's own container is otherwise refused).
+	     Nothing else: no container access, no client marker, no task ports. -->
+	<key>platform-application</key>
+	<true/>
+	<key>com.apple.private.security.no-sandbox</key>
+	<true/>
+	<key>com.apple.private.security.storage.AppBundles</key>
+	<true/>
+</dict>
+</plist>

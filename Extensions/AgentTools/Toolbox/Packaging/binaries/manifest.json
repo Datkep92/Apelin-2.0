@@ -1,0 +1,99 @@
+{
+  "schemaVersion": 1,
+  "id": "wiki.qaq.apelin.agent-tools.binaries",
+  "name": "Binary Tools",
+  "version": "1.0.0",
+  "license": "MIT",
+  "licenseFiles": [
+    "licenses/Apelin/LICENSE"
+  ],
+  "executable": "usr/libexec/apelin/agent-tools/apelin-binary-tools",
+  "protocolVersions": [
+    1
+  ],
+  "tools": [
+    {
+      "description": "Printable strings in a file, in file order with the offset each one starts at. A Mach-O is read slice by slice, so an architecture picks one exactly; any other file is read as plain bytes, and the answer says so.",
+      "name": "binary_strings",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "architecture": {
+            "description": "Which slice of a fat Mach-O to read: arm64e, then arm64, then the first slice, unless this names one.",
+            "enum": [
+              "arm64",
+              "arm64e",
+              "x86_64"
+            ],
+            "type": "string"
+          },
+          "filter": {
+            "description": "Report only runs that contain this text, ignoring case.",
+            "type": "string"
+          },
+          "limit": {
+            "description": "How many runs to report. Default 200; the rest are counted and said to have been cut.",
+            "maximum": 5000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "minimumLength": {
+            "description": "Shortest printable run to report. Default 6.",
+            "maximum": 200,
+            "minimum": 3,
+            "type": "integer"
+          },
+          "path": {
+            "description": "An absolute path: this process runs outside the project, so a relative one means nothing here.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "risk": "readOnly",
+      "timeoutSeconds": 60
+    },
+    {
+      "description": "Compare two files byte by byte: whether they are identical, how many bytes differ and the runs where they do, and — when both are Mach-O — whether the code signature identifier, the ad-hoc flag or the entitlements differ. Big files are read in windows, so the answer is a summary and the first few runs, never a whole hexdump.",
+      "name": "binary_diff",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "context": {
+            "description": "Bytes shown either side of a differing run. Default 8.",
+            "maximum": 64,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "first": {
+            "description": "An absolute path: this process runs outside the project, so a relative one means nothing here.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "limit": {
+            "description": "How many differing runs to report. Default 20; the rest are counted and said to have been cut.",
+            "maximum": 5000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "second": {
+            "description": "An absolute path: this process runs outside the project, so a relative one means nothing here.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "first",
+          "second"
+        ],
+        "type": "object"
+      },
+      "risk": "readOnly",
+      "timeoutSeconds": 60
+    }
+  ]
+}

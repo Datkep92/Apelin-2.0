@@ -1,0 +1,124 @@
+{
+  "calls": [
+    {
+      "tool": "binary_strings",
+      "args": {
+        "path": "/var/mobile/Documents/.apelin-tools/toolbox/bin/apelin-toolbox-probe",
+        "filter": "apelin",
+        "limit": 2
+      },
+      "expect": [
+        "Mach-O, read the arm64 slice",
+        "containing \"apelin\"",
+        "in file order",
+        "offset    string",
+        "ApelinToolCore"
+      ]
+    },
+    {
+      "tool": "binary_strings",
+      "args": {
+        "path": "/var/jb/usr/bin/dpkg-deb",
+        "minimumLength": 60,
+        "limit": 3
+      },
+      "expect": [
+        "Mach-O",
+        "at least 60 characters",
+        "were cut by limit 3"
+      ]
+    },
+    {
+      "tool": "binary_strings",
+      "args": {
+        "path": "/var/mobile/Documents/wiki.qaq.apelin/Projects/Apelin ứng dụng/Packages/ApelinToolHost/Sources/ApelinToolCore/JSONValue.swift",
+        "minimumLength": 20,
+        "limit": 2
+      },
+      "expect": [
+        "not a Mach-O; read as a plain file",
+        "/// Any JSON value"
+      ],
+      "notExpect": [
+        "slice"
+      ]
+    },
+    {
+      "tool": "binary_strings",
+      "args": {
+        "path": "/var/mobile/Documents/.apelin-tools/toolbox/bin/apelin-toolbox-probe",
+        "architecture": "x86_64"
+      },
+      "kind": "error",
+      "expect": [
+        "invalidArguments",
+        "there is no x86_64 slice"
+      ]
+    },
+    {
+      "tool": "binary_strings",
+      "args": {
+        "path": "/var/mobile/Documents/.apelin-tools/toolbox/bin/apelin-toolbox-probe",
+        "minimumLength": 2
+      },
+      "kind": "error",
+      "expect": [
+        "invalidArguments"
+      ]
+    },
+    {
+      "tool": "binary_diff",
+      "args": {
+        "first": "/var/mobile/Documents/.apelin-tools/toolbox/bin/apelin-toolbox-probe",
+        "second": "/var/mobile/Documents/.apelin-tools/toolbox/bin/apelin-toolbox-probe"
+      },
+      "expect": [
+        "identical: yes",
+        "byte for byte"
+      ]
+    },
+    {
+      "tool": "binary_diff",
+      "args": {
+        "first": "/var/mobile/Documents/.apelin-tools/toolbox/bin/apelin-toolbox-probe",
+        "second": "/var/jb/usr/bin/dpkg-deb",
+        "limit": 2
+      },
+      "expect": [
+        "identical: no",
+        "run(s)",
+        "at 00000010",
+        "were cut by limit 2",
+        "architectures: both arm64",
+        "code signature identifier:",
+        "ad-hoc signing: only the second file",
+        "entitlements: different",
+        "get-task-allow"
+      ]
+    },
+    {
+      "tool": "binary_diff",
+      "args": {
+        "first": "/var/mobile/Documents/.apelin-tools/toolbox/bin/apelin-toolbox-probe",
+        "second": "/var/mobile/Documents/wiki.qaq.apelin/Projects/Apelin ứng dụng/Packages/ApelinToolHost/Sources/ApelinToolCore/JSONValue.swift",
+        "context": 0
+      },
+      "expect": [
+        "identical: no",
+        "code signature: not compared"
+      ]
+    },
+    {
+      "tool": "binary_diff",
+      "args": {
+        "first": "/var/mobile/Documents/.apelin-tools/toolbox/bin/apelin-toolbox-probe",
+        "second": "/var/jb/usr/bin/dpkg-deb",
+        "context": 100
+      },
+      "kind": "error",
+      "expect": [
+        "invalidArguments"
+      ]
+    }
+  ]
+}

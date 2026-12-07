@@ -1,0 +1,19 @@
+Package: wiki.qaq.apelin.agent-tools.binaries
+Name: Apelin Binary Tools
+Version: @VERSION@
+Architecture: @ARCHITECTURE@
+Description: Binary tools for Apelin's agent, for @FLAVOR@ jailbreaks
+ An agent tool extension for Apelin. It gives the agent two tools:
+ binary_strings, which lists the printable runs in a file with the offset each
+ one starts at, reading a Mach-O slice by slice and saying when the file is not
+ one at all; and binary_diff, which says whether two files are the same and,
+ when they are not, how many bytes differ and where, and — with both Mach-O —
+ whether the code signature identifier, the ad-hoc flag or the entitlements
+ differ. It runs as its own process and only when Apelin's agent calls it.
+Maintainer: OwnGoal Studio <not-gonna-reply@owngoal.dev>
+Author: OwnGoal Studio <not-gonna-reply@owngoal.dev>
+Section: Development
+Priority: optional
+Depends: firmware (>= 16.0)
+Enhances: wiki.qaq.apelin
+Installed-Size: @INSTALLED_SIZE@
