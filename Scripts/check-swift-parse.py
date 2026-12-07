@@ -39,6 +39,15 @@ gộp chúng vào lô thì mọi tệp ngoài cái đầu tiên bị báo oan
 script tách tệp tên `main.swift` ra **kiểm riêng từng tệp**, giữ nguyên tên, còn
 phần còn lại mới gộp lô (mỗi lô `CHUNK` tệp).
 
+Trở ngại thứ năm: tệp **không** tên `main.swift` mà lại có mã cấp cao nhất (một
+script hay công cụ tự chạy, ví dụ `Documents/Banner/Tool/snapshot.swift`) cũng bị
+báo oan cùng lỗi ấy; tệ hơn, tệp như thế **che mất** lỗi cú pháp của những tệp
+đứng sau nó trong cùng lô (đo được trên máy: `swiftc -parse a.swift b.swift`, `a`
+có mã cấp cao nhất thì lỗi của `b` không hiện). Vì vậy gặp tệp như thế trong lô
+thì phần đứng sau được **kiểm lại**, và chính tệp ấy được kiểm lại một mình dưới
+tên `main.swift`: sạch thì lỗi oan bị bỏ, không sạch thì lỗi thật hiện ra thay
+cho dòng báo oan.
+
 Dùng:
     python3 Scripts/check-swift-parse.py <tệp>...
     python3 Scripts/check-swift-parse.py --json <tệp>...
@@ -66,6 +75,9 @@ LIMITS = {"max_errors": 100}
 # `swiftc` chỉ cho mã cấp cao nhất nằm trong tệp **đúng tên** `main.swift`, và chỉ
 # một tệp như thế mỗi lần gọi; tệp ấy phải kiểm riêng, không gộp lô.
 MAIN_NAME = "main.swift"
+# Lỗi swiftc nói mã cấp cao nhất nằm sai tệp; chuỗi này nhận ra nó ở cả hai câu
+# (`expressions…` và `statements…`).
+TOP_LEVEL_MARKER = "not allowed at the top level"
 # Số tệp mỗi lần gọi `swiftc -parse`; nhỏ để một tệp lớn không kéo cả lô.
 CHUNK = 150
 # swiftc khởi động chậm; cho dư thời gian cho một lô lớn.
@@ -296,6 +308,125 @@ def parse_one(swiftc: str, path, args) -> list:
     return records
 
 
+def is_timeout(record) -> bool:
+    """Dòng báo lô quá hạn chờ (không gắn với tệp nào)."""
+    return record.get("path") == "" and record.get("message", "").startswith(
+        "quá hạn chờ swiftc")
+
+
+def check_batches(swiftc: str, paths, args) -> list:
+    """Chia tệp thành lô, kiểm từng lô, và xử hai cái bẫy của `swiftc`.
+
+    - Lô quá hạn chờ (máy đang tải nặng): **chia đôi kiểm lại** thay vì bỏ cả lô;
+      chỉ còn một tệp mà vẫn quá hạn thì mới báo.
+    - Tệp có mã cấp cao nhất nằm sai chỗ che mất lỗi cú pháp của tệp đứng sau
+      trong cùng lô (xem đầu tệp): gặp thì phần đứng sau được kiểm lại.
+
+    Kết quả có thể lặp; `parse_group` lọc trùng.
+    """
+    if not paths:
+        return []
+    batch = paths[:CHUNK]
+    records = parse_batch(swiftc, batch)
+    if any(is_timeout(record) for record in records):
+        if len(batch) == 1:
+            return records
+        middle = max(1, len(batch) // 2)
+        return (check_batches(swiftc, batch[:middle], args)
+                + check_batches(swiftc, batch[middle:], args)
+                + check_batches(swiftc, paths[CHUNK:], args))
+    position_of = {path: index for index, path in enumerate(batch)}
+    cut = None
+    for record in records:
+        if TOP_LEVEL_MARKER in record.get("message", ""):
+            at = position_of.get(record["path"])
+            if at is not None and (cut is None or at < cut):
+                cut = at
+    if cut is None:
+        return records + check_batches(swiftc, paths[CHUNK:], args)
+    # Kiểm lại **phần còn lại của lô này**, rồi mới sang lô sau: nếu trả cả
+    # `paths[cut + 1:]` thì lô kế tiếp lấy lại những tệp vừa kiểm (chồng lên tới
+    # `CHUNK` tệp mỗi lần gặp một tệp mã cấp cao nhất — đo được trên máy: cả kho
+    # 1077 tệp tốn 9 phút 28 giây vì chồng lấn như vậy).
+    return (records
+            + check_batches(swiftc, paths[cut + 1:CHUNK], args)
+            + check_batches(swiftc, paths[CHUNK:], args))
+
+
+def parse_group(swiftc: str, paths, args) -> list:
+    """Kiểm một danh sách tệp theo lô; bỏ các dòng lỗi lặp nhau."""
+    records, seen = [], set()
+    for record in check_batches(swiftc, paths, args):
+        key = (record["path"], record["line"], record["column"],
+               record["message"])
+        if key not in seen:
+            seen.add(key)
+            records.append(record)
+    return records
+
+
+def parse_as_main(swiftc: str, path, args) -> list:
+    """Kiểm lại một tệp như thể nó tên `main.swift`.
+
+    Dùng cho tệp có mã cấp cao nhất mà tên không phải `main.swift`: `swiftc` chỉ
+    cho mã ấy nằm trong tệp đúng tên, nên lần kiểm đầu báo oan. Chép bản chuẩn
+    hoá sang tệp tạm tên `main.swift` rồi kiểm riêng; trả về các lỗi còn lại.
+    """
+    workdir = tempfile.mkdtemp(prefix="check-swift-parse-main-")
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as handle:
+            source = handle.read()
+        temp_path = os.path.join(workdir, MAIN_NAME)
+        with open(temp_path, "w", encoding="utf-8") as handle:
+            handle.write(normalize_for_parser(source))
+        mapping = {temp_path: path}
+        cmd = [swiftc, "-parse"]
+        if args.typecheck:
+            cmd += ["-typecheck", "-sdk", args.sdk, "-target", TARGET]
+        cmd.append(temp_path)
+        try:
+            done = subprocess.run(cmd, capture_output=True, text=True,
+                                  timeout=BATCH_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            return [{"path": path, "line": 0, "column": 0,
+                     "message": "quá hạn chờ swiftc"}]
+        text = done.stdout + done.stderr
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+    records = []
+    for line in text.splitlines():
+        if ": error:" not in line:
+            continue
+        record = record_from_line(line, mapping)
+        if record is not None:
+            records.append(record)
+    return records
+
+
+def drop_naming_errors(swiftc: str, records, args) -> list:
+    """Bỏ lỗi oan về chỗ đặt mã cấp cao nhất.
+
+    Tệp nào bị báo `…not allowed at the top level` mà tên không phải `main.swift`
+    thì kiểm lại một mình dưới tên ấy: sạch nghĩa là lỗi oan (gỡ khỏi kết quả),
+    còn có lỗi thật thì lấy đúng lỗi thật ấy thay cho dòng báo oan.
+    """
+    suspects = {record["path"] for record in records
+                if TOP_LEVEL_MARKER in record.get("message", "")}
+    retried = {}
+    for path in suspects:
+        if os.path.basename(path) == MAIN_NAME or not os.path.isfile(path):
+            continue
+        retried[path] = parse_as_main(swiftc, path, args)
+    if not retried:
+        return records
+    kept = [record for record in records
+            if not (record["path"] in retried
+                    and TOP_LEVEL_MARKER in record["message"])]
+    for path, real_errors in retried.items():
+        kept.extend(real_errors)
+    return kept
+
+
 def emit(records, args, mode) -> None:
     if args.json:
         print(json.dumps({"mode": mode, "errors": records}, ensure_ascii=False))
@@ -330,10 +461,11 @@ def main(argv):
         for path in present:
             records.extend(parse_one(swiftc, path, args))
     else:
-        for i in range(0, len(others), CHUNK):
-            records.extend(parse_batch(swiftc, others[i:i + CHUNK]))
+        records.extend(parse_group(swiftc, others, args))
         for path in mains:
             records.extend(parse_batch(swiftc, [path]))
+
+    records = drop_naming_errors(swiftc, records, args)
 
     emit(records, args, "swiftc")
     return 1 if records else 0
