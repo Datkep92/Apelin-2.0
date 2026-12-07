@@ -460,7 +460,7 @@ struct ChatTranscript {
     /// route that reported no count or a model that named no window.
     private var runNote: String? {
         guard let usage else { return nil }
-        let prompt = usage.input + usage.cacheRead
+        let prompt = usage.prompt
         var parts: [String] = []
         if usage.cacheRead > 0, prompt > 0 {
             let share = "\(usage.cacheRead * 100 / prompt)%"

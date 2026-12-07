@@ -26,9 +26,12 @@ struct ChatContextUsage: Equatable {
     /// typed it, or the model's own stand-in answered.
     var windowEstimated: Bool = false
 
-    /// The prompt the provider read for the request, the part its cache
-    /// answered included: the figure that fills the ring.
-    var prompt: Int { input + cacheRead }
+    /// The prompt the provider read for the request, every part of it: the
+    /// tokens the cache did not answer (`input`), the ones it answered
+    /// (`cacheRead`) and the ones it was written (`cacheWrite`). The routes
+    /// leave each cache part out of `input`, so the whole prompt is the three
+    /// together — the figure that fills the ring.
+    var prompt: Int { input + cacheRead + cacheWrite }
 
     /// How much of the model's window that prompt took up, 0 through 1; nil
     /// when the model named no window, because a size the app guessed would

@@ -81,11 +81,15 @@ final class ChatContextController: UIViewController {
     private func figures() -> [(String, String)] {
         guard let usage else { return [] }
         var rows: [(String, String)] = [
-            (String(localized: "Prompt Tokens"), Self.number(usage.input + usage.cacheRead)),
+            (String(localized: "Prompt Tokens"), Self.number(usage.prompt)),
         ]
         if usage.cacheRead > 0, usage.prompt > 0 {
             let share = "\(usage.cacheRead * 100 / usage.prompt)%"
             rows.append((String(localized: "Cache Read"), "\(Self.number(usage.cacheRead)) · \(share)"))
+        }
+        if usage.cacheWrite > 0, usage.prompt > 0 {
+            let share = "\(usage.cacheWrite * 100 / usage.prompt)%"
+            rows.append((String(localized: "Cache Write"), "\(Self.number(usage.cacheWrite)) · \(share)"))
         }
         if usage.output > 0 {
             rows.append((String(localized: "Output Tokens"), Self.number(usage.output)))

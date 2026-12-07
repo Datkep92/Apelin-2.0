@@ -1288,8 +1288,9 @@ public actor AgentSession {
     /// The provider's own count for the message that just ended, when it gave
     /// one: what the app reads to say how much of the prompt was a cache hit
     /// (`usage`). Both Anthropic and the OpenAI-compatible routes leave
-    /// `input` without the cached part, which `cacheRead` counts, so the
-    /// prompt is the two together. The window it went into is the run's model's
+    /// `input` without either cache part, which `cacheRead` and `cacheWrite`
+    /// count, so the prompt is the three together. The window it went into is
+    /// the run's model's
     /// own, and the share of it the session compacts at travels with it so the
     /// app warns the user at the point this session acts, not at a guess.
     private func recordUsage(_ usage: Usage) async {
