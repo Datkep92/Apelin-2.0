@@ -3,15 +3,18 @@
 > **Khởi động nhanh — đọc mấy dòng này trước khi mở tài liệu dài.** Đây chỉ là
 > tóm tắt; nếu khác `CA_NHAN_HOA.md` ▸ §9 và handoff `active` thì hai nguồn đó thắng.
 >
-> - Máy đang chạy **0.4.141** (gói rootless đã phát hành, đối chiếu checksum, cài và mở lại app).
-> - Việc đang sửa: **bộ công cụ code trên máy cho agent** — chỉ mục ký hiệu
->   (`Scripts/code-index.py`), bộ sửa mã nhiều khối (`Scripts/code-edit.py`), và sổ
->   giữ tệp cho nhiều phiên (`Scripts/code-claim.py`). Cả ba đã xong và đã thử trên
->   máy, xem §9 và ba mục hướng dẫn bên dưới.
-> - Kế tiếp: dùng thử bộ công cụ trong một việc thật (thêm tính năng) để đo có
->   nhanh–đúng hơn không.
-> - Việc còn chờ Sếp: thử tạo ảnh trong một phiên chat có provider ảnh thật; lỗi cũ
->   `hy4 flash free` bỏ ảnh vẫn chờ một tin nhắn kèm ảnh để kiểm riêng.
+> - Máy đang chạy **0.4.146** (gói rootless đã phát hành, đối chiếu checksum, cài và mở lại app).
+> - Việc vừa xong: **kênh nối với máy tính Windows trong cùng Wi-Fi** — ghép đôi mã
+>   6 số, chạy lệnh, gửi/nhận tệp, và máy tính giao **việc** cho agent rồi nhận câu
+>   trả lời cuối. Đã thử đầu–cuối bằng trợ thủ giả lập trên chính iPhone; **chưa thử
+>   với máy Windows thật**. Xem §9 và bảng 6.1 dòng 150–151.
+> - Còn dở, **chưa đẩy**: cử chỉ chat (nhấn giữ/chạm hai lần chỉ áp cho tin của Sếp)
+>   — hành vi chưa thử trên máy vì iPhone không dựng được app.
+> - Bộ công cụ code trên máy (chỉ mục, sửa nhiều khối, sổ giữ tệp, nghiệm thu một
+>   lần, đo phiên…) đã xong và đã thử: xem các mục hướng dẫn bên dưới.
+> - Việc còn chờ Sếp: thử `Documents/Computers/ApelinCompanion.ps1` với máy Windows
+>   thật; thử tạo ảnh trong một phiên chat có provider ảnh thật (lỗi cũ `hy4 flash
+>   free` bỏ ảnh vẫn chờ một tin nhắn kèm ảnh để kiểm riêng).
 > - Vào việc: `Documents/Guides/13-where-to-change.md` — việc thường gặp thì sửa
 >   tệp nào, theo thứ tự nào; cổng `Scripts/check-guides.py` canh các đường dẫn ấy.
 > - Đọc nhanh: `file_grep` mẫu `^## 9\.` trong `CA_NHAN_HOA.md`, rồi đọc từ dòng đó
