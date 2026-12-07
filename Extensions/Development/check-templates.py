@@ -312,7 +312,7 @@ def main() -> int:
     if failures:
         return 1
 
-    with tempfile.TemporaryDirectory(prefix="apelin-w6a-templates.", dir="/private/tmp") as scratch:
+    with tempfile.TemporaryDirectory(prefix="apelin-w6a-templates.") as scratch:
         for extension, manifest in extensions.values():
             for template in manifest["templates"]:
                 destination = Path(scratch) / manifest["id"] / template["id"]

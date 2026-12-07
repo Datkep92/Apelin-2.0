@@ -1,18 +1,18 @@
 {
   "schemaVersion": 1,
   "id": "wiki.qaq.apelin.dev.cli",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "kind": "cli",
   "displayName": "Command-Line Tool Development",
-  "summary": "C and Objective-C command-line tools installed into the bootstrap's /usr/bin.",
+  "summary": "C, Objective-C and Swift command-line tools installed into the bootstrap's /usr/bin.",
   "apelinCompatibility": {
     "minimumAppVersion": "0.1.0",
     "projectSchemaVersions": [1],
     "manifestSchemaVersion": 1
   },
   "requirements": {
-    "toolchainComponents": ["c-family"],
-    "languages": ["c", "objc"],
+    "toolchainComponents": ["c-family", "swift"],
+    "languages": ["c", "objc", "swift"],
     "sdkFrameworks": ["Foundation"],
     "bootstraps": ["rootless", "roothide"],
     "architectures": {
@@ -66,6 +66,27 @@
         { "path": "Packaging/Tool.entitlements", "format": "plist-xml" }
       ],
       "digest": "sha256:6f3ee8abb74d536f41721a33ed94fe83a973acb92a3d2b287ae203f023c20b24"
+    },
+    {
+      "id": "swift",
+      "directory": "templates/swift",
+      "displayName": "Command-Line Tool (Swift)",
+      "summary": "A Swift tool on Foundation with a greeting, --version, --help, standard sysexits exit codes, the iOS version, and the bootstrap and configuration it was built for.",
+      "language": "swift",
+      "toolchainComponents": ["swift"],
+      "project": "apelin-project.json",
+      "parameters": [
+        { "name": "productName", "type": "identifier", "label": "Command Name", "help": "The executable installed into /usr/bin.", "required": true, "default": "apelinhello" },
+        { "name": "displayName", "type": "string", "label": "Package Name", "default": "Apelin Hello", "maxLength": 64 },
+        { "name": "summary", "type": "string", "label": "Description", "default": "Built on this device with Apelin.", "maxLength": 200 },
+        { "name": "author", "type": "string", "label": "Author", "default": "Apelin User", "maxLength": 64 }
+      ],
+      "files": [
+        { "path": "apelin-project.json", "format": "json" },
+        { "path": "Sources/main.swift", "format": "swift" },
+        { "path": "Packaging/Tool.entitlements", "format": "plist-xml" }
+      ],
+      "digest": "sha256:f996a58166664ac0dda9a039cef731b469cd994cfaba746c968a2f294e894d09"
     }
   ],
   "provenance": [
@@ -92,9 +113,17 @@
       "adaptations": [
         "As template:c, with the program in Objective-C on Foundation."
       ]
+    },
+    {
+      "scope": "template:swift",
+      "origin": "written",
+      "adaptations": [
+        "Written for Apelin: the same program and exit codes as template:objc in Swift on Foundation, with the bootstrap and the configuration reported from the APELIN_BOOTSTRAP_* and APELIN_CONFIGURATION_* conditions the build passes.",
+        "The entitlements are template:objc's, unchanged: the same file, byte for byte."
+      ]
     }
   ],
   "licenses": [
-    { "path": "LICENSE", "spdx": "MIT", "covers": ["template:c", "template:objc", "manifest"] }
+    { "path": "LICENSE", "spdx": "MIT", "covers": ["template:c", "template:objc", "template:swift", "manifest"] }
   ]
 }
