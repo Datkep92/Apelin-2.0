@@ -45,6 +45,73 @@ def _load_index_module():
     return module
 
 
+def _load_claim_module():
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "code-claim.py")
+    spec = importlib.util.spec_from_file_location("code_claim", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def caller_label(args) -> str:
+    """Nhãn của phiên đang gọi: --by, hoặc biến môi trường APELIN_CLAIM_BY."""
+    if "--by" in args:
+        return args[args.index("--by") + 1]
+    return os.environ.get("APELIN_CLAIM_BY") or "phien-khong-ten"
+
+
+def force_requested(args) -> bool:
+    return "--force" in args
+
+
+def positional(args, value_flags=("--by", "--path", "--file", "--text", "--line",
+                                  "--after-symbol", "--symbol", "--note")):
+    """Các đối số không phải cờ (bỏ cả giá trị đi kèm cờ)."""
+    out, skip = [], False
+    for item in args:
+        if skip:
+            skip = False
+            continue
+        if item in value_flags:
+            skip = True
+            continue
+        if item.startswith("--"):
+            continue
+        out.append(item)
+    return out
+
+
+def guard_writes(root: str, paths, by: str, force: bool) -> None:
+    """Chặn ghi vào tệp mà phiên khác đang giữ, hoặc vừa ghi xong (trong 10 phút).
+
+    Đây là chỗ hai phiên cùng làm một dự án không giẫm chân nhau: quyền giữ nằm
+    trong sổ chung (Scripts/code-claim.py), còn "vừa ghi" đọc từ sổ nhật ký nên
+    vẫn chặn được cả khi phiên kia chưa kịp giữ tệp.
+    """
+    claims = _load_claim_module()
+    blocked = []
+    for path in paths:
+        entry = claims.holder_other(root, path, by)
+        if entry:
+            blocked.append((path, entry, "đang giữ"))
+            continue
+        recent = claims.recent_other_writer(root, path, by)
+        if recent:
+            blocked.append((path, recent, "vừa ghi"))
+    if blocked and not force:
+        print("không ghi: tệp có phiên khác đang đụng tới", file=sys.stderr)
+        for path, entry, why in blocked:
+            print(f"  {os.path.relpath(path, root)} — {entry.get('by')} {why}", file=sys.stderr)
+        print("dùng --by TÊN cho phiên này, hoặc --force nếu chắc chắn", file=sys.stderr)
+        raise SystemExit(1)
+
+
+def remember_write(root: str, paths, by: str, summary: str = "") -> None:
+    claims = _load_claim_module()
+    claims.claim(root, paths, by, summary)
+    claims.record_write(root, by, paths, summary)
+
+
 def repo_root() -> str:
     here = os.path.dirname(os.path.abspath(__file__))
     return norm(os.path.realpath(os.path.dirname(here)))
@@ -98,17 +165,24 @@ def changes_summary(old: str, new: str) -> str:
     return f"+{added}/-{removed} dòng"
 
 
-def commit_edits(root: str, edits) -> None:
-    """edits: danh sách (đường dẫn, nội dung mới). Kiểm hết trước, rồi mới ghi."""
+def commit_edits(root: str, edits, by: str = "", force: bool = False) -> None:
+    """edits: danh sách (đường dẫn, nội dung mới). Kiểm hết trước, rồi mới ghi.
+
+    Trước khi ghi, hỏi sổ giữ tệp dùng chung: phiên khác đang giữ hoặc vừa ghi tệp
+    nào thì từ chối, trừ khi --force. Ghi xong thì giữ tệp lại và ghi vết vào sổ.
+    """
     contents = {}
     for path, new in edits:
         old = read_text(path)
         contents[path] = (old, new)
+    guard_writes(root, list(contents), by, force)
     where = backup_dir()
     for path, (old, new) in contents.items():
         snapshot(root, path, where)
         write_text(path, new)
         print(f"{os.path.relpath(path, root)}: {changes_summary(old, new)}")
+    summary = f"{len(contents)} tệp"
+    remember_write(root, list(contents), by, summary)
     print(f"đã sửa {len(contents)} tệp; bản cũ ở {where}")
 
 
@@ -151,7 +225,7 @@ def cmd_apply(root, args):
         for problem in problems:
             print("  " + problem, file=sys.stderr)
         return 1
-    commit_edits(root, [(path, text) for path, text in gathered.items()])
+    commit_edits(root, list(gathered.items()), caller_label(args), force_requested(args))
     return verify_paths(root, list(gathered))
 
 
@@ -198,7 +272,7 @@ def cmd_insert(root, args):
             sys.exit(f"--line phải trong 1..{len(lines)}")
     block = text if text.endswith("\n") else text + "\n"
     new = "".join(lines[:at]) + block + "".join(lines[at:])
-    commit_edits(root, [(target, new)])
+    commit_edits(root, [(target, new)], caller_label(args), force_requested(args))
     return verify_paths(root, [target])
 
 
@@ -226,14 +300,14 @@ def cmd_remove(root, args):
     while keep and keep[start - 1:start - 1 + 1] and keep[start - 1].strip() == "" \
             and start - 2 >= 0 and keep[start - 2].strip() == "":
         del keep[start - 1]
-    commit_edits(root, [(target, "".join(keep))])
+    commit_edits(root, [(target, "".join(keep))], caller_label(args), force_requested(args))
     return verify_paths(root, [target])
 
 
 # --- rename trong cả kho ------------------------------------------------------
 
 def cmd_rename(root, args):
-    names = [a for a in args if not a.startswith("--")]
+    names = positional(args)
     if len(names) < 2:
         sys.exit("cần TÊN_CŨ TÊN_MỚI")
     old, new = names[0], names[1]
@@ -270,41 +344,52 @@ def cmd_rename(root, args):
         print("(chạy lại với --apply để ghi)")
         return 0
     edits = [(path, pattern.sub(new, text)) for path, (text, _c) in touched.items()]
-    commit_edits(root, edits)
+    commit_edits(root, edits, caller_label(args), force_requested(args))
     return verify_paths(root, [path for path, _t in edits])
 
 
 # --- tệp ---------------------------------------------------------------------
 
 def cmd_move(root, args):
-    if len(args) < 2:
+    names = positional(args)
+    if len(names) < 2:
         sys.exit("cần SRC ĐÍCH")
-    source = inside(root, args[0])
-    target = inside(root, args[1])
+    source = inside(root, names[0])
+    target = inside(root, names[1])
     if not os.path.isfile(source):
-        sys.exit(f"không có tệp {args[0]}")
+        sys.exit(f"không có tệp {names[0]}")
     if os.path.exists(target):
-        sys.exit(f"đích đã tồn tại: {args[1]}")
+        sys.exit(f"đích đã tồn tại: {names[1]}")
+    by = caller_label(args)
+    guard_writes(root, [source, target], by, force_requested(args))
     os.makedirs(os.path.dirname(target), exist_ok=True)
     where = backup_dir()
     snapshot(root, source, where)
     os.rename(source, target)
+    claims = _load_claim_module()
+    claims.release(root, [source], by)
+    remember_write(root, [target], by, "di chuyển tệp")
     print(f"{os.path.relpath(source, root)} → {os.path.relpath(target, root)}")
     print("nhớ sửa mọi chỗ trỏ tới đường dẫn cũ (refs)")
     return 0
 
 
 def cmd_delete(root, args):
-    if not args:
+    names = positional(args)
+    if not names:
         sys.exit("cần đường dẫn tệp")
-    target = inside(root, args[0])
+    target = inside(root, names[0])
     if os.path.isdir(target):
         sys.exit("chỉ xoá tệp, không xoá thư mục")
     if not os.path.isfile(target):
-        sys.exit(f"không có tệp {args[0]}")
+        sys.exit(f"không có tệp {names[0]}")
+    by = caller_label(args)
+    guard_writes(root, [target], by, force_requested(args))
     where = backup_dir()
     snapshot(root, target, where)
     os.remove(target)
+    _load_claim_module().release(root, [target], by)
+    remember_write(root, [target], by, "xoá tệp")
     print(f"đã xoá {os.path.relpath(target, root)} (bản cũ ở {where})")
     return 0
 

@@ -5,10 +5,11 @@
 >
 > - Máy đang chạy **0.4.141** (gói rootless đã phát hành, đối chiếu checksum, cài và mở lại app).
 > - Việc đang sửa: **bộ công cụ code trên máy cho agent** — chỉ mục ký hiệu
->   (`Scripts/code-index.py`) và bộ sửa mã nhiều khối (`Scripts/code-edit.py`); hai
->   công cụ đã xong và đã thử trên máy, xem §9 và hai mục hướng dẫn bên dưới.
-> - Kế tiếp: dùng thử hai lệnh ấy trong một việc thật (thêm tính năng), rồi làm
->   việc 2 — cách ly để nhiều phiên cùng sửa mà không ghi đè nhau.
+>   (`Scripts/code-index.py`), bộ sửa mã nhiều khối (`Scripts/code-edit.py`), và sổ
+>   giữ tệp cho nhiều phiên (`Scripts/code-claim.py`). Cả ba đã xong và đã thử trên
+>   máy, xem §9 và ba mục hướng dẫn bên dưới.
+> - Kế tiếp: dùng thử trong một việc thật (thêm tính năng) để đo có nhanh–đúng hơn
+>   không; rồi việc 3 — bản đồ dự án kèm quy ước.
 > - Việc còn chờ Sếp: thử tạo ảnh trong một phiên chat có provider ảnh thật; lỗi cũ
 >   `hy4 flash free` bỏ ảnh vẫn chờ một tin nhắn kèm ảnh để kiểm riêng.
 > - Đọc nhanh: `file_grep` mẫu `^## 9\.` trong `CA_NHAN_HOA.md`, rồi đọc từ dòng đó
@@ -382,6 +383,34 @@ Kế hoạch cho `apply` là JSON, mỗi khối là một đoạn cũ → đoạ
 Quy tắc: `find` phải xuất hiện đúng `count` lần (mặc định 1) — lệch một khối thì
 không ghi gì cả, in ra khối nào lệch. `rename` mặc định chỉ xem trước; ghi bằng
 `--apply`. Mọi đường dẫn bị từ chối nếu ra ngoài kho; `delete` chỉ xoá tệp.
+
+## Nhiều phiên cùng sửa một dự án — sổ giữ tệp
+
+Hai phiên (phiên chính + phiên con) đều sửa trong **cùng một thư mục dự án**. Cùng
+đọc một tệp rồi cùng ghi thì bản sau xoá mất việc của bản trước mà không ai báo.
+`Scripts/code-claim.py` là sổ chung (nằm ngoài kho, ở `~/Documents/.apelin-tools/`)
+ghi ai đang giữ tệp nào:
+
+```bash
+python3 Scripts/code-claim.py claim <tệp>... --by NHÃN [--note "..."] [--ttl PHÚT]
+python3 Scripts/code-claim.py list                 # ai đang giữ gì
+python3 Scripts/code-claim.py release <tệp>... --by NHÃN   # hoặc --all
+python3 Scripts/code-claim.py check <tệp>... --by NHÃN
+python3 Scripts/code-claim.py sweep [--older PHÚT]
+python3 Scripts/code-claim.py journal -n 20        # vết sửa gần đây
+```
+
+`Scripts/code-edit.py` tự hỏi sổ trước mỗi lần ghi: tệp đang bị phiên khác giữ, hoặc
+vừa được phiên khác ghi trong 10 phút, thì **từ chối** (trừ `--force`); ghi xong thì
+tự giữ tệp và ghi một dòng vào sổ. Vì vậy **luôn truyền `--by NHÃN`** cho nó — hoặc
+đặt biến môi trường `APELIN_CLAIM_BY` — chứ để trống thì hai phiên dùng chung nhãn
+`phien-khong-ten` và không bảo vệ được nhau. Mỗi quyền giữ tự hết hạn (mặc định 45
+phút, `--ttl` để đổi) nên phiên chết giữa chừng không chặn người khác.
+
+Ranh giới phải biết: sổ chỉ chặn được những lần ghi đi qua `code-edit.py`. Ghi bằng
+đồ sửa tệp của chính Apelin không bị nó chặn — chỉ hiện ra sau đó ở `journal` và
+`list`. Cách làm việc: mỗi phiên một nhãn; khi mở phiên con thì **nói rõ phiên con
+sở hữu tệp nào**, và đừng để hai phiên cùng nhận một tệp.
 
 ## Build & verify
 
