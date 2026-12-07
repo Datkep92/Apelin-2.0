@@ -417,6 +417,23 @@ hợp nhất** từng tệp (tối đa 40 dòng) để soát ngay, nên lượng
   nguyên văn kèm mọi chỗ dùng và vài dòng quanh đó. Đọc cái này trước khi sửa một
   ký hiệu thay vì mở từng tệp.
 
+## Đo một phiên — biết sức đi đâu
+
+`python3 Scripts/session-meter.py [--session <id|latest>]` đọc nhật ký phiên
+(`~/Documents/wiki.qaq.apelin/sessions/<id>/events.jsonl`, **chỉ đọc**) rồi in: thời
+gian treo máy và thời gian làm liên tục, số tin nhắn → số lượt model, số lệnh theo
+loại kèm số lỗi, byte gửi vào/nhận về, token (mới gửi / đọc lại ngữ cảnh / sinh ra),
+ngữ cảnh đỉnh và hiện tại, số lần ngữ cảnh tụt mạnh. Thêm `--all --top N` để xếp
+hạng mọi phiên (~30 giây, đọc cả trăm MB nhật ký), `--json` cho máy đọc, `--messages`
+liệt kê tin nhắn của Sếp.
+
+Vì sao có: **chi phí thật của một phiên nằm ở ngữ cảnh bị đọc lại mỗi lượt**, không
+ở số lệnh. Mỗi lượt model phải đọc lại toàn bộ lịch sử trước đó, nên cùng một khối
+lượng việc, phiên nào đọc ít byte hơn thì nhanh và rẻ hơn — đây là thước đo để biết
+bộ công cụ có thật sự giúp. Đo 07/12: **297 phiên, tổng 1,48 tỉ token** ngữ cảnh đọc
+lại; riêng phiên làm ra bộ công cụ (19 tin nhắn, 343 lệnh, 3g19p làm liên tục) đọc
+lại **57,7M token**, ngữ cảnh đỉnh 469k rồi bị nén.
+
 ## Nhiều phiên cùng sửa một dự án — sổ giữ tệp
 
 Hai phiên (phiên chính + phiên con) đều sửa trong **cùng một thư mục dự án**. Cùng
