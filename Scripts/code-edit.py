@@ -15,6 +15,8 @@ Dùng:
     python3 Scripts/code-edit.py rename CŨ MỚI [--path THƯ_MỤC] [--apply]
     python3 Scripts/code-edit.py move SRC ĐÍCH
     python3 Scripts/code-edit.py delete TỆP
+    python3 Scripts/code-edit.py patch <tệp.diff|-> [--dry-run]   # áp bản vá hợp nhất
+    python3 Scripts/code-edit.py undo [SỐ] [--list] [--file TỆP]  # trả lại trước lần ghi
     python3 Scripts/code-edit.py parse TỆP...                 # chỉ kiểm cú pháp
 
 Kế hoạch cho `apply` là JSON:
@@ -31,8 +33,23 @@ khớp và nói rõ dòng đang có gì:
 `replace-body` thay trọn một khai báo (chữ ký + thân) bằng tên ký hiệu, không phải
 chép lại đoạn cũ; cần `--file` khi tên có ở nhiều tệp.
 
+`patch` áp một bản vá hợp nhất đọc từ tệp hoặc stdin: kiểm trước cho chắc (ưu tiên
+`git apply --check`, có đường dự phòng tự áp từng hunk), sao lưu hết tệp sẽ đổi rồi
+mới ghi; lệch thì không ghi gì và nói rõ tệp/hunk nào lệch. `--dry-run` chỉ xem trước.
+
+`undo [SỐ]` trả lại trạng thái trước lần ghi gần nhất (mặc định 1, `undo 3` là ba
+lần). `--list` liệt kê các bản sao lưu (thời điểm, số tệp, loại việc, nhãn phiên).
+Trước khi trả lại, chính trạng thái đang có cũng được sao lưu, nên lần undo đó lại
+hoàn tác được.
+
+Muốn trả lại **đúng một tệp** thay vì cả lượt ghi thì thêm `--file TỆP` (lặp được
+nhiều lần, hoặc ghi đường dẫn trần): `undo --file Scripts/code-edit.py` lấy bản cũ
+gần nhất *của riêng tệp đó*, dù lượt ghi mới nhất có đụng nhiều tệp khác. `undo 3`
+trả lại cả ba lượt gần nhất, còn `--file` chỉ trả lại phần của tệp được nêu.
+
 Sau khi ghi, mỗi tệp in một diff hợp nhất (tối đa 40 dòng) để đọc lại ngay.
-Sao lưu nằm ở ~/Documents/.apelin-tools/backups/<thời-điểm>/.
+Sao lưu nằm ở ~/Documents/.apelin-tools/backups/<thời-điểm>/, kèm một tệp
+`.apelin-meta.json` ghi nhãn phiên và loại việc cho `undo --list`.
 """
 
 import difflib
@@ -143,10 +160,18 @@ def inside(root: str, path: str) -> str:
     return full
 
 
-def backup_dir() -> str:
+META_NAME = ".apelin-meta.json"
+
+
+def backup_dir(meta=None) -> str:
+    """Tạo thư mục sao lưu mới cho một lần ghi. ``meta`` (nếu có) được ghi vào
+    ``.apelin-meta.json`` trong thư mục để ``undo --list`` đọc được nhãn và loại việc."""
     stamp = time.strftime("%Y%m%d-%H%M%S")
     path = os.path.join(TOOLS_DIR, "backups", f"{stamp}-{os.getpid()}")
     os.makedirs(path, exist_ok=True)
+    if meta:
+        with open(os.path.join(path, META_NAME), "w", encoding="utf-8") as handle:
+            json.dump(meta, handle, ensure_ascii=False)
     return path
 
 
@@ -205,21 +230,32 @@ def refresh_index(root: str) -> None:
         print(f"  (chưa cập nhật được chỉ mục: {error})", file=sys.stderr)
 
 
-def commit_edits(root: str, edits, by: str = "", force: bool = False) -> None:
+def commit_edits(root: str, edits, by: str = "", force: bool = False,
+                 kind: str = "edit", allow_create: bool = False) -> None:
     """edits: danh sách (đường dẫn, nội dung mới). Kiểm hết trước, rồi mới ghi.
 
     Trước khi ghi, hỏi sổ giữ tệp dùng chung: phiên khác đang giữ hoặc vừa ghi tệp
     nào thì từ chối, trừ khi --force. Ghi xong thì giữ tệp lại và ghi vết vào sổ.
+    ``kind`` chỉ là nhãn cho thư mục sao lưu (edit, patch, undo…). ``allow_create``
+    cho tạo tệp chưa có (undo khôi phục tệp đã bị xoá).
     """
     contents = {}
     for path, new in edits:
-        old = read_text(path)
+        if os.path.exists(path):
+            old = read_text(path)
+        elif allow_create:
+            old = ""
+        else:
+            old = read_text(path)  # báo lỗi thiếu tệp như trước
         contents[path] = (old, new)
     guard_writes(root, list(contents), by, force)
     before = parse_problems(root, list(contents))
-    where = backup_dir()
+    where = backup_dir({"by": by, "kind": kind})
     for path, (old, new) in contents.items():
-        snapshot(root, path, where)
+        if os.path.exists(path):
+            snapshot(root, path, where)
+        else:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
         write_text(path, new)
         print(f"{os.path.relpath(path, root)}: {changes_summary(old, new)}")
         print_diff(root, path, old, new)
@@ -544,6 +580,8 @@ def parse_problems(root, paths):
     binary = module.build()
     bad = set()
     for path in paths:
+        if not os.path.isfile(path):
+            continue
         result = subprocess.run([binary, path], capture_output=True, text=True)
         if "parse-error" in result.stderr or "grammar-mismatch" in result.stderr:
             bad.add(path)
@@ -571,6 +609,323 @@ def cmd_parse(root, args):
     return verify_paths(root, [inside(root, a) for a in args])
 
 
+# --- patch: áp một bản vá hợp nhất -------------------------------------------
+
+HUNK_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+
+
+def strip_prefix(path: str, levels: int) -> str:
+    """Bỏ ``levels`` tầng đầu của đường dẫn trong bản vá (a/ b/ → bỏ 1)."""
+    parts = path.split("/")
+    return "/".join(parts[levels:]) if len(parts) > levels else path
+
+
+def parse_unified_diff(text: str):
+    """Tách bản vá hợp nhất thành danh sách tệp, mỗi tệp có các hunk.
+
+    Mỗi tệp: {"old", "new", "hunks": [{"old_start", "old_count", "new_start",
+    "new_count", "body": [(loại, nội dung)]}]}, loại thuộc " ", "-", "+".
+    """
+    files, current = [], None
+    lines, i = text.splitlines(keepends=True), 0
+    while i < len(lines):
+        line = lines[i]
+        if line.startswith("--- "):
+            old = line[4:].rstrip("\n")
+            new = None
+            if i + 1 < len(lines) and lines[i + 1].startswith("+++ "):
+                new = lines[i + 1][4:].rstrip("\n")
+                i += 1
+            current = {"old": old, "new": new, "hunks": []}
+            files.append(current)
+            i += 1
+            continue
+        match = HUNK_RE.match(line)
+        if match and current is not None:
+            hunk = {
+                "old_start": int(match.group(1)),
+                "old_count": int(match.group(2) or "1"),
+                "new_start": int(match.group(3)),
+                "new_count": int(match.group(4) or "1"),
+                "body": [],
+            }
+            i += 1
+            seen_old = seen_new = 0
+            while i < len(lines) and (seen_old < hunk["old_count"]
+                                      or seen_new < hunk["new_count"]):
+                body_line = lines[i]
+                if body_line.startswith("\\"):
+                    i += 1  # "\ No newline at end of file" — bỏ qua
+                    continue
+                stripped = body_line.rstrip("\n")
+                if stripped.startswith("+"):
+                    hunk["body"].append(("+", stripped[1:]))
+                    seen_new += 1
+                elif stripped.startswith("-"):
+                    hunk["body"].append(("-", stripped[1:]))
+                    seen_old += 1
+                else:
+                    content = stripped[1:] if stripped.startswith(" ") else stripped
+                    hunk["body"].append((" ", content))
+                    seen_old += 1
+                    seen_new += 1
+                i += 1
+            current["hunks"].append(hunk)
+            continue
+        i += 1
+    return files
+
+
+def patch_file_target(root: str, filepatch):
+    """Đường dẫn tuyệt đối trong kho mà mảnh vá nhắm tới; None nếu không rõ."""
+    new = filepatch.get("new")
+    if not new or new == "/dev/null":
+        return None
+    raw = new.split("\t")[0].strip()
+    for levels in (1, 0):
+        candidate = strip_prefix(raw, levels)
+        full = norm(os.path.realpath(os.path.join(root, candidate)))
+        if full == root or full.startswith(root + os.sep):
+            if os.path.exists(full):
+                return full
+    return inside(root, os.path.join(root, strip_prefix(raw, 1)))  # tệp mới
+
+
+def apply_hunks(text: str, filepatch, label: str, problems: list):
+    """Áp từng hunk lên ``text``; trả về nội dung mới, hoặc None nếu có chỗ lệch."""
+    source = text.splitlines(keepends=True)
+    result, idx = [], 0
+    for number, hunk in enumerate(filepatch["hunks"], 1):
+        start = max(hunk["old_start"] - 1, 0)
+        if start < idx:
+            problems.append(f"{label}: hunk {number} chồng lên hunk trước")
+            return None
+        result.extend(source[idx:start])
+        idx = start
+        for kind, content in hunk["body"]:
+            if kind == "+":
+                result.append(content + "\n")
+                continue
+            current = source[idx].rstrip("\n") if idx < len(source) else None
+            if current is None or current != content:
+                found = "(hết tệp)" if current is None else repr(current)
+                problems.append(
+                    f"{label}: hunk {number} lệch ở dòng {idx + 1} — "
+                    f"đang có {found}, cần {content!r}")
+                return None
+            if kind == " ":
+                result.append(source[idx])
+            idx += 1
+    result.extend(source[idx:])
+    return "".join(result)
+
+
+def git_apply_check(root: str, patch_text: str):
+    """(đạt?, thông báo) của ``git apply --check``; None nếu máy không có git."""
+    git = shutil.which("git")
+    if not git:
+        return None
+    result = subprocess.run(
+        [git, "apply", "--check", "--whitespace=nowarn", "-"],
+        cwd=root, input=patch_text, capture_output=True, text=True)
+    return result.returncode == 0, (result.stderr or result.stdout).strip()
+
+
+def cmd_patch(root, args):
+    items = positional(args)
+    if not items:
+        sys.exit("cần tệp bản vá (hoặc '-' để đọc stdin)")
+    if items[0] == "-":
+        source = sys.stdin.read()
+    else:
+        # Tệp bản vá chỉ được ĐỌC, nên nó có thể nằm ngoài kho (ví dụ `git diff >
+        # /tmp/p.diff`); chỉ những tệp bản vá nhắm tới mới phải ở trong kho.
+        diff_path = norm(os.path.realpath(os.path.abspath(items[0])))
+        if not os.path.isfile(diff_path):
+            sys.exit(f"không thấy tệp bản vá: {items[0]}")
+        source = read_text(diff_path)
+    dry_run = "--dry-run" in args
+
+    files = parse_unified_diff(source)
+    if not files:
+        sys.exit("không đọc ra mảnh vá nào (bản vá hợp nhất rỗng?)")
+
+    gathered, problems = {}, []
+    for filepatch in files:
+        raw_new = (filepatch.get("new") or "").split("\t")[0].strip()
+        if raw_new == "/dev/null":
+            problems.append("bản vá xoá tệp — chưa hỗ trợ, dùng lệnh delete")
+            continue
+        target = patch_file_target(root, filepatch)
+        if target is None:
+            problems.append(f"không xác định được tệp cho mảnh vá {filepatch.get('old')}")
+            continue
+        rel = os.path.relpath(target, root)
+        old_raw = (filepatch.get("old") or "").split("\t")[0].strip()
+        if not os.path.exists(target) and old_raw != "/dev/null":
+            problems.append(f"{rel}: không có tệp để áp")
+            continue
+        text = read_text(target) if os.path.exists(target) else ""
+        new_text = apply_hunks(text, filepatch, rel, problems)
+        if new_text is not None:
+            gathered[target] = new_text
+
+    git_state = git_apply_check(root, source)
+    if problems:
+        print("không áp gì; bản vá không khớp:", file=sys.stderr)
+        for problem in problems:
+            print("  " + problem, file=sys.stderr)
+        if git_state is not None and git_state[0]:
+            print("  (git apply --check lại cho là khớp — kiểm lại đường dẫn trong bản vá)",
+                  file=sys.stderr)
+        elif git_state is not None and git_state[1]:
+            for line in git_state[1].splitlines()[:5]:
+                print("  git: " + line, file=sys.stderr)
+        return 1
+
+    if git_state is None:
+        print("(không có git; đã tự áp từng hunk để kiểm)")
+    elif not git_state[0]:
+        print("(git apply --check chưa đồng ý; tự áp từng hunk thì khớp — vẫn tiếp tục)")
+
+    if dry_run:
+        for target, new_text in gathered.items():
+            old = read_text(target) if os.path.exists(target) else ""
+            print(f"{os.path.relpath(target, root)}: {changes_summary(old, new_text)}")
+            print_diff(root, target, old, new_text)
+        print(f"--dry-run: sẽ áp {len(gathered)} tệp, chưa ghi gì")
+        return 0
+
+    return commit_edits(root, list(gathered.items()), caller_label(args),
+                        force_requested(args), kind="patch", allow_create=True)
+
+
+# --- undo: trả lại trạng thái trước lần ghi ----------------------------------
+
+def backup_meta(path: str) -> dict:
+    meta_path = os.path.join(path, META_NAME)
+    if not os.path.exists(meta_path):
+        return {}
+    try:
+        with open(meta_path, encoding="utf-8") as handle:
+            return json.load(handle)
+    except (OSError, ValueError):
+        return {}
+
+
+def backup_contents(path: str):
+    """Các tệp trong một thư mục sao lưu: (đường dẫn tương đối, đường dẫn tuyệt đối)."""
+    rows = []
+    for base, _dirs, names in os.walk(path):
+        for name in names:
+            full = os.path.join(base, name)
+            rel = os.path.relpath(full, path)
+            if rel == META_NAME:
+                continue
+            rows.append((rel, full))
+    return sorted(rows)
+
+
+def list_backups():
+    """Các thư mục sao lưu, mới nhất trước: (tên, đường dẫn, tệp, meta)."""
+    base = os.path.join(TOOLS_DIR, "backups")
+    if not os.path.isdir(base):
+        return []
+    rows = []
+    for name in os.listdir(base):
+        path = os.path.join(base, name)
+        if os.path.isdir(path):
+            rows.append((name, path, backup_contents(path), backup_meta(path)))
+    rows.sort(key=lambda row: row[0], reverse=True)
+    return rows
+
+
+def undo_targets(root, args):
+    """Tệp mà `undo` nên trả lại: từ `--file TỆP` (lặp được) và từ đối số trần
+    không phải số. Trả về đường dẫn tương đối đã chuẩn hoá, giữ thứ tự, bỏ trùng."""
+    raw = []
+    for index, item in enumerate(args):
+        if item == "--file" and index + 1 < len(args):
+            raw.append(args[index + 1])
+    raw.extend(item for item in positional(args) if not item.isdigit())
+    out = []
+    for item in raw:
+        rel = os.path.relpath(os.path.abspath(item), root) if os.path.isabs(item) else item
+        rel = norm(rel.replace(os.sep, "/"))
+        if rel.startswith("./"):
+            rel = rel[2:]
+        if rel not in out:
+            out.append(rel)
+    return out
+
+
+def cmd_undo(root, args):
+    by = caller_label(args)
+    rows = list_backups()
+    if "--list" in args:
+        if not rows:
+            print("chưa có bản sao lưu nào")
+            return 0
+        for name, _path, files, meta in rows:
+            kind = meta.get("kind") or "ghi"
+            label = meta.get("by") or "(không rõ)"
+            print(f"{name[:15]}  {len(files)} tệp  {kind}  {label}")
+        return 0
+
+    wanted = undo_targets(root, args)
+    if wanted:
+        chosen = []
+        for rel in wanted:
+            full = inside(root, os.path.join(root, rel))
+            picked = None
+            for name, _path, files, _meta in rows:          # mới nhất trước
+                match = next((src for entry, src in files if norm(entry) == rel), None)
+                if match:
+                    picked = (name, full, match)
+                    break
+            if picked:
+                chosen.append(picked)
+            else:
+                print(f"không có bản sao lưu nào chứa {rel}")
+        if not chosen:
+            return 0
+        edits = [(full, read_text(src)) for _name, full, src in chosen]
+        names = ", ".join(sorted({name for name, *_ in chosen}))
+        print(f"trả lại {len(edits)} tệp từ {names}")
+        return commit_edits(root, edits, by, force_requested(args),
+                            kind="undo", allow_create=True)
+
+    numbers = [item for item in positional(args) if item.isdigit()]
+    count = int(numbers[0]) if numbers else 1
+    if count < 1:
+        sys.exit("SỐ lần trả lại phải ≥ 1")
+    if not rows:
+        print("chưa có bản sao lưu nào để trả lại")
+        return 0
+    if count > len(rows):
+        print(f"chỉ có {len(rows)} bản sao lưu; trả lại hết")
+        count = len(rows)
+
+    chosen = rows[:count]                 # mới nhất trước
+    chosen_oldest = list(reversed(chosen))  # cũ nhất trước: bản cũ nhất thắng
+    target = {}
+    for name, _path, files, _meta in chosen_oldest:
+        for rel, src in files:
+            if rel not in target:
+                target[rel] = (src, name)
+
+    edits = [(inside(root, os.path.join(root, rel)), read_text(src))
+             for rel, (src, _name) in sorted(target.items())]
+    if not edits:
+        print("các bản sao lưu này không chứa tệp nào")
+        return 0
+
+    names = ", ".join(name for name, *_ in chosen)
+    print(f"trả lại {count} lần ghi ({names}) → {len(edits)} tệp")
+    return commit_edits(root, edits, by, force_requested(args),
+                        kind="undo", allow_create=True)
+
+
 COMMANDS = {
     "apply": cmd_apply,
     "insert": cmd_insert,
@@ -579,6 +934,8 @@ COMMANDS = {
     "rename": cmd_rename,
     "move": cmd_move,
     "delete": cmd_delete,
+    "patch": cmd_patch,
+    "undo": cmd_undo,
     "parse": cmd_parse,
 }
 

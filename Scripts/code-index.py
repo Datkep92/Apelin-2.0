@@ -47,7 +47,7 @@ SKIP_DIRS = {
     ".git", ".build", "build", "node_modules", "__pycache__",
     "DerivedData", ".swiftpm", "Pods",
 }
-SOURCE_EXT = {".swift", ".m", ".mm", ".h", ".c"}
+SOURCE_EXT = {".swift", ".m", ".mm", ".h", ".c", ".py"}
 # Mã sinh tự động của thư viện đóng gói sẵn: bốn tệp ngữ pháp tree-sitter mỗi tệp
 # vài MB, đọc rất lâu mà không có ký hiệu nào của dự án trong đó.
 SKIP_CONTAINS = ("/Runestone/Sources/TreeSitter",)
@@ -184,6 +184,50 @@ def cache_path(root: str) -> str:
     return os.path.join(TOOLS_DIR, f"idx-v3-{digest}.json")
 
 
+def python_symbols(path: str):
+    """Ký hiệu của một tệp Python: mỗi khai báo `def`/`class` kèm khối của nó.
+
+    tsidx chỉ hiểu Swift/ObjC/C, mà phần lớn bộ công cụ ở đây là script Python, nên
+    đọc tay. Mức chi tiết vừa đủ để `outline`, `defs`, `replace-body` và
+    `insert --after-symbol` dùng được: cấp tệp, phương thức trong lớp, và `def`
+    lồng trong `def` (đánh dấu cục bộ như tsidx làm với Swift).
+    """
+    try:
+        with open(path, encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+    except (OSError, UnicodeDecodeError):
+        return []
+    rows = []
+    for number, line in enumerate(lines):
+        stripped = line.lstrip()
+        match = re.match(r"(?:async\s+def|def|class)\s+(\w+)", stripped)
+        if not stripped or stripped.startswith("#") or not match:
+            continue
+        indent = len(line) - len(stripped)
+        kind = "class_declaration" if stripped.startswith("class") else "function_declaration"
+        container, container_kind = "", ""
+        for row in reversed(rows):
+            if row[0] <= number + 1 <= row[1]:
+                container, container_kind = row[5], row[2]
+                break
+        rows.append([number + 1, python_block_end(lines, number, indent),
+                     kind, container, container_kind, match.group(1)])
+    return rows
+
+
+def python_block_end(lines, start: int, indent: int) -> int:
+    """Dòng cuối (1-based) của khối mở ở ``start`` với thụt lề ``indent``."""
+    end = start
+    for offset in range(start + 1, len(lines)):
+        line = lines[offset]
+        if not line.strip():
+            continue
+        if len(line) - len(line.lstrip()) <= indent:
+            break
+        end = offset
+    return end + 1
+
+
 def parse_output(text: str):
     """Dòng TSV của tsidx → dict tệp -> danh sách ký hiệu."""
     per_file = {}
@@ -243,6 +287,8 @@ def _rebuild_index(root: str, quiet: bool = True, binary: str = None):
     removed = [p for p in index if p not in seen]
     for path in removed:
         del index[path]
+    py_changed = [path for path in changed if path.endswith(".py")]
+    changed = [path for path in changed if not path.endswith(".py")]
     chunk = 40
     batches = [changed[start:start + chunk] for start in range(0, len(changed), chunk)]
     def parse_batch(batch):
@@ -254,7 +300,11 @@ def _rebuild_index(root: str, quiet: bool = True, binary: str = None):
                     stat = os.stat(path)
                     index[path] = {"key": [stat.st_mtime, stat.st_size],
                                    "symbols": parsed.get(path, [])}
-    if changed or removed:
+    for path in py_changed:
+        stat = os.stat(path)
+        index[path] = {"key": [stat.st_mtime, stat.st_size],
+                       "symbols": python_symbols(path)}
+    if changed or removed or py_changed:
         os.makedirs(TOOLS_DIR, exist_ok=True)
         with open(cache, "w") as handle:
             json.dump(index, handle)

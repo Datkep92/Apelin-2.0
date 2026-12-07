@@ -339,10 +339,14 @@ manifest.json            the owngoal-packages entry
 ## Bộ công cụ code trên máy — dùng trước khi grep mù
 
 `Scripts/code-index.py` dựng chỉ mục ký hiệu (khai báo) cho toàn kho bằng
-tree-sitter đã đóng gói trong `Packages/Runestone` (Swift, ObjC, C). Lần đầu tự
-dựng + ký nhị phân rồi đọc cả kho (~2,5 phút); sau đó mỗi lệnh ~1 giây vì chỉ
-đọc lại tệp đã đổi. Nhị phân và chỉ mục nằm ngoài kho, ở
-`~/Documents/.apelin-tools/`.
+tree-sitter đã đóng gói trong `Packages/Runestone` (Swift, ObjC, C), và bằng bộ
+đọc tay cho **Python** (script của chính bộ công cụ): mỗi `def`/`class` kèm khối
+của nó, `def` lồng trong `def` tính là cục bộ nên ẩn mặc định. Nhờ vậy
+`insert --after-symbol`, `replace-body`, `remove`, `defs`, `refs` dùng được trên
+tệp `.py`, không chỉ tệp biên dịch. Lần đầu tự dựng + ký nhị phân rồi đọc cả kho
+(~2,5 phút); sau đó mỗi lệnh ~1 giây vì chỉ đọc lại tệp đã đổi. Nhị phân và chỉ
+mục nằm ngoài kho, ở `~/Documents/.apelin-tools/`. Đo 07/12: 1152 tệp, 38.503
+ký hiệu, lập lại cả kho 12,5 giây.
 
 ```bash
 python3 Scripts/code-index.py map [--depth 3]   # bản đồ thư mục, số tệp
@@ -385,8 +389,15 @@ python3 Scripts/code-edit.py remove --symbol TÊN [--file F]
 python3 Scripts/code-edit.py rename CŨ MỚI [--path THƯ_MỤC] [--apply]
 python3 Scripts/code-edit.py move SRC ĐÍCH
 python3 Scripts/code-edit.py delete TỆP
+python3 Scripts/code-edit.py patch <tệp.diff|-> [--dry-run]   # áp bản vá hợp nhất
+python3 Scripts/code-edit.py undo [SỐ] [--list] [--file TỆP]  # trả lại trước lần ghi
 python3 Scripts/code-edit.py parse TỆP...                 # chỉ kiểm cú pháp
 ```
+
+`undo --file TỆP` trả lại **đúng một tệp** — lấy bản cũ gần nhất của riêng tệp đó,
+kể cả khi lượt ghi mới nhất có đụng nhiều tệp; đối số trần (`undo Scripts/x.py`)
+cũng hiểu như vậy. `undo 3` thì trả lại cả ba lượt gần nhất. Chính trạng thái trước
+khi trả lại cũng được sao lưu, nên lần undo đó lại hoàn tác được.
 
 Kế hoạch cho `apply` là JSON, mỗi khối là một đoạn cũ → đoạn mới trong một tệp:
 
@@ -461,6 +472,26 @@ Ranh giới phải biết: sổ chỉ chặn được những lần ghi đi qua 
 đồ sửa tệp của chính Apelin không bị nó chặn — chỉ hiện ra sau đó ở `journal` và
 `list`. Cách làm việc: mỗi phiên một nhãn; khi mở phiên con thì **nói rõ phiên con
 sở hữu tệp nào**, và đừng để hai phiên cùng nhận một tệp.
+
+## Cửa sổ lệnh, chạy thử mã, đọc log CI
+
+Ba việc `shell_run` không làm được, mỗi việc một công cụ:
+
+- `Scripts/shell-session.py` — một bash sống dai giữ `cd`, `export` và tiến trình
+  nền giữa các lần gọi: `start [--cwd DIR]`, `run "<lệnh>"`, `status`, `stop`, và
+  `--name` để mở nhiều phiên. Dùng khi phải đặt biến rồi chạy nhiều lệnh liên
+  tiếp, hoặc cần một tiến trình sống tiếp sau khi lệnh trả về — trình chủ tự
+  `fork`+`setsid`, vì chỉ `nohup … &` thì chết ngay khi `shell_run` kết thúc.
+- `Scripts/run-snippet.py` — dịch bằng clang với SDK đã đăng ký, **ký `ldid` kèm
+  entitlements** (không ký thì `Killed: 9`) rồi chạy một đoạn C/ObjC/C++ trong
+  một lệnh: `run-snippet.py <tệp>`, `-e '<mã>' --lang c` để chạy thẳng, `--keep`
+  giữ tệp tạm.
+- `Scripts/ci-log.py` — tải log GitHub Actions qua `gh` và lọc còn vài chục dòng
+  quanh chỗ hỏng, cắt dấu thời gian, nói rõ đã bỏ bao nhiêu dòng: `--list`,
+  `--run ID`, `--job ID`, `--from-file log.txt`, `--stdin`, `--context N`,
+  `--warnings`. Đo 07/12: log 2.961 dòng còn 60 dòng, lộ đúng hai lỗi biên dịch.
+  `gh` thiếu hoặc chưa đăng nhập thì nó chỉ việc cần làm (Settings ▸ Git) chứ
+  không lỗi khó hiểu.
 
 ## Build & verify
 
