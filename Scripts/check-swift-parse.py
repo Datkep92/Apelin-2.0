@@ -15,6 +15,13 @@ script chép mã sang một tệp tạm và **bỏ dấu phẩy cuối dòng đ�
 chỉ đưa mã về dạng mà bản 5.9.2 hiểu được. Chỉ đụng dấu phẩy ở vị trí mã, không
 đụng chuỗi, chuỗi thô và chú thích.
 
+Trở ngại thứ hai: bản 5.9.2 cũng không nhận tên trong dấu huyền có khoảng trắng
+(`func \`một tên dài\`()`), đúng lối đặt tên của swift-testing; nó báo oan
+`expected identifier in function declaration`. Với những tên ấy script **đổi mọi
+khoảng trắng bên trong thành `_`** trong bản tạm. Vì chỉ chạy ở chế độ đọc cú
+pháp, tên đổi đi không ảnh hưởng việc kiểm; chỉ đụng dấu huyền ở vị trí mã, không
+đụng chuỗi, chuỗi thô và chú thích.
+
 Dùng:
     python3 Scripts/check-swift-parse.py <tệp>...
     python3 Scripts/check-swift-parse.py --typecheck --sdk <đường-dẫn> <tệp>...
@@ -51,11 +58,12 @@ def parse_args():
     return parser.parse_args()
 
 
-def strip_trailing_commas(source: str) -> str:
-    """Bỏ dấu phẩy cuối dòng đứng ngay trước `)` hoặc `]`.
+def normalize_for_parser(source: str) -> str:
+    """Đưa mã về dạng bản swiftc 5.9.2 đọc được, không đổi nghĩa.
 
-    Đi qua từng ký tự, sao chép nguyên chuỗi, chuỗi thô và chú thích; chỉ bỏ một
-    dấu phẩy ở vị trí mã khi ký tự không phải khoảng trắng kế tiếp là `)`/`]`.
+    Bỏ dấu phẩy cuối dòng đứng ngay trước `)`/`]`, và đổi khoảng trắng bên trong
+    tên nằm giữa hai dấu huyền thành `_`. Đi qua từng ký tự, sao chép nguyên
+    chuỗi, chuỗi thô và chú thích.
     """
     n = len(source)
     out = []
@@ -116,6 +124,17 @@ def strip_trailing_commas(source: str) -> str:
             i = j
             continue
 
+        if ch == "`":
+            end = source.find("`", i + 1)
+            if end < 0:
+                out.append(source[i:])
+                break
+            name = source[i + 1:end]
+            out.append("`" + "".join(
+                "_" if c.isspace() else c for c in name) + "`")
+            i = end + 1
+            continue
+
         if ch == ",":
             k = i + 1
             while k < n and source[k] in " \t\r\n":
@@ -137,7 +156,7 @@ def check_one(swiftc: str, path: str, args) -> list:
     with open(path, "r", encoding="utf-8", errors="replace") as handle:
         source = handle.read()
 
-    normalized = strip_trailing_commas(source)
+    normalized = normalize_for_parser(source)
     workdir = tempfile.mkdtemp(prefix="check-swift-parse-")
     try:
         temp_path = os.path.join(workdir, os.path.basename(path) or "file.swift")
