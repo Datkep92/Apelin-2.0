@@ -33,6 +33,7 @@ final class ComputersController: TableController {
         super.viewWillAppear(animated)
         link.onChange = { [weak self] in self?.reload() }
         link.start()
+        link.askForLocalNetwork()
         reload()
     }
 

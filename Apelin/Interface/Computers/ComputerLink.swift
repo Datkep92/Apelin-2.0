@@ -50,6 +50,12 @@ final class ComputerLink {
 
     private static let savedKey = "computers.saved"
 
+    /// Gọi lại mỗi lần màn hình Máy tính mở ra: iOS chỉ hỏi quyền mạng cục bộ
+    /// khi ứng dụng gửi một gói ra mạng, và chỉ hỏi khi chưa có quyết định.
+    func askForLocalNetwork() {
+        discovery.requestPermission()
+    }
+
     func start() {
         guard !started else { return }
         started = true

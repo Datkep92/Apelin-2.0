@@ -1,8 +1,16 @@
 import Foundation
+import os
 
 /// Nghe gói quảng bá của trợ thủ trên máy tính: UDP cổng 47779, mỗi gói là một
-/// vật thể JSON `{"apelin":"computer","id":…,"name":…,"port":…}`. Điện thoại
-/// không hỏi, chỉ nghe; máy tính nào im quá 12 giây thì rời danh sách.
+/// vật thể JSON `{"apelin":"computer","id":…,"name":…,"port":…}`. Máy tính nào
+/// im quá 12 giây thì rời danh sách.
+///
+/// iOS 14 trở đi chặn mọi gói từ mạng cục bộ tới một ứng dụng chưa được cấp
+/// quyền "mạng cục bộ", và một ứng dụng do trình quản lý gói cài đặt thì không
+/// bao giờ được hỏi — nên chỉ ngồi nghe là danh sách luôn trống, dù máy tính
+/// vẫn đang quảng bá. Bảng hỏi chỉ hiện khi ứng dụng *gửi* một gói ra mạng, nên
+/// `requestPermission()` gửi một gói dò nhỏ tới địa chỉ quảng bá: chưa quyết
+/// định thì iOS hỏi, đã có quyết định rồi thì im lặng.
 final class ComputerDiscovery {
     struct Found: Equatable {
         let id: String
@@ -16,6 +24,8 @@ final class ComputerDiscovery {
     /// Gọi trên hàng đợi chính.
     var onChange: (([Found]) -> Void)?
 
+    private let log = Logger(subsystem: "wiki.qaq.apelin", category: "computers")
+
     private let queue = DispatchQueue(label: "wiki.qaq.apelin.computer.discovery")
     private var source: DispatchSourceRead?
     private var descriptor: Int32 = -1
@@ -26,6 +36,7 @@ final class ComputerDiscovery {
 
     func start() {
         guard descriptor < 0 else { return }
+        requestPermission()
         let fd = socket(AF_INET, SOCK_DGRAM, 0)
         guard fd >= 0 else { return }
         var yes: Int32 = 1
@@ -56,6 +67,38 @@ final class ComputerDiscovery {
         sweep.setEventHandler { [weak self] in self?.prune() }
         sweep.resume()
         self.sweep = sweep
+    }
+
+    /// Gửi một gói dò nhỏ ra địa chỉ quảng bá để iOS hỏi quyền mạng cục bộ.
+    /// Không phá gì: gói mang `"apelin":"phone"` nên chính ứng dụng và trợ thủ
+    /// trên máy tính đều bỏ qua. Gọi lại mỗi lần màn hình Máy tính mở ra.
+    func requestPermission() {
+        queue.async { [weak self] in
+            let fd = socket(AF_INET, SOCK_DGRAM, 0)
+            guard fd >= 0 else { return }
+            defer { close(fd) }
+            var yes: Int32 = 1
+            setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &yes, socklen_t(MemoryLayout<Int32>.size))
+            var target = sockaddr_in()
+            target.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+            target.sin_family = sa_family_t(AF_INET)
+            target.sin_port = in_port_t(Self.port).bigEndian
+            target.sin_addr = in_addr(s_addr: inet_addr("255.255.255.255"))
+            let packet = Data(#"{"apelin":"phone","v":1}"#.utf8)
+            let sent = packet.withUnsafeBytes { bytes -> Int in
+                withUnsafePointer(to: &target) { pointer in
+                    pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                        sendto(fd, bytes.baseAddress, bytes.count, 0, $0,
+                               socklen_t(MemoryLayout<sockaddr_in>.size))
+                    }
+                }
+            }
+            if sent < 0 {
+                self?.log.error("probe to the local network refused: \(errno, privacy: .public)")
+            } else {
+                self?.log.notice("probe to the local network sent: \(sent, privacy: .public) bytes")
+            }
+        }
     }
 
     func stop() {

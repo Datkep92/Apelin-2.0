@@ -56,6 +56,13 @@
 	both; SKILL.md says why the `exception.files.*` path keys are not part of
 	that set.
 
+	`com.apple.developer.networking.multicast` is what lets the app put a
+	packet on a broadcast address: since iOS 14 a plain `sendto` to
+	255.255.255.255 is refused without it. The Computers screen sends such a
+	probe on purpose — iOS asks for the local-network permission only after an
+	outgoing packet, and an app that only ever listens is never asked, so the
+	computers' own broadcasts are dropped in silence and the list stays empty.
+
 	`com.apple.CommCenter.fine-grained` (`spi`, `data-allowed-write`) lets
 	the app read and open its own Wi-Fi and cellular data policy at launch
 	(`NetworkAccess`), which no prompt ever asks about for an app a package
@@ -92,6 +99,8 @@
 		<string>spi</string>
 		<string>data-allowed-write</string>
 	</array>
+	<key>com.apple.developer.networking.multicast</key>
+	<true/>
 	<key>com.apple.security.application-groups</key>
 	<array>
 		<string>group.wiki.qaq.apelin</string>
