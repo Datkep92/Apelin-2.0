@@ -258,7 +258,7 @@ def cmd_refs(root, args):
     if not args:
         sys.exit("thiếu tên ký hiệu")
     needle = args[0]
-    pattern = re.compile(r"(?<![\w.])" + re.escape(needle) + r"(?![\w])")
+    pattern = re.compile(r"(?<![\w])" + re.escape(needle) + r"(?![\w])")
     index = load_index(root)
     defs = set()
     for path, entry in index.items():

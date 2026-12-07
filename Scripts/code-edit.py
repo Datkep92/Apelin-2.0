@@ -176,6 +176,7 @@ def commit_edits(root: str, edits, by: str = "", force: bool = False) -> None:
         old = read_text(path)
         contents[path] = (old, new)
     guard_writes(root, list(contents), by, force)
+    before = parse_problems(root, list(contents))
     where = backup_dir()
     for path, (old, new) in contents.items():
         snapshot(root, path, where)
@@ -184,6 +185,15 @@ def commit_edits(root: str, edits, by: str = "", force: bool = False) -> None:
     summary = f"{len(contents)} tệp"
     remember_write(root, list(contents), by, summary)
     print(f"đã sửa {len(contents)} tệp; bản cũ ở {where}")
+    after = parse_problems(root, list(contents))
+    fresh = after - before
+    for path in sorted(after - fresh):
+        print(f"  (cú pháp tệp này vốn đã có chỗ ngữ pháp chưa hiểu: "
+              f"{os.path.relpath(path, root)} — không phải do lần sửa này)")
+    for path in sorted(fresh):
+        print(f"  ⚠ cú pháp MỚI có chỗ chưa hiểu sau khi sửa: "
+              f"{os.path.relpath(path, root)}", file=sys.stderr)
+    return 1 if fresh else 0
 
 
 # --- apply: nhiều khối trong một lần -----------------------------------------
@@ -225,8 +235,8 @@ def cmd_apply(root, args):
         for problem in problems:
             print("  " + problem, file=sys.stderr)
         return 1
-    commit_edits(root, list(gathered.items()), caller_label(args), force_requested(args))
-    return verify_paths(root, list(gathered))
+    return commit_edits(root, list(gathered.items()), caller_label(args),
+                        force_requested(args))
 
 
 # --- insert / remove theo ký hiệu --------------------------------------------
@@ -272,8 +282,8 @@ def cmd_insert(root, args):
             sys.exit(f"--line phải trong 1..{len(lines)}")
     block = text if text.endswith("\n") else text + "\n"
     new = "".join(lines[:at]) + block + "".join(lines[at:])
-    commit_edits(root, [(target, new)], caller_label(args), force_requested(args))
-    return verify_paths(root, [target])
+    return commit_edits(root, [(target, new)], caller_label(args),
+                        force_requested(args))
 
 
 def cmd_remove(root, args):
@@ -300,8 +310,8 @@ def cmd_remove(root, args):
     while keep and keep[start - 1:start - 1 + 1] and keep[start - 1].strip() == "" \
             and start - 2 >= 0 and keep[start - 2].strip() == "":
         del keep[start - 1]
-    commit_edits(root, [(target, "".join(keep))], caller_label(args), force_requested(args))
-    return verify_paths(root, [target])
+    return commit_edits(root, [(target, "".join(keep))], caller_label(args),
+                        force_requested(args))
 
 
 # --- rename trong cả kho ------------------------------------------------------
@@ -321,7 +331,7 @@ def cmd_rename(root, args):
             if os.path.abspath(r[0]).startswith(scope)]
     if not defs:
         sys.exit(f"không thấy khai báo nào tên {old} trong phạm vi đã chọn")
-    pattern = re.compile(r"(?<![\w.])" + re.escape(old) + r"(?![\w])")
+    pattern = re.compile(r"(?<![\w])" + re.escape(old) + r"(?![\w])")
     touched = {}
     for path in sorted(index):
         if not path.startswith(scope):
@@ -344,8 +354,7 @@ def cmd_rename(root, args):
         print("(chạy lại với --apply để ghi)")
         return 0
     edits = [(path, pattern.sub(new, text)) for path, (text, _c) in touched.items()]
-    commit_edits(root, edits, caller_label(args), force_requested(args))
-    return verify_paths(root, [path for path, _t in edits])
+    return commit_edits(root, edits, caller_label(args), force_requested(args))
 
 
 # --- tệp ---------------------------------------------------------------------
@@ -395,6 +404,18 @@ def cmd_delete(root, args):
 
 
 # --- kiểm cú pháp sau khi sửa -------------------------------------------------
+
+def parse_problems(root, paths):
+    """Tập tệp mà bộ đọc cú pháp thấy chưa hiểu — dùng để so trước/sau khi sửa."""
+    module = _load_index_module()
+    binary = module.build()
+    bad = set()
+    for path in paths:
+        result = subprocess.run([binary, path], capture_output=True, text=True)
+        if "parse-error" in result.stderr or "grammar-mismatch" in result.stderr:
+            bad.add(path)
+    return bad
+
 
 def verify_paths(root, paths):
     module = _load_index_module()

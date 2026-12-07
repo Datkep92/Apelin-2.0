@@ -358,6 +358,11 @@ Cách dùng cho đúng: `outline` một tệp lớn **trước** khi `file_read`
 đang sửa có phá chỗ khác không. Khai báo cục bộ trong thân hàm bị ẩn mặc định
 (`--locals` để xem). Sửa `Scripts/code-index/tsidx.c` thì nhị phân tự dựng lại.
 
+Đo lại hiệu quả (số lượt gọi và số byte phải đọc so với sửa tay): chạy
+`python3 Scripts/tool-bench.py` — nó lấy tệp mã thật, sao vào thư mục tạm, làm
+cùng một việc bằng ba cách rồi so kết quả; ba cách phải ra **giống hệt nhau**,
+không thì con số vô nghĩa.
+
 ## Bộ sửa mã nhiều chỗ — một lần gọi cho cả việc lớn
 
 `Scripts/code-edit.py` làm những việc mà sửa từng chỗ một không làm nổi: sửa
