@@ -33,6 +33,10 @@ final class ComputerLink {
         didSet { if saved != oldValue { changed() } }
     }
 
+    /// Lần cuối nối được với từng máy: máy vừa nối xong mà giờ im lặng thì chỉ
+    /// đang ngủ, còn lâu rồi mới nối được thì có thể đã tắt hẳn.
+    private(set) var lastConnected: [String: Date] = [:]
+
     /// Việc máy tính nhờ app làm, mới nhất ở cuối.
     private(set) var inbound: [String] = []
 
@@ -118,6 +122,7 @@ final class ComputerLink {
                 id: found.id,
                 name: answer["name"] as? String ?? found.name,
                 token: token,
+                mac: found.macs.first,
             )
             saved.removeAll { $0.id == computer.id }
             saved.append(computer)
@@ -173,6 +178,55 @@ final class ComputerLink {
         return try await channel.upload(path, data: data)
     }
 
+    // MARK: - Đánh thức và chống ngủ
+
+    /// Lưu địa chỉ MAC học được lúc máy đang thức — cần về sau để đánh thức.
+    private func learnMac(_ mac: String?, for id: String) {
+        guard let mac, !mac.isEmpty,
+              let index = saved.firstIndex(where: { $0.id == id }),
+              saved[index].mac != mac
+        else { return }
+        saved[index].mac = mac
+        save()
+    }
+
+    /// Địa chỉ của máy: máy vừa dò thấy thì dùng, không thì địa chỉ nhớ lần trước.
+    func address(of computer: SavedComputer) -> String? {
+        discovered.first { $0.id == computer.id }?.address
+            ?? defaults.string(forKey: Self.addressKey(computer.id))
+    }
+
+    /// MAC để đánh thức: bản mới nhất dò thấy, không thì bản đã lưu lúc nối.
+    private func mac(of computer: SavedComputer) -> String? {
+        discovered.first { $0.id == computer.id }?.macs.first ?? computer.mac
+    }
+
+    /// Máy có thể đang ngủ không: nó đã nối được trong 10 phút qua, hoặc đang
+    /// quảng bá trên mạng mà chưa nối được (trợ thủ chạy nhưng kênh chưa mở).
+    func maybeAsleep(_ computer: SavedComputer) -> Bool {
+        if discovered.contains(where: { $0.id == computer.id }) { return true }
+        guard let last = lastConnected[computer.id] else { return false }
+        return Date().timeIntervalSince(last) < 600
+    }
+
+    /// Gửi gói đánh thức. Trả về số gói đã gửi; 0 là máy này không gửi ra mạng được.
+    @discardableResult
+    func wake(_ computer: SavedComputer) -> Int {
+        guard let mac = mac(of: computer), let address = address(of: computer) else { return 0 }
+        return WakeOnLan.wake(mac: mac, address: address)
+    }
+
+    /// Bật hoặc tắt chống ngủ trên máy tính. Cần máy đang thức và đã nối.
+    func setKeepAwake(_ on: Bool) async throws {
+        let answer = on ? "on" : "off"
+        _ = try await channel.run(
+            "exec",
+            command: "\"%LOCALAPPDATA%\\Apelin\\ApelinAwake.cmd\" " + answer,
+            timeout: 60,
+            onOutput: { _ in },
+        )
+    }
+
     // MARK: - Private
 
     private static func addressKey(_ id: String) -> String {
@@ -222,6 +276,11 @@ final class ComputerLink {
                 }
                 defaults.set(host, forKey: Self.addressKey(computer.id))
                 state = .connected(answer["name"] as? String ?? computer.name)
+                lastConnected[computer.id] = Date()
+                learnMac(found?.macs.first ?? answer["macs"] as? String, for: computer.id)
+
+
+                changed()
             } catch {
                 state = .idle
             }

@@ -128,15 +128,86 @@ final class ComputersController: TableController {
         tableView.deselectRow(at: indexPath, animated: true)
         switch rows(in: section(at: indexPath.section))[indexPath.row] {
         case let .computer(computer):
-            guard link.state == .connected(computer.name) else {
-                link.reconnect()
-                return
+            if link.state == .connected(computer.name) {
+                navigationController?.pushViewController(ComputerWorkController(name: computer.name), animated: true)
+            } else {
+                choose(computer, at: indexPath)
             }
-            navigationController?.pushViewController(ComputerWorkController(name: computer.name), animated: true)
         case let .found(found):
             askForCode(for: found)
         case .hint:
             break
+        }
+    }
+
+    /// Máy đang không nối: chọn đánh thức máy, giữ máy không ngủ, hay mở ô lệnh.
+    /// Máy đang ngủ thì lệnh không tới được, nên đánh thức đứng đầu — nhưng máy
+    /// chỉ tỉnh khi BIOS và Windows đã cho phép, nên vẫn phải mở ô lệnh được.
+    private func choose(_ computer: SavedComputer, at indexPath: IndexPath) {
+        let alert = UIAlertController(
+            title: computer.name,
+            message: link.maybeAsleep(computer)
+                ? String(localized: "Not answering")
+                : nil,
+            preferredStyle: .actionSheet,
+        )
+        alert.addAction(UIAlertAction(title: String(localized: "Wake the Computer"), style: .default) { [weak self] _ in
+            self?.wake(computer)
+        })
+        alert.addAction(UIAlertAction(title: String(localized: "Keep the Computer Awake"), style: .default) { [weak self] _ in
+            self?.keepAwake(true, computer: computer)
+        })
+        alert.addAction(UIAlertAction(title: String(localized: "Stop Keeping Awake"), style: .default) { [weak self] _ in
+            self?.keepAwake(false, computer: computer)
+        })
+        alert.addAction(UIAlertAction(title: String(localized: "Open in Terminal"), style: .default) { [weak self] _ in
+            guard let self else { return }
+            self.link.reconnect()
+            self.navigationController?.pushViewController(
+                ComputerWorkController(name: computer.name),
+                animated: true,
+            )
+        })
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        if let popover = alert.popoverPresentationController {
+            popover.sourceView = tableView
+            popover.sourceRect = tableView.rectForRow(at: indexPath)
+        }
+        present(alert, animated: true)
+    }
+
+    private func wake(_ computer: SavedComputer) {
+        link.askForLocalNetwork()
+        let sent = link.wake(computer)
+        guard sent > 0 else {
+            show(ComputerError.notConnected)
+            return
+        }
+        let alert = UIAlertController(
+            title: String(localized: "Wake the Computer"),
+            message: String(localized: "Wake signal sent. If the screen stays dark, the computer cannot wake from Wi-Fi — allow it to wake in its BIOS."),
+            preferredStyle: .alert,
+        )
+        alert.addAction(UIAlertAction(title: String(localized: "Done"), style: .default))
+        present(alert, animated: true)
+    }
+
+    private func keepAwake(_ on: Bool, computer: SavedComputer) {
+        Task { @MainActor in
+            do {
+                try await link.setKeepAwake(on)
+                let alert = UIAlertController(
+                    title: on ? String(localized: "Keep Awake") : String(localized: "Stop Keeping Awake"),
+                    message: on
+                        ? String(localized: "Keeping the computer awake.")
+                        : String(localized: "Computer is awake again."),
+                    preferredStyle: .alert,
+                )
+                alert.addAction(UIAlertAction(title: String(localized: "Done"), style: .default))
+                present(alert, animated: true)
+            } catch {
+                show(error)
+            }
         }
     }
 

@@ -43,6 +43,23 @@ if (Test-Path -LiteralPath $DevFile) {
     } catch { }
 }
 
+# ---------- địa chỉ MAC của card đang dùng, để điện thoại đánh thức máy ----------
+function Get-MyMacs {
+    $list = New-Object System.Collections.ArrayList
+    try {
+        foreach ($ni in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
+            if ($ni.OperationalStatus -ne [System.Net.NetworkInformation.OperationalStatus]::Up) { continue }
+            if ($ni.NetworkInterfaceType -eq [System.Net.NetworkInformation.NetworkInterfaceType]::Loopback) { continue }
+            $mac = ($ni.GetPhysicalAddress().ToString())
+            if ($mac.Length -ne 12) { continue }
+            $parts = New-Object System.Collections.ArrayList
+            for ($i = 0; $i -lt 6; $i++) { [void]$parts.Add($mac.Substring($i * 2, 2)) }
+            [void]$list.Add(($parts -join '-'))
+        }
+    } catch { }
+    return $list
+}
+
 # ---------- hàm dùng chung (phiên chính) ----------
 function New-Code {
     return (Get-Random -Minimum 0 -Maximum 1000000).ToString('000000')
@@ -59,6 +76,7 @@ $S = @{
     Root        = $Root
     DevFile     = $DevFile
     Port        = $PortTcp
+    Macs        = Get-MyMacs
     Clients     = New-Object System.Collections.ArrayList
     PushPending = @{}
     Tasks       = @{}
@@ -817,7 +835,7 @@ try {
         if (($now - $LastBc).TotalSeconds -ge 2 -and $null -ne $Udp) {
             $packet = $null
             try {
-                $obj = [ordered]@{ apelin = 'computer'; v = 1; id = $S.Id; name = $S.Name; port = $PortTcp }
+                $obj = [ordered]@{ apelin = 'computer'; v = 1; id = $S.Id; name = $S.Name; port = $PortTcp; macs = @($S.Macs) }
                 $packet = [Text.Encoding]::UTF8.GetBytes(($obj | ConvertTo-Json -Compress))
             } catch { $packet = $null }
             if ($null -ne $packet) {

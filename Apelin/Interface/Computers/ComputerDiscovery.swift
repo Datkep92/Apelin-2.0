@@ -17,6 +17,8 @@ final class ComputerDiscovery {
         let name: String
         let port: UInt16
         let address: String
+        /// Card mạng của máy, trợ thủ gửi kèm từ bản 1.1. Máy tính cũ không có.
+        var macs: [String] = []
     }
 
     static let port: UInt16 = 47779
@@ -135,11 +137,13 @@ final class ComputerDiscovery {
         inet_ntop(AF_INET, &address, &host, socklen_t(host.count))
         let addressText = String(cString: host)
         let port = UInt16(truncatingIfNeeded: object["port"] as? Int ?? 47778)
+        let macs = (object["macs"] as? [String] ?? []).filter { $0.count == 12 || $0.count == 17 }
         found[id] = Found(
             id: id,
             name: object["name"] as? String ?? addressText,
             port: port == 0 ? 47778 : port,
             address: addressText,
+            macs: macs,
         )
         lastSeen[id] = Date()
         publish()

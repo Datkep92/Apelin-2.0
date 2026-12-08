@@ -6,6 +6,9 @@ struct SavedComputer: Codable, Equatable {
     var id: String
     var name: String
     var token: String
+    /// Địa chỉ MAC card mạng, học một lần lúc máy đang thức — cần để đánh thức
+    /// máy khi nó đã ngủ. Máy ghép đôi từ bản cũ chưa có, lần nối sau sẽ có.
+    var mac: String?
 }
 
 /// Một mục trong thư mục chia sẻ của máy tính.
