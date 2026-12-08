@@ -200,6 +200,43 @@ func checkModelCandidates() {
     let nothing = ModelRetryState(remaining: [], ordered: [], triedKeys: [], text: "")
     precondition(!nothing.canAskAgain(from: spareSelection), "no list and nothing left is no retry")
 
+    // A walk is built the way the runtime builds it — the key in hand kept at
+    // the front of its own list (`ModelCandidates.walkList`) — so one lap is
+    // every key once and the key that failed is the one a lap comes back to
+    // last. Leaving the key in hand out (the list `fallbackList` hands back)
+    // makes a twenty-key lap nineteen, and the key that failed the one place a
+    // lap could never return to.
+    let many = (1...20).map { account(.openAICompatible, "lap-\($0)", "https://lap.example/v1", ["m"]) }
+    let inHand = selection(many[0], "m")
+    let walk = ModelCandidates.walkList(
+        ModelCandidates.fallbackList(current: inHand, accounts: many).map(\.selection),
+        from: inHand,
+    )
+    precondition(walk.count == 20, "one lap is every key in the list: \(walk.count)")
+    precondition(walk.first?.retryKey == inHand.retryKey, "with the key in hand at its front")
+    precondition(Set(walk.map(\.retryKey)).count == 20, "and no key twice")
+    var ringed = ModelRetryState(
+        remaining: Array(walk.dropFirst()),
+        ordered: walk,
+        triedKeys: [inHand.retryKey],
+        text: "hi",
+    )
+    var sent: [String] = []
+    while let next = ringed.nextCandidate(readerAsked: false, now: now) {
+        sent.append(next.retryKey)
+        ringed.triedKeys.insert(next.retryKey)
+        ringed.remaining.removeAll { $0.retryKey == next.retryKey }
+    }
+    precondition(sent.count == 19, "the first lap sends every key but the one that failed: \(sent.count)")
+    precondition(Set(sent).count == 19, "each of them once, in its list's order")
+    precondition(sent == walk.dropFirst().map(\.retryKey), "in the list's own order, not jumping about: \(sent)")
+    ringed.lap(from: selection(many[19], "m"))
+    precondition(ringed.remaining.count == 20, "the next lap is all twenty again: \(ringed.remaining.count)")
+    precondition(
+        ringed.remaining.map(\.retryKey) == walk.map(\.retryKey),
+        "and the same twenty in the same order: \(ringed.remaining.map(\.retryKey))",
+    )
+
     // The reader's own switch seats the walk at the key they chose: that key is
     // the first this walk offers, and the one after it is next, rather than
     // where the key in hand had left off. What already failed stays failed.

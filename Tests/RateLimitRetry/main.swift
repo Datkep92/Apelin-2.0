@@ -80,6 +80,26 @@ require(
 )
 require(
     ModelRetryPolicy.step(
+        attempts: 18,
+        candidatesLeft: 1,
+        hasMessage: true,
+        isWorking: false,
+        budget: 20,
+    ) == .send,
+    "A walk's own lap is its budget: nineteen keys to try are all tried",
+)
+require(
+    ModelRetryPolicy.step(
+        attempts: 20,
+        candidatesLeft: 1,
+        hasMessage: true,
+        isWorking: false,
+        budget: 20,
+    ) == .leaveIt,
+    "and one lap's worth of automatic tries is where it stops",
+)
+require(
+    ModelRetryPolicy.step(
         attempts: ModelRetryPolicy.maximumRetries,
         candidatesLeft: 9,
         hasMessage: true,

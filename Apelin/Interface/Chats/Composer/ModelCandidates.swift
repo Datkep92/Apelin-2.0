@@ -63,10 +63,11 @@ extension ModelRetryState {
     /// in hand: the candidates after it, then the ones before it and round
     /// again. Reading it only moves where reading starts, so a walk halfway
     /// down the list reaches its top instead of stopping there, and a second
-    /// lap is the same list again. The chain's own key is not in `ordered`, so
-    /// from it the list reads as it is. A state written before the list was
-    /// kept, or a key in hand that is not one of them, answers the list
-    /// unchanged.
+    /// lap is the same list again. The walk's own list holds the key in hand
+    /// as its first place (`ModelCandidates.walkList`), so from it the ring
+    /// reads on with that key first and every other one after it, and a lap
+    /// reads the whole list. A state written before the list was kept, or a
+    /// key in hand that is not one of them, answers the list unchanged.
     func ring(from current: ComposerModelSelection?) -> [ComposerModelSelection] {
         guard let ordered, !ordered.isEmpty else { return remaining }
         return ModelCandidates.circular(ordered, from: current)
@@ -150,6 +151,23 @@ enum ModelCandidates {
         from current: ComposerModelSelection?,
     ) -> [ComposerModelSelection] {
         circular(list, from: current, key: { $0.retryKey })
+    }
+
+    /// A failure's walk built as a ring rather than a list that ends: the key
+    /// in hand at the front, then every other candidate in fallback order
+    /// after it. `candidates` comes from `fallbackList`, which leaves the key
+    /// in hand out; keeping it here is what makes one lap cover every key
+    /// once — with it left out, the walk's own list is one key short and the
+    /// key that failed is the one place a lap could never come back to.
+    /// `ordered` is what `lap(from:)` reads, so it holds the whole ring, the
+    /// key in hand included; `remaining` is the part still to send, which the
+    /// key in hand is not, since it has just failed.
+    static func walkList(
+        _ candidates: [ComposerModelSelection],
+        from current: ComposerModelSelection?,
+    ) -> [ComposerModelSelection] {
+        guard let current else { return candidates }
+        return [current] + candidates
     }
 
     /// Builds the fallback order starting after `current`. `current` itself is

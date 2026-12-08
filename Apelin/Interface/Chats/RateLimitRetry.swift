@@ -150,8 +150,13 @@ enum ModelRetryStep: Equatable {
 }
 
 enum ModelRetryPolicy {
-    /// How many times one message goes again on its own, before the reader
-    /// is the one to ask (`Retry` in the model bar).
+    /// How many times one message goes again on its own when the walk that
+    /// answers the failure has no list of its own to count (`ordered` absent,
+    /// as in a state written before it was kept). A walk with a list passes
+    /// its own length instead, so one automatic run is one lap of that list
+    /// rather than a fixed number of tries: with twenty keys the walk visits
+    /// all twenty before the reader's own Retry is what asks for the next lap.
+    /// (`Retry` in the model bar.)
     static let maximumRetries = 3
 
     /// Whether the kind of failure leaves an automatic retry to run at all.
@@ -185,7 +190,10 @@ enum ModelRetryPolicy {
     /// model to the run it starts, and one that joins a run under way keeps
     /// the model that run began with. `automatic` is false for a failure a
     /// candidate cannot answer (`ModelRetryPolicy.automatic(_:)`): the list
-    /// stays, and the reader's own Retry is what spends it.
+    /// stays, and the reader's own Retry is what spends it. `budget` is how
+    /// many automatic tries one message gets: a retry walk passes its own
+    /// list's length, so one automatic run is one lap of the walk,
+    /// `maximumRetries` when there is no list to count.
     static func step(
         attempts: Int,
         candidatesLeft: Int,
@@ -193,9 +201,10 @@ enum ModelRetryPolicy {
         isWorking: Bool,
         readerAsked: Bool = false,
         automatic: Bool = true,
+        budget: Int = maximumRetries,
     ) -> ModelRetryStep {
         guard hasMessage, candidatesLeft > 0 else { return .leaveIt }
-        guard readerAsked || (automatic && attempts < maximumRetries) else { return .leaveIt }
+        guard readerAsked || (automatic && attempts < budget) else { return .leaveIt }
         return isWorking ? .wait : .send
     }
 }

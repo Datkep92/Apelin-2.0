@@ -88,9 +88,10 @@ extension ChatRecord {
 /// model with a spent allowance, or a key the provider refused: the reader's
 /// message sent again with the next candidate of `ModelCandidates.fallbackList`
 /// — the same model on another configuration of the provider first, which is
-/// another key — at most `ModelRetryPolicy.maximumRetries` times on its own.
-/// Kept with the conversation so a relaunch remembers what is left of the list
-/// and how many tries were spent.
+/// another key — on its own down the walk's whole list once, one lap, and no
+/// further until the reader's own Retry asks for the next lap (`ModelRetryPolicy`
+/// `step`). Kept with the conversation so a relaunch remembers what is left of
+/// the list and how many tries were spent.
 struct ModelRetryState: Codable, Sendable, Equatable {
     /// Models left to try, in fallback order, the next one first: each is
     /// removed as it is sent. Empty means this walk has reached the end of the
@@ -98,9 +99,11 @@ struct ModelRetryState: Codable, Sendable, Equatable {
     /// hand (`ordered`), so the walk is a ring rather than a list that ends.
     var remaining: [ComposerModelSelection]
     /// The walk's own list as it was first built, the same candidates in the
-    /// same order: what going round again is read from (`ring(from:)`), seated
-    /// at the key in hand each time. Absent from a state written before it was
-    /// kept, and from a chain whose first list was empty.
+    /// same order, and the key in hand as its first place (`ModelCandidates`
+    /// `walkList`): what going round again is read from (`ring(from:)`), seated
+    /// at the key in hand each time, and what bounds one automatic run, which
+    /// is one lap of it. Absent from a state written before it was kept, and
+    /// from a chain whose first list was empty.
     var ordered: [ComposerModelSelection]?
     /// The keys (by `ComposerModelSelection.retryKey`) that have already
     /// failed in this lap. They are never tried again, even after their

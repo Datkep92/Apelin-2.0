@@ -1074,7 +1074,7 @@ final class ChatRuntime {
             let candidates = await fallbackCandidates(after: id)
             state = ModelRetryState(
                 remaining: candidates,
-                ordered: candidates,
+                ordered: ModelCandidates.walkList(candidates, from: current),
                 triedKeys: current.map { Set([$0.retryKey]) } ?? Set(),
                 text: "",
             )
@@ -1155,7 +1155,7 @@ final class ChatRuntime {
             guard let standing = records[id]?.retryState, standing.needsFreshWalk else { return }
             state = standing
             state.remaining = candidates
-            state.ordered = candidates
+            state.ordered = ModelCandidates.walkList(candidates, from: records[id]?.modelSelection)
             state.triedKeys = (records[id]?.modelSelection).map { Set([$0.retryKey]) } ?? []
         }
         var next = state.nextCandidate(readerAsked: asks)
@@ -1200,6 +1200,7 @@ final class ChatRuntime {
             isWorking: records[id]?.summary.isWorking ?? false,
             readerAsked: asks,
             automatic: state.kind.map(ModelRetryPolicy.automatic) ?? true,
+            budget: state.ordered?.count ?? ModelRetryPolicy.maximumRetries,
         )
         // The model that answered with nothing left spent carries the wait
         // the run it belongs to imposes: `follow` sends the next one when
