@@ -185,7 +185,7 @@ final class ComputersController: TableController {
         }
         let alert = UIAlertController(
             title: String(localized: "Wake the Computer"),
-            message: String(localized: "Wake signal sent. If the screen stays dark, the computer cannot wake from Wi-Fi — allow it to wake in its BIOS."),
+            message: String(localized: "Wake signal sent. If the screen stays dark, allow the computer to wake over Wi-Fi in its BIOS."),
             preferredStyle: .alert,
         )
         alert.addAction(UIAlertAction(title: String(localized: "Done"), style: .default))
@@ -197,7 +197,7 @@ final class ComputersController: TableController {
             do {
                 try await link.setKeepAwake(on)
                 let alert = UIAlertController(
-                    title: on ? String(localized: "Keep Awake") : String(localized: "Stop Keeping Awake"),
+                    title: on ? String(localized: "Keep the Computer Awake") : String(localized: "Stop Keeping Awake"),
                     message: on
                         ? String(localized: "Keeping the computer awake.")
                         : String(localized: "Computer is awake again."),
