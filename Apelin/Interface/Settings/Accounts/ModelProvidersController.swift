@@ -83,9 +83,11 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
     private var loader: Task<Void, Never>?
     private let search = UISearchController(searchResultsController: nil)
 
-    /// `+` adds another configuration of a provider that keeps several; the
-    /// menu is read each time it opens, in kwwk's order. A provider's own
-    /// sign-in is the row below, so this never has to come first.
+    /// `+` offers the services named in `ProviderPresets` first — an address
+    /// already known, so one tap — then another configuration of a provider
+    /// that keeps several; the menu is read each time it opens, in kwwk's
+    /// order. A provider's own sign-in is the row below, so this never has to
+    /// come first.
     private lazy var addButton: UIBarButtonItem = {
         let item = UIBarButtonItem(
             image: UIImage(systemName: "plus"),
@@ -107,13 +109,20 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
         }
     }
 
-    /// One action per such provider, titled by the provider itself.
+    /// The services offered by name first, then one action per provider that
+    /// keeps several configurations, titled by the provider itself.
     private func addActions() -> [UIMenuElement] {
-        addableProviders.map { provider in
+        let presets = ProviderPresets.all.map { preset in
+            UIAction(title: preset.name, subtitle: preset.address) { [weak self] _ in
+                self?.addConfiguration(preset)
+            }
+        }
+        let providers = addableProviders.map { provider in
             UIAction(title: provider.displayName, image: provider.icon) { [weak self] _ in
                 self?.addConfiguration(provider: provider)
             }
         }
+        return presets + providers
     }
 
     init() {
@@ -226,7 +235,7 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
             sections = listed.isEmpty ? [(.status, [.status(.noResults)])] : listed
         }
         dataSource.update(sections)
-        addButton.isEnabled = !addableProviders.isEmpty
+        addButton.isEnabled = !addableProviders.isEmpty || !ProviderPresets.all.isEmpty
     }
 
     /// The keys saved at one address, in the order the model picker sees them.
@@ -655,6 +664,19 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
             self?.load()
         }
         navigationController?.pushViewController(page, animated: true)
+    }
+
+    /// A preset already holds the two answers the alert below asks for, so
+    /// tapping it is the whole of naming the configuration; its keys are added
+    /// on the detail page it opens. A name the reader changed by hand is left
+    /// as it is, and the preset only fills in one that was never named.
+    private func addConfiguration(_ preset: ProviderPreset) {
+        let configuration = preset.configuration
+        if PendingConfigurations.name(for: configuration.storageID) == nil {
+            PendingConfigurations.save(preset.name, baseURL: preset.baseURL, for: configuration.storageID)
+        }
+        load()
+        open(configuration)
     }
 
     /// A new configuration is a name and a canonical Base URL first. Its keys
