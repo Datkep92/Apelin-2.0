@@ -408,18 +408,11 @@ public struct ToolHooks: Sendable {
 
     // MARK: - Helpers
 
-    private static let environment: [String: String] = {
-        var values: [String: String] = [:]
-        var entry = environ
-        while let item = entry?.pointee {
-            let text = String(cString: item)
-            if let index = text.firstIndex(of: "=") {
-                values[String(text[..<index])] = String(text[text.index(after: index)...])
-            }
-            entry = entry?.advanced(by: 1)
-        }
-        return values
-    }()
+    // FORK-PERSONALISATION: hook vòng đời công cụ (owner, 09/12/2026)
+    // The environment the app itself runs with: what a hook's shell inherits.
+    // Read through Foundation rather than walking C `environ`, whose pointer
+    // type differs between SDKs and does not build as an optional.
+    private static let environment: [String: String] = ProcessInfo.processInfo.environment
 
     private static func canonical(_ path: String) -> String? {
         if let real = CanonicalPath.resolve(path) { return real }
