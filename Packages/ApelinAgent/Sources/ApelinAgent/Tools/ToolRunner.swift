@@ -241,7 +241,7 @@ actor ToolRunner {
             )
         }
         let hostRefusal = "Apelin could not confirm that this command is one of your approved presets. Review it before running."
-        let evidence: ApprovalEvidence
+        var evidence: ApprovalEvidence
         switch policy.evaluate(facts, root: root) {
         case let .allow(allowed):
             evidence = allowed
@@ -249,6 +249,23 @@ actor ToolRunner {
             throw ToolDeniedError(message: "refused: \(reason)\(readOnlyNote(tool))")
         case let .ask(reason, detail):
             evidence = try await ask(reason, detail)
+        }
+        // FORK-PERSONALISATION: full-asks-nothing for a project file too
+        // (owner, 2026-12-09).
+        // Nothing goes into the project before the user has seen the change
+        // (owner, 2026-12-09): outside Full mode a write, a create or an edit
+        // is shown as its diff — the file, what it does to it, the lines
+        // added and removed — and nothing is written until it is agreed to.
+        // Declining writes nothing, and the tool answers the model that the
+        // user declined it. Full mode writes without asking, as it does for
+        // every other tool.
+        if policy.mode != .full, let change = ProjectFileTools(root: root).preview(for: tool, arguments: arguments) {
+            let word = switch change.action {
+            case .create: "Create"
+            case .write: "Replace"
+            case .edit: "Edit"
+            }
+            evidence = try await ask("\(word) \(change.path)?", .fileChange(change))
         }
         try cancellation?.throwIfCancelled()
 
@@ -345,7 +362,10 @@ actor ToolRunner {
     /// feedback, nor for a repository made on GitHub or an issue opened on
     /// one, nor for a project's deletion, which cannot be undone, nor for
     /// packages published to the user's package repository, nor for a use
-    /// of the screen while Ask Before Using the Screen is on.
+    /// of the screen while Ask Before Using the Screen is on, nor for a
+    /// change to a project file: that grant would be bound to the one file
+    /// and the one content it was given for, so it could never cover the
+    /// next edit, and each change is its own decision.
     static func allowsSessionScope(_ tool: InvocationFacts.Tool, detail: ApprovalDetail) -> Bool {
         switch tool {
         case .local(.packageRemove), .local(.gitPush), .local(.toolchainSetup), .local(.sdkImport),
@@ -359,7 +379,7 @@ actor ToolRunner {
         switch detail {
         case .gitSettings, .descriptionChanged, .toolchainSetup, .sdkImport, .otherProject, .externalBuild, .skillChange,
              .projectRename, .rootCommand, .feedback, .feedbackEdit, .repositoryCreate, .issueCreate, .projectDelete,
-             .packagePublish, .screenControl:
+             .packagePublish, .screenControl, .fileChange:
             return false
         case .none, .command, .packageRemoval, .gitPush:
             return true

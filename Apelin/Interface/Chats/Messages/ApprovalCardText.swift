@@ -4,8 +4,9 @@ import Foundation
 
 /// What a pending approval's card says under its title, from the session's
 /// `approvalRequested` and the call's own `toolCall`: why the agent made the
-/// call (its `reason`), why the gate asks, a changed description's diff,
-/// then the arguments by name (`ToolCallDetail`). A shell_run's argv reads
+/// call (its `reason`), why the gate asks, a changed description's diff, a
+/// change to a project file as the diff it would make, then the arguments by
+/// name (`ToolCallDetail`). A shell_run's argv reads
 /// as the command line (`CommandLineText`). For a command as root the red
 /// line on the card already says what the gate's sentence and the `root`
 /// argument would, so both are left out. Display only: the approval stays
@@ -16,12 +17,23 @@ enum ApprovalCardText {
         var title: String?
         var text: String
         var isCode = false
+        /// The change a call would make to a project file, drawn line by line
+        /// with what it adds in green and what it removes in red, rather than
+        /// as one block of code.
+        var isDiff = false
     }
 
     static func sections(_ payload: JSONValue?, title: String, callReason: String?) -> [Section] {
         let root = isRoot(payload)
         var result = [callReason, root ? nil : payload?["reason"]?.stringValue]
             .compactMap(\.self).filter { !$0.isEmpty }.map { Section(text: $0) }
+        // A change to a project file is shown as the change itself, under the
+        // lines it adds and removes — never as the call's arguments, which
+        // carry the file's whole text.
+        if let change = fileChange(payload) {
+            result.append(Section(title: change.counts, text: change.diff, isDiff: true))
+            return result
+        }
         if let diff = payload?["detail"]?["descriptionChanged"]?["diff"]?.stringValue, !diff.isEmpty {
             result.append(Section(text: diff, isCode: true))
         }
@@ -53,8 +65,28 @@ enum ApprovalCardText {
 
     private static let forcePushDetail = "forcePush"
 
+    /// FORK-PERSONALISATION: a project file's change is shown as a diff before
+    /// it is written (owner, 2026-12-09).
+    /// A change a call would make to a project file, as the session sends it
+    /// on a `fileChange` card: the file, what the call does to it, the lines
+    /// added and removed, and the change itself as a unified diff. Nil for
+    /// any other request, and for one with nothing to show.
+    static func fileChange(_ payload: JSONValue?) -> (path: String, action: String, counts: String, diff: String)? {
+        guard let detail = payload?["detail"]?["fileChange"],
+              let path = detail["path"]?.stringValue, !path.isEmpty,
+              let action = detail["action"]?.stringValue,
+              let counts = detail["counts"]?.stringValue,
+              let diff = detail["diff"]?.stringValue, !diff.isEmpty
+        else { return nil }
+        return (path, action, counts, diff)
+    }
+
     /// `callReason`: the reason the agent gave on the call's `toolCall`.
     static func detail(_ payload: JSONValue?, title: String, callReason: String?) -> String {
+        if let change = fileChange(payload) {
+            return [callReason, payload?["reason"]?.stringValue, change.counts, change.diff]
+                .compactMap(\.self).filter { !$0.isEmpty }.joined(separator: "\n\n")
+        }
         let root = isRoot(payload)
         let arguments = payload?["arguments"]?.stringValue.map {
             argumentsText($0, payload: payload, title: title, root: root)

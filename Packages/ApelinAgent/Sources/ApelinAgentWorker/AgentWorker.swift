@@ -847,6 +847,21 @@ actor EventRelay {
         // (AgentScreenRules).
         case let .screenControl(use):
             payload["detail"] = .object(screenDetail(use))
+        // FORK-PERSONALISATION: a project file's change is shown before it is
+        // written (owner, 2026-12-09).
+        // A change to a project file, as the card shows it before anything is
+        // written (owner, 2026-12-09): the file, what the call does to it,
+        // the lines added and removed, and the change as a diff the card
+        // draws with the added lines green and the removed ones red. The host
+        // never sees this one — a file tool writes in the worker — so it is
+        // only ever what the user is shown.
+        case let .fileChange(change):
+            payload["detail"] = .object(["fileChange": .object([
+                "path": .string(change.path),
+                "action": .string(change.action.rawValue),
+                "counts": .string(change.counts),
+                "diff": .string(change.diff),
+            ])])
         }
         return .object(payload)
     }

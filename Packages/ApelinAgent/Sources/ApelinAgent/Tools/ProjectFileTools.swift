@@ -101,6 +101,84 @@ struct ProjectFileTools: Sendable {
             + " sha256 \(Self.digest(written))\(backup)\n\(diff)"
     }
 
+    /// FORK-PERSONALISATION: the change a file write would make, read before
+    /// it is written (owner, 2026-12-09).
+    /// The change `writeFile`, `createFile` or `patchFile` would make, for
+    /// the card the user agrees to before anything is written: the same
+    /// diff the call reports once it goes through, computed from the same
+    /// file and the same arguments. Nil for every other tool, and for a call
+    /// that would be refused before it wrote anything anyway — a path out of
+    /// the project, a create whose file is already there, an edit whose
+    /// `old_text` does not occur — because that refusal is the tool's own
+    /// answer and not something to agree to. Reads only; writes nothing.
+    func preview(for tool: InvocationFacts.Tool, arguments: JSONValue) -> FileChangeApproval? {
+        guard let change = plannedChange(tool, arguments) else { return nil }
+        return FileChangeApproval(
+            path: change.path,
+            action: change.action,
+            counts: LineDiff.counts(old: change.old, new: change.new),
+            diff: LineDiff.unified(old: change.old, new: change.new, path: change.path),
+        )
+    }
+
+    /// What the three file tools would leave in the project, worked out the
+    /// way each of them works it out, so the preview and the write cannot
+    /// disagree: the file, whether it is created, replaced or edited, the
+    /// text it has now and the text it would have.
+    private func plannedChange(
+        _ tool: InvocationFacts.Tool,
+        _ arguments: JSONValue,
+    ) -> (action: FileChangeApproval.Action, path: String, old: String, new: String)? {
+        switch tool {
+        case .local(.fileWrite), .local(.fileCreate):
+            guard let path = arguments.argString("path"), let content = arguments.argString("content") else {
+                return nil
+            }
+            guard let target = try? root.resolveForWrite(path) else { return nil }
+            let relative = root.relative(target.finalPath)
+            guard target.exists else {
+                // A create of a file that is already there writes nothing:
+                // the tool answers that itself.
+                return tool == .local(.fileCreate) ? nil : (.create, relative, "", content)
+            }
+            if tool == .local(.fileCreate) { return nil }
+            return (.write, relative, fileText(target.finalPath), content)
+
+        case .local(.fileEdit):
+            guard let path = arguments.argString("path"), let oldText = arguments.argString("old_text"),
+                  let newText = arguments.argString("new_text"), !oldText.isEmpty
+            else { return nil }
+            guard let target = try? root.resolveForWrite(path), target.exists,
+                  let original = try? readText(target.finalPath)
+            else { return nil }
+            let replaceAll = arguments.argBool("replace_all") ?? false
+            let occurrences = original.components(separatedBy: oldText).count - 1
+            // No occurrence, or several without `replace_all`: the tool
+            // refuses and writes nothing.
+            guard occurrences > 0, occurrences == 1 || replaceAll else { return nil }
+            let updated: String
+            if replaceAll {
+                updated = original.replacingOccurrences(of: oldText, with: newText)
+            } else {
+                guard let range = original.range(of: oldText) else { return nil }
+                updated = original.replacingCharacters(in: range, with: newText)
+            }
+            return (.edit, root.relative(target.finalPath), original, updated)
+
+        default:
+            return nil
+        }
+    }
+
+    /// A file's text as a write reports it: the same bytes and the same
+    /// limit, decoded even when it is not text. A file that cannot be read
+    /// at all reads as empty, so a write over it is still shown — as every
+    /// line added — instead of going through unasked.
+    private func fileText(_ path: String) -> String {
+        guard let data = try? readData(path, limit: FileBackups.maxBytes) else { return "" }
+        return String(decoding: data, as: UTF8.self)
+    }
+
     /// Restores one of the copies a write kept. Without `backup`, the newest
     /// copy of `path`; the file as it is now is kept first, so a revert is
     /// itself a step back.

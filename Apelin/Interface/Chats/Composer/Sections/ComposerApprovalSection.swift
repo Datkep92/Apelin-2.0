@@ -118,7 +118,9 @@ final class ComposerApprovalSection: ComposerSectionView {
         let sections = message.approvalSections.isEmpty
             ? [ApprovalCardText.Section(text: message.approvalDetail)] : message.approvalSections
         for section in sections where !section.text.isEmpty {
-            if let title = section.title, !section.isCode {
+            // A diff's own title is the code block's caption below, so it is
+            // not drawn twice (owner, 2026-12-09).
+            if let title = section.title, !section.isCode, !section.isDiff {
                 let label = UILabel()
                 label.text = title
                 label.font = .preferredFont(forTextStyle: .callout)
@@ -128,20 +130,14 @@ final class ComposerApprovalSection: ComposerSectionView {
                 label.accessibilityTraits.insert(.header)
                 detailViews.append(label)
             }
-            if section.isCode {
-                let code = UITextView()
-                code.text = section.text
-                code.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .monospacedSystemFont(ofSize: 17, weight: .regular))
-                code.adjustsFontForContentSizeCategory = true
-                code.textColor = .label
-                code.backgroundColor = .clear
-                code.isEditable = false
-                code.isSelectable = true
-                code.isScrollEnabled = false
-                code.textContainerInset = UIEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
-                code.textContainer.lineFragmentPadding = 0
-                code.textContainer.lineBreakMode = .byCharWrapping
-                code.accessibilityLabel = section.title
+            if section.isCode || section.isDiff {
+                let code = Self.codeView()
+                if section.isDiff {
+                    code.attributedText = Self.diffText(section.text)
+                } else {
+                    code.text = section.text
+                    code.accessibilityLabel = section.title
+                }
                 detailViews.append(ApprovalCodeBlock(title: section.title, code: code))
             } else {
                 let label = UILabel()
@@ -155,6 +151,52 @@ final class ComposerApprovalSection: ComposerSectionView {
         }
         detailViews.forEach { textScroll.addSubview($0) }
         textScroll.contentOffset = .zero
+    }
+
+    /// A block of code on the card, monospaced and selectable, as tall as its
+    /// text: a diff of a project file's change fills it line by line.
+    private static func codeView() -> UITextView {
+        let code = UITextView()
+        code.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .monospacedSystemFont(ofSize: 17, weight: .regular))
+        code.adjustsFontForContentSizeCategory = true
+        code.textColor = .label
+        code.backgroundColor = .clear
+        code.isEditable = false
+        code.isSelectable = true
+        code.isScrollEnabled = false
+        code.textContainerInset = UIEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
+        code.textContainer.lineFragmentPadding = 0
+        code.textContainer.lineBreakMode = .byCharWrapping
+        return code
+    }
+
+    /// FORK-PERSONALISATION: a project file's change drawn line by line, added
+    /// green and removed red (owner, 2026-12-09).
+    /// The change a call would make to a project file, a line to a colour:
+    /// what it adds in green, what it removes in red, the file's own headers
+    /// in grey and a hunk header in cyan, as the Git diff screen draws them.
+    private static func diffText(_ diff: String) -> NSAttributedString {
+        let font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .monospacedSystemFont(ofSize: 17, weight: .regular))
+        let text = NSMutableAttributedString()
+        for line in diff.split(separator: "\n", omittingEmptySubsequences: false) {
+            let color: UIColor
+            if line.hasPrefix("+++") || line.hasPrefix("---") {
+                color = .secondaryLabel
+            } else if line.hasPrefix("+") {
+                color = .systemGreen
+            } else if line.hasPrefix("-") {
+                color = .systemRed
+            } else if line.hasPrefix("@@") {
+                color = .systemCyan
+            } else {
+                color = .label
+            }
+            text.append(NSAttributedString(string: String(line) + "\n", attributes: [
+                .font: font,
+                .foregroundColor: color,
+            ]))
+        }
+        return text
     }
 
     private func decide(_ decision: ApprovalDecision) {

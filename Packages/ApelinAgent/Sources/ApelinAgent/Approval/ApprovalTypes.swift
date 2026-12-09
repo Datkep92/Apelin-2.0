@@ -129,6 +129,44 @@ public enum ApprovalDetail: Sendable, Hashable, Codable {
     /// mode, never granted for the session; the host lets through only the
     /// call it names, once.
     case screenControl(ScreenControlApproval)
+    /// FORK-PERSONALISATION: a project file is shown as the change it would
+    /// make before it is written outside Full mode (owner, 2026-12-09).
+    /// A write, a create or an edit of a project file, shown as the change it
+    /// would make. Outside Full mode nothing is written
+    /// until the user agrees, and declining writes nothing at all.
+    case fileChange(FileChangeApproval)
+}
+
+/// The change one file tool is about to make: the file, what it does to it,
+/// the lines added and removed, and the change as the unified diff the tool
+/// reports once it runs. Only reads what the call would write to, and writes
+/// nothing.
+public struct FileChangeApproval: Sendable, Hashable, Codable {
+    public enum Action: String, Sendable, Hashable, Codable {
+        /// The file does not exist yet.
+        case create
+        /// The file exists and its whole content is replaced.
+        case write
+        /// The file exists and one piece of it is replaced.
+        case edit
+    }
+
+    /// Relative to the project root, as the file tools show a path.
+    public var path: String
+    public var action: Action
+    /// Lines added and removed, as `+a -b`: the `LineDiff.counts` the tool's
+    /// own result begins with.
+    public var counts: String
+    /// The changed hunk with three lines of context, in unified form, capped
+    /// as the tool's result caps it.
+    public var diff: String
+
+    public init(path: String, action: Action, counts: String, diff: String) {
+        self.path = path
+        self.action = action
+        self.counts = counts
+        self.diff = diff
+    }
 }
 
 /// What a card asks while Ask Before Using the Screen is on (owner,
