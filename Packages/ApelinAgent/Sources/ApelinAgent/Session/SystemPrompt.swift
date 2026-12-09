@@ -7,6 +7,7 @@ enum SystemPrompt {
     static let instructionFiles = ["AGENTS.md", "CLAUDE.md"]
     static let maxInstructionBytes = 32 * 1024
 
+    // FORK-PERSONALISATION: the prompt's skills list follows the project's kind (owner, 2026-12-09)
     static func make(
         project: ProjectIdentity,
         projectRoot: String,
@@ -16,6 +17,7 @@ enum SystemPrompt {
         buildSystem: ProjectBuildSystem = .apelin,
         memory: String = "",
         environment: String = "",
+        profile: ProjectProfile = ProjectProfile(audience: .applePlatform, summary: "a project whose kind is not yet known"),
     ) -> String {
         var sections: [String] = []
         sections.append("""
@@ -116,7 +118,7 @@ enum SystemPrompt {
                 .joined(separator: "\n")
             sections.append("# MCP servers\nTools named mcp__<server>__<tool> come from these servers and always ask in Strict mode:\n\(list)")
         }
-        let skillSection = SkillCatalog.promptSection(skills)
+        let skillSection = SkillCatalog.promptSection(skills, profile: profile)
         if !skillSection.isEmpty {
             sections.append(skillSection)
         }

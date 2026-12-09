@@ -17,6 +17,10 @@ public struct SkillDocument: Sendable, Hashable {
     /// A user skill's place in the skills folder, relative to it: what
     /// removing the skill takes away (`SkillCatalog.location`).
     public var location: String?
+    /// Which projects this skill's prompt listing belongs to; a user skill
+    /// is offered everywhere.
+    // FORK-PERSONALISATION: skills are offered per project kind (owner, 2026-12-09)
+    public var audience: SkillAudience
 
     public init(
         name: String,
@@ -26,6 +30,7 @@ public struct SkillDocument: Sendable, Hashable {
         directory: String? = nil,
         files: [String: String] = [:],
         location: String? = nil,
+        audience: SkillAudience = .everyProject,
     ) {
         self.name = name
         self.description = description
@@ -34,6 +39,7 @@ public struct SkillDocument: Sendable, Hashable {
         self.directory = directory
         self.files = files
         self.location = location
+        self.audience = audience
     }
 }
 
@@ -60,7 +66,14 @@ public struct SkillProblem: Sendable, Hashable, CustomStringConvertible {
 /// since the file tools cannot read outside the project.
 public enum SkillCatalog {
     public static func load(userDirectory: URL) -> (skills: [SkillDocument], diagnostics: [SkillProblem]) {
-        var skills = BuiltInSkills.all
+        // A built-in's audience comes from the label table; a user skill is
+        // offered everywhere.
+        // FORK-PERSONALISATION: a project is offered only its kind of skill (owner, 2026-12-09)
+        var skills = BuiltInSkills.all.map { skill -> SkillDocument in
+            var skill = skill
+            skill.audience = SkillScope.audience(for: skill.name)
+            return skill
+        }
         var names = Set(skills.map(\.name))
         let loaded = Skills.load(directories: [userDirectory.path], useIndex: false)
         let userRoot = userDirectory.standardizedFileURL.path
@@ -102,15 +115,20 @@ public enum SkillCatalog {
         return String(removed.path.dropFirst(prefix.count))
     }
 
-    static func promptSection(_ skills: [SkillDocument]) -> String {
-        guard !skills.isEmpty else { return "" }
+    /// The skills section of the prompt, listing only the skills whose
+    /// audience offers this project's, so a web project is not taught how to
+    /// sign entitlements.
+    // FORK-PERSONALISATION: the prompt lists only the project's kind of skill (owner, 2026-12-09)
+    static func promptSection(_ skills: [SkillDocument], profile: ProjectProfile) -> String {
+        let offered = skills.filter { $0.audience.offers(profile.audience) }
+        guard !offered.isEmpty else { return "" }
         var lines = [
             "# Skills",
             "Skills hold detailed instructions for particular tasks. When a task matches a skill's description, call apelin_skill_read with its name before you start, and follow it.",
             "",
             "<available_skills>",
         ]
-        for skill in skills {
+        for skill in offered {
             let source = skill.isUserSkill ? " source=\"user\"" : ""
             lines.append("<skill name=\"\(escape(skill.name))\"\(source)>\(escape(skill.description))</skill>")
         }

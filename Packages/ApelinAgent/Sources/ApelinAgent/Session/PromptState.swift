@@ -20,6 +20,10 @@ struct PromptState: Equatable {
     var memory: [MemoryRecord]?
     var environment: String
     var buildSystem: ProjectBuildSystem
+    /// What the project is, as far as the skills list goes: its kind decides
+    /// which skills the prompt lists.
+    // FORK-PERSONALISATION: skills are offered per project kind (owner, 2026-12-09)
+    var profile: ProjectProfile
 
     /// What a delta quotes of one memory body or skill description.
     static let maximumQuoted = 300
@@ -50,6 +54,7 @@ struct PromptState: Equatable {
             memory: memory?.records,
             environment: EnvironmentPrompt.section(inputs),
             buildSystem: ProjectBuildSystem.read(in: root),
+            profile: ProjectProfile.read(at: root.path),
         )
     }
 
@@ -63,6 +68,7 @@ struct PromptState: Equatable {
         case skills
         case memory
         case environment
+        case profile
 
         var whereToRead: String {
             switch self {
@@ -71,6 +77,7 @@ struct PromptState: Equatable {
             case .skills: "apelin_skill_list answers them"
             case .memory: "apelin_memory_list answers it"
             case .environment: "apelin_toolchain_list and apelin_sdk_list answer it"
+            case .profile: "list the project's top-level names with file_list"
             }
         }
     }
@@ -84,6 +91,7 @@ struct PromptState: Equatable {
                     : "build system: this project now builds from its apelin-project.json description."))
         }
         changes += instructionChanges(since: old.instructions).map { (.instructions, $0) }
+        changes += profileChanges(since: old.profile).map { (.profile, $0) }
         changes += skillChanges(since: old.skills).map { (.skills, $0) }
         changes += memoryChanges(since: old.memory).map { (.memory, $0) }
         changes += environmentChanges(since: old.environment).map { (.environment, $0) }
@@ -102,6 +110,11 @@ struct PromptState: Equatable {
             return ["project instructions: \(instructions.file) changed; read it with file_read and follow it."]
         }
         return ["project instructions: \(instructions.file) is now:\n" + instructions.text]
+    }
+
+    private func profileChanges(since old: ProjectProfile) -> [String] {
+        guard profile != old else { return [] }
+        return ["project kind: this project is now \(profile.summary); the skills list was taken for that kind, so skills newly offered are read with apelin_skill_read."]
     }
 
     private func skillChanges(since old: [SkillDocument]) -> [String] {

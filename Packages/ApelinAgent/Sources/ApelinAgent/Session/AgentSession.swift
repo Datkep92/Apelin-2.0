@@ -404,6 +404,9 @@ public actor AgentSession {
     /// the model as a delta in the next message's `<system-state>`, and
     /// the approval mode and the time are each message's.
     static func systemPrompt(_ configuration: AgentSessionConfiguration, root: ScopedRoot, state: PromptState) -> String {
+        // The profile decides which skills the prompt lists; PromptState.read
+        // reads it from the project root once per prompt.
+        // FORK-PERSONALISATION: a project is offered only its kind of skill (owner, 2026-12-09)
         SystemPrompt.make(
             project: configuration.project,
             projectRoot: root.path,
@@ -413,6 +416,7 @@ public actor AgentSession {
             buildSystem: state.buildSystem,
             memory: MemoryTools.prompt(state.memory),
             environment: state.environment,
+            profile: state.profile,
         )
     }
 
