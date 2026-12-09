@@ -61,6 +61,11 @@
 > A `global` memory may hold one short line pointing at a rule's home, never a
 > copy of it. Measure the store before saving and tidy past 75 % (§10);
 > never drop the communication style, the user's own rules, or §9.
+> **Phần nào nạp sẵn mỗi lượt.** Apelin chỉ đọc 32 KB đầu của tệp này.
+> Trong 32 KB ấy: khởi động nhanh, luật chung, **luật riêng của fork**,
+> hard rules, quyết định, bản đồ thư mục và bộ công cụ code. Mọi mục còn
+> lại (build, gói, bẫy, lịch sử giao diện, mô tả dài) nằm dưới mốc đó —
+> cần thì `file_grep '^## ' AGENTS.md` để thấy danh sách, rồi đọc đúng mục.
 
 ## Luật làm việc của Sếp
 
@@ -87,7 +92,66 @@ launchd job is a thin, authenticated proxy that launchd starts on demand, whatev
 must outlive the app with unbounded memory lives in a child launchd never
 sized, and nothing on the wire is a command. The child is `apelind-session`,
 the same executable in session mode; the workers are its children.
+## Fork personalisation — Datkep92 (2026-10-31)
 
+Repo này là fork của `owngoal-dev/Apelin`. Mọi việc với fork này — thêm chức
+năng, build, cài, phát hành — đi theo **`CA_NHAN_HOA.md` ở đầu repo**: đọc file
+đó trước khi làm bất cứ điều gì, và nó là sổ tay sống.
+
+Quy tắc ngắn của fork:
+- **Base luôn là upstream mới nhất:** `git fetch upstream main` rồi merge vào
+  `main`; **không** fetch/push tag upstream (tag `v...` làm `release.yml` của
+  fork phát hành nhầm). Khi conflict: giữ cá nhân hoá của fork, đặc biệt
+  `ModelProvidersController.swift` và `Localizable.xcstrings` (xem `0428636`).
+- **Khác upstream có chủ đích (2026-11-21, bảng 6.1 dòng 90):** dịch vụ nền
+  `apelind` được khởi động cùng máy và được launchd giữ chạy (`RunAtLoad` +
+  `KeepAlive` trong `Packaging/wiki.qaq.apelind.plist`), **không** theo chế độ
+  "on demand" của upstream. Mục đích: mở Apelin/chat ngay, không chờ lần chào
+  đầu. Đây là cá nhân hoá, phải giữ khi merge upstream. Dấu
+  `FORK-PERSONALISATION: persist-backend` trong plist và nhánh cho phép trong
+  `Makefile` (bản vá CI 0.4.81) cũng phải giữ; nếu mất dấu, CI đỏ ngay.
+- **Mọi chức năng mới hay bản vá (fix) phải kèm 1 dòng mới vào mục 6.1 của
+  `CA_NHAN_HOA.md`** (Ngày | Loại | Tóm tắt | Hash commit | Yêu cầu giữ lại),
+  ghi commit cùng lúc. Không ghi dòng nào thì chưa được coi là cá nhân hoá
+  chính thức, có thể bị merge sau đẩy mất.
+- **Luồng tự co giãn khi tìm logic/sửa lỗi (Sếp chốt 2026-11-25):** số luồng là hệ quả của việc và tải máy, không phải chỉ tiêu cố định. Việc nhỏ (một tệp, một dòng, suy luận tuần tự) làm thẳng một batch; việc lớn hơn thì mở các luồng đọc độc lập (logic, cú pháp/kiểm), gom **một bảng** gồm tệp, dòng, việc cần sửa và lệnh kiểm. Trước khi mở mới: dùng lại con rảnh, đóng con đã xong. Chạm trần triển khai của app (6 con/project, sâu 2) thì báo một dòng rồi đọc song song trong phiên hiện tại; không hỏi Sếp về số luồng. Có bảng rồi mới ghi: chia theo tệp, **mỗi tệp đúng một luồng ghi**, dùng mã phiên bản cũ; sửa chạm hai tệp gom về một luồng. Không ghi trước khi các luồng đọc xong; sau khi tất cả ghi xong chạy kiểm **một lượt** trên cây ổn định, không chạy riêng từng luồng, không build trước khi xong. Chi tiết ở skill `multi-agent-explore` và `sep-working-rules` mục 0b.
+- **Cổng kiểm song song:** `python3 Scripts/check-parallel.py` (hoặc
+  `make check-parallel`; CI dùng `TRANSLATIONS=1`) chạy các check độc lập cùng
+  lúc và in hết lỗi trong một báo cáo. `make check` vẫn là cổng chuẩn cuối.
+- **Build bằng CI GitHub**, không build trên máy này (không có `xcodebuild`):
+  push vào `main` → `ci.yml` (~20–27 phút, artifact `apelin-<full sha>`);
+  phát hành bằng tag `v...` của riêng fork → `release.yml`.
+- **Luật phát hành (Sếp đặt 2026-11-04): mỗi lần đẩy lên CI là tăng version.**
+  `bash Scripts/apply-version.sh <x.y.z> <build>` (không dùng `make set-version`:
+  máy này không có `/bin/bash`), kèm `Documents/Releases/<x.y.z>.md` viết trước
+  khi gắn tag. CI **xanh** → gắn tag `v<x.y.z>` để `release.yml` phát hành đúng
+  file CI đã kiểm → tải `wiki.qaq.apelin_<ver>_iphoneos-arm64.deb`, đối chiếu
+  `SHA256SUMS`, **cài lên máy ngay, không xin phép** (không hỏi trước khi cài
+  gói rootless từ release). CI **đỏ** — **hot test hoặc build bị lỗi giữa chừng
+  cũng coi như đỏ, không cần chờ CI hoàn tất**: đọc log job lỗi đầy đủ
+  (`gh api /repos/Datkep92/Apelin/actions/jobs/<jobid>/logs`), xác định gốc rễ,
+  sửa đồng bộ, đẩy lại CI ngay; sau đó theo dõi CI mới (và CI cũ nếu còn chạy)
+  cho đến xanh hoặc đỏ tiếp. Không dừng lại hỏi, không gộp nhiều lần sửa vào
+  một lượt chờ. Việc chỉ sửa tài liệu thì đi kèm lần đẩy mã sau đó, để không đốt
+  thêm số phiên bản.
+- **Cài đặt:** `icli pkg install <deb>` chạy bằng root (maintainer script
+  **không** chạy — để nguyên, `postinst` sẽ bootout `apelind`); sau đó
+  `icli app kill wiki.qaq.apelin --force` + `icli app launch wiki.qaq.apelin`.
+- **Push qua lệnh**, vì công cụ push của Apelin không tới repo ngoài dự án:
+  `TOK=$(gh auth token); B64=$(printf "x-access-token:%s" "$TOK" | base64 | tr -d "\n"); git -c "http.extraHeader=Authorization: Basic $B64" push origin main`
+- **Bẫy trên máy này:** mọi lệnh `gh` cần `TMPDIR=/tmp`; shell mặc định là
+  `dash` (bọc `bash -c`); `icli screen ocr` / `icli screen describe` hỏng — kiểm
+  tra giao diện bằng accessibility tree; chỉ gói `iphoneos-arm64` (máy này arm64).
+- Không force push, không đổi URL remote, không tự làm `.deb` bằng tay
+  (`dpkg-deb`, `ar`… ngoài CI là cấm).
+- **Nhật ký quá trình, không chỉ dòng bảng 6.1:** mỗi việc dài (nhiều bước,
+  nhiều file) phải có **ghi nhớ handoff** của Apelin (phạm vi dự án này) ghi rõ
+  mục tiêu, ràng buộc, file đụng tới, việc đã xong, việc kế tiếp và hash commit;
+  cập nhật lại sau mỗi mốc lớn, xong thì đóng (`status: done`). Việc dài hơn hạn
+  mức ghi nhớ thì viết file `.md` trong repo (`Documents/Plan/`) và để ghi nhớ
+  trỏ tới file. Nhờ vậy phiên sau, hay một model khác, đọc `AGENTS.md` +
+  `CA_NHAN_HOA.md` + ghi nhớ là hiểu đang làm gì, không cần người dùng kể lại.
+  Chi tiết ở `CA_NHAN_HOA.md` mục 8.
 ## Hard rules
 
 - **The checklist comes before the code.** `CHECKLIST.md` is every one-time
@@ -281,7 +345,6 @@ the same executable in session mode; the workers are its children.
   candidate. Pass every target's sources. `--delete-orphans` is opt-in and is
   for a single-target app only: with a root missing it takes live strings and
   all of their translations out in one commit.
-
 ## Decisions
 
 The full, verbatim record of the one-time decisions is now in
@@ -290,7 +353,6 @@ The full, verbatim record of the one-time decisions is now in
 only when a decision's detail matters — the wire, process layout, the SDK tier,
 product, agent sessions, signing, localisation and so on. Older notes pointing
 at the old heading mean that file.
-
 ## Layout
 
 ```
@@ -340,7 +402,6 @@ Documents/               Icon/ (the .icon source, in no target), Site/ (Pages), 
                          Schemas/
 manifest.json            the owngoal-packages entry
 ```
-
 ## Bộ công cụ code trên máy — dùng trước khi grep mù
 
 `Scripts/code-index.py` dựng chỉ mục ký hiệu (khai báo) cho toàn kho bằng
@@ -378,7 +439,6 @@ vài MB đó làm mỗi lần lập chỉ mục chậm gấp sáu.
 `python3 Scripts/tool-bench.py` — nó lấy tệp mã thật, sao vào thư mục tạm, làm
 cùng một việc bằng ba cách rồi so kết quả; ba cách phải ra **giống hệt nhau**,
 không thì con số vô nghĩa.
-
 ## Bộ sửa mã nhiều chỗ — một lần gọi cho cả việc lớn
 
 `Scripts/code-edit.py` làm những việc mà sửa từng chỗ một không làm nổi: sửa
@@ -420,7 +480,6 @@ thụt lề khác, lệch thì từ chối và nói dòng đang có gì), và
 `replace-body --symbol TÊN [--file F] --text "…"` — thay trọn một khai báo mà không
 phải chép lại đoạn cũ, dùng số dòng lấy từ chỉ mục. Sau mỗi lần ghi nó in **diff
 hợp nhất** từng tệp (tối đa 40 dòng) để soát ngay, nên lượng in ra nhiều hơn trước.
-
 ## Kiểm nhanh theo tệp và gói ngữ cảnh
 
 - `python3 Scripts/code-check.py <tệp>...` chạy **đúng cổng liên quan** cho những
@@ -432,7 +491,6 @@ hợp nhất** từng tệp (tối đa 40 dòng) để soát ngay, nên lượng
 - `python3 Scripts/code-context.py <tên-ký-hiệu>` in **gói ngữ cảnh**: khai báo
   nguyên văn kèm mọi chỗ dùng và vài dòng quanh đó. Đọc cái này trước khi sửa một
   ký hiệu thay vì mở từng tệp.
-
 ## Nghiệm thu một lần — `verify.py`
 
 `python3 Scripts/verify.py <tệp>...` gói hai bước luôn đi cùng nhau: **kiểm** rồi
@@ -461,7 +519,6 @@ vào **một lần** gọi nên không chậm thêm; `code-edit.py` báo lỗi t
 trả mã lỗi. Lọc trước khi dịch (`Scripts/check-swift-parse.py`) để 5.9.2 không báo
 sai những cú pháp nó chưa biết — tên hàm trong dấu huyền có khoảng trắng kiểu
 swift-testing là một ví dụ; tệp hỏng thật vẫn bị bắt.
-
 ## Đo một phiên — biết sức đi đâu
 
 `python3 Scripts/session-meter.py [--session <id|latest>]` đọc nhật ký phiên
@@ -478,7 +535,6 @@ lượng việc, phiên nào đọc ít byte hơn thì nhanh và rẻ hơn — �
 bộ công cụ có thật sự giúp. Đo 07/12: **297 phiên, tổng 1,48 tỉ token** ngữ cảnh đọc
 lại; riêng phiên làm ra bộ công cụ (19 tin nhắn, 343 lệnh, 3g19p làm liên tục) đọc
 lại **57,7M token**, ngữ cảnh đỉnh 469k rồi bị nén.
-
 ## Nhiều phiên cùng sửa một dự án — sổ giữ tệp
 
 Hai phiên (phiên chính + phiên con) đều sửa trong **cùng một thư mục dự án**. Cùng
@@ -506,7 +562,6 @@ Ranh giới phải biết: sổ chỉ chặn được những lần ghi đi qua 
 đồ sửa tệp của chính Apelin không bị nó chặn — chỉ hiện ra sau đó ở `journal` và
 `list`. Cách làm việc: mỗi phiên một nhãn; khi mở phiên con thì **nói rõ phiên con
 sở hữu tệp nào**, và đừng để hai phiên cùng nhận một tệp.
-
 ## Cửa sổ lệnh, chạy thử mã, đọc log CI
 
 Ba việc `shell_run` không làm được, mỗi việc một công cụ:
@@ -526,7 +581,6 @@ Ba việc `shell_run` không làm được, mỗi việc một công cụ:
   `--warnings`. Đo 07/12: log 2.961 dòng còn 60 dòng, lộ đúng hai lỗi biên dịch.
   `gh` thiếu hoặc chưa đăng nhập thì nó chỉ việc cần làm (Settings ▸ Git) chứ
   không lỗi khó hiểu.
-
 ## Build & verify
 
 - **Finish every round** (owner, 2026-10-21): use `code-clarity` for code
@@ -578,7 +632,6 @@ Ba việc `shell_run` không làm được, mỗi việc một công cụ:
 Give every parallel worker its own `DERIVED_DATA=/private/tmp/<name>` — spelled
 `/private/tmp`, never `/tmp`, or a package manifest that strips its own
 checkout path finds no headers.
-
 ## Package Pages
 
 Every deb's control names its package manager icon (`Icon:`), served from
@@ -623,7 +676,6 @@ from the record rather than from disk. After installing by hand, run
 SpringBoard has to read it again. When a plist or entitlement change "does not
 take", check the record's `CFBundleVersion` against the bundle's before
 anything else.
-
 ## Where things get tested
 
 The Mac harness first (`make harness`: host tests on the Mac, no simulator);
@@ -648,7 +700,6 @@ or the fold: those take Xcode 27.1's Device Hub or a device.
 What has run on a device so far, and what is still to run, is
 `Documents/Research/Device-Validation.md`; keep it current rather than
 adding a dated record beside it.
-
 ## Gotchas that bit us
 
 - **A package resource bundle beside a tool.** KWWKAI reads its model
@@ -761,7 +812,6 @@ adding a dated record beside it.
   app, with `com.apple.CommCenter.fine-grained` `spi` and
   `data-allowed-write`, which the packager requires.
 
-
 ## Live chat and project UI (2026-10-21)
 
 - `ChatRuntime` keeps one reader per live session while the user switches pages. It persists ordered host events and reattaches after the saved cursor. A save that fails (a full disk, a folder it cannot write) leaves the conversation running in memory: `StorageWarning` says so once — "Storage Almost Full" when less than 512 MB is free, else the error — and not again until a save gets through; the unsaved conversations are written with the next save that works and on every return to the foreground, and the same notice comes at launch or on return when free space is already under 512 MB. Sending text never needs the disk; only attachments are staged. A stopped host can reopen the persisted session ID; the host and worker refuse a different workspace identity. A reopened session comes back as a new task that replays the whole history, renumbered and newly timed, before anything new; the conversation keeps the events it has and reads past that replay (`ChatRecord.reopen(as:)`, `SessionReplay`, saved with the record) to the first user message or compaction it has not seen (Compact… reopens a stopped session with no message after it), or to the task's own end, so the rows on screen stay as they are. A terminal `state` is never read as the replay (the worker replays only the states an approval sets), so a task that stops before catching up (its worker died, the host stopped, a second open failed) ends the turn as a first task does. A conversation an earlier version saved with its cursor past that end takes it again when an attach answers `finished` while its transcript still runs a turn (`ChatRecord.missedEnd`, `takeMissedEnd`): that one event, read again from just before the task's last seq; the row stops working even when it cannot be read. Never empty the events for a new task: the list would collapse to the message being sent and land at the top of the history when the replay came back. Rows are numbered by their event's position, not its seq, since a reopened task's numbering starts again. Stop calls `agentAbort`; approval buttons call `agentApprove` and wait for the authoritative resolved event.
@@ -774,7 +824,6 @@ adding a dated record beside it.
 - `ProjectPickerController` lists real projects; `NewProjectController` chooses a catalog template, using its default parameters and calls `projectCreate`. Settings includes a read-only Templates catalog with single-line names with source-file byte counts at the trailing edge, no subtitles and no disclosure navigation. The built-in `wiki.qaq.apelin.workspace/empty` template creates only a workspace identity manifest, atomically and without SDK/toolchain requirements. It supplies no build or install baseline; a build requires a real build description.
 
 - Templates are a single read-only release catalog, with additions and corrections submitted as repository pull requests. There is no create/delete action or separate user template library. `make template-archive` validates and reproducibly packs sources, support files and licenses as `Apelin_<version>_Templates.tar.zst`; CI records its checksum and Release publishes that exact artifact without rebuilding. The command-line tool templates' `Tool.entitlements` carry the app templates' GPU and IOSurface IOKit user-client list under both keys from `wiki.qaq.apelin.dev.cli` 0.1.1 (owner, 2026-10-29; `make check` holds the app's entitlements and every app and cli template's to `Scripts/check-gpu-entitlements.py`, while a tweak or preference bundle, a library, runs with its host process's), and a project keeps the entitlements its template wrote, so a cli project made from 0.1.0 has no list until one is added, a build description change Strict reviews. Every template writes its extension's package manager icon on Pages, `https://owngoal-dev.github.io/Apelin/icons/<extension id>.png`, as `package.icon` (owner, 2026-10-29; app and tweak 0.1.1, cli and preferences 0.1.2), which the build writes as the deb's `Icon`, so a package manager shows it beside the installed package and in the user's package repository; the user keeps it or names their own https image, a packaging description change Strict reviews. It is not an app's own icon, nor a Settings row's: the preference bundle template carries that one in its bundle from `wiki.qaq.apelin.dev.preferences` 0.1.3 (owner, 2026-10-30, issue #19), `Resources/icon.png` with its @2x and @3x at 29 points, the extension's plate scaled from the `ProjectIconPreferences` image set, named by the PreferenceLoader entry's `icon`, for the developer to replace. A project made before has none and keeps its digests.
-
 
 ## Project display names and external project actions
 
@@ -1293,7 +1342,6 @@ requests (`AnthropicProvider.swift`, `OpenAIResponsesProvider.swift`) are
 encoded without sorted keys, so they probably miss the conversation's cache.
 The device check is `Documents/Research/Device-Validation.md` ▸ Still to run
 ▸ Prompt caching.
-
 ## Long-term agent memory
 
 `MemoryStore` in ApelinCore owns `memories.json` and `memories.lock` directly
@@ -1338,7 +1386,6 @@ maintain only durable useful facts, avoid secrets and transient conversation,
 and not recreate user-deleted facts from older context. Cross-session memory
 is separate from transcript recovery and user skills; kwwk model selection and
 compaction defaults are unchanged.
-
 ## Table updates
 
 The app's UIKit tables use diffable data sources. `TableDataSource` keeps stable
@@ -1361,7 +1408,6 @@ the memories' and the task log's raw diffable sources included, goes through
 both. Form fields and task-stage cells keep their existing views. The sidebar
 updates for changed titles, activity or order, rather than each streamed text
 fragment. The chat's ListViewKit keeps its own update mechanism.
-
 ## Widgets, the Live Activity and `apelin://` links (2026-10-22)
 
 - **Links.** `apelin://conversation/<id>` opens a conversation: `<id>` is its
@@ -1446,64 +1492,3 @@ fragment. The chat's ListViewKit keeps its own update mechanism.
   signs it with `Packaging/ApelinWidgets.entitlements` and reads them back;
   `install-device.sh --app` signs it too, and the rpath check takes an
   `.appex` as its own `@executable_path`.
-
-## Fork personalisation — Datkep92 (2026-10-31)
-
-Repo này là fork của `owngoal-dev/Apelin`. Mọi việc với fork này — thêm chức
-năng, build, cài, phát hành — đi theo **`CA_NHAN_HOA.md` ở đầu repo**: đọc file
-đó trước khi làm bất cứ điều gì, và nó là sổ tay sống.
-
-Quy tắc ngắn của fork:
-- **Base luôn là upstream mới nhất:** `git fetch upstream main` rồi merge vào
-  `main`; **không** fetch/push tag upstream (tag `v...` làm `release.yml` của
-  fork phát hành nhầm). Khi conflict: giữ cá nhân hoá của fork, đặc biệt
-  `ModelProvidersController.swift` và `Localizable.xcstrings` (xem `0428636`).
-- **Khác upstream có chủ đích (2026-11-21, bảng 6.1 dòng 90):** dịch vụ nền
-  `apelind` được khởi động cùng máy và được launchd giữ chạy (`RunAtLoad` +
-  `KeepAlive` trong `Packaging/wiki.qaq.apelind.plist`), **không** theo chế độ
-  "on demand" của upstream. Mục đích: mở Apelin/chat ngay, không chờ lần chào
-  đầu. Đây là cá nhân hoá, phải giữ khi merge upstream. Dấu
-  `FORK-PERSONALISATION: persist-backend` trong plist và nhánh cho phép trong
-  `Makefile` (bản vá CI 0.4.81) cũng phải giữ; nếu mất dấu, CI đỏ ngay.
-- **Mọi chức năng mới hay bản vá (fix) phải kèm 1 dòng mới vào mục 6.1 của
-  `CA_NHAN_HOA.md`** (Ngày | Loại | Tóm tắt | Hash commit | Yêu cầu giữ lại),
-  ghi commit cùng lúc. Không ghi dòng nào thì chưa được coi là cá nhân hoá
-  chính thức, có thể bị merge sau đẩy mất.
-- **Luồng tự co giãn khi tìm logic/sửa lỗi (Sếp chốt 2026-11-25):** số luồng là hệ quả của việc và tải máy, không phải chỉ tiêu cố định. Việc nhỏ (một tệp, một dòng, suy luận tuần tự) làm thẳng một batch; việc lớn hơn thì mở các luồng đọc độc lập (logic, cú pháp/kiểm), gom **một bảng** gồm tệp, dòng, việc cần sửa và lệnh kiểm. Trước khi mở mới: dùng lại con rảnh, đóng con đã xong. Chạm trần triển khai của app (6 con/project, sâu 2) thì báo một dòng rồi đọc song song trong phiên hiện tại; không hỏi Sếp về số luồng. Có bảng rồi mới ghi: chia theo tệp, **mỗi tệp đúng một luồng ghi**, dùng mã phiên bản cũ; sửa chạm hai tệp gom về một luồng. Không ghi trước khi các luồng đọc xong; sau khi tất cả ghi xong chạy kiểm **một lượt** trên cây ổn định, không chạy riêng từng luồng, không build trước khi xong. Chi tiết ở skill `multi-agent-explore` và `sep-working-rules` mục 0b.
-- **Cổng kiểm song song:** `python3 Scripts/check-parallel.py` (hoặc
-  `make check-parallel`; CI dùng `TRANSLATIONS=1`) chạy các check độc lập cùng
-  lúc và in hết lỗi trong một báo cáo. `make check` vẫn là cổng chuẩn cuối.
-- **Build bằng CI GitHub**, không build trên máy này (không có `xcodebuild`):
-  push vào `main` → `ci.yml` (~20–27 phút, artifact `apelin-<full sha>`);
-  phát hành bằng tag `v...` của riêng fork → `release.yml`.
-- **Luật phát hành (Sếp đặt 2026-11-04): mỗi lần đẩy lên CI là tăng version.**
-  `bash Scripts/apply-version.sh <x.y.z> <build>` (không dùng `make set-version`:
-  máy này không có `/bin/bash`), kèm `Documents/Releases/<x.y.z>.md` viết trước
-  khi gắn tag. CI **xanh** → gắn tag `v<x.y.z>` để `release.yml` phát hành đúng
-  file CI đã kiểm → tải `wiki.qaq.apelin_<ver>_iphoneos-arm64.deb`, đối chiếu
-  `SHA256SUMS`, **cài lên máy ngay, không xin phép** (không hỏi trước khi cài
-  gói rootless từ release). CI **đỏ** — **hot test hoặc build bị lỗi giữa chừng
-  cũng coi như đỏ, không cần chờ CI hoàn tất**: đọc log job lỗi đầy đủ
-  (`gh api /repos/Datkep92/Apelin/actions/jobs/<jobid>/logs`), xác định gốc rễ,
-  sửa đồng bộ, đẩy lại CI ngay; sau đó theo dõi CI mới (và CI cũ nếu còn chạy)
-  cho đến xanh hoặc đỏ tiếp. Không dừng lại hỏi, không gộp nhiều lần sửa vào
-  một lượt chờ. Việc chỉ sửa tài liệu thì đi kèm lần đẩy mã sau đó, để không đốt
-  thêm số phiên bản.
-- **Cài đặt:** `icli pkg install <deb>` chạy bằng root (maintainer script
-  **không** chạy — để nguyên, `postinst` sẽ bootout `apelind`); sau đó
-  `icli app kill wiki.qaq.apelin --force` + `icli app launch wiki.qaq.apelin`.
-- **Push qua lệnh**, vì công cụ push của Apelin không tới repo ngoài dự án:
-  `TOK=$(gh auth token); B64=$(printf "x-access-token:%s" "$TOK" | base64 | tr -d "\n"); git -c "http.extraHeader=Authorization: Basic $B64" push origin main`
-- **Bẫy trên máy này:** mọi lệnh `gh` cần `TMPDIR=/tmp`; shell mặc định là
-  `dash` (bọc `bash -c`); `icli screen ocr` / `icli screen describe` hỏng — kiểm
-  tra giao diện bằng accessibility tree; chỉ gói `iphoneos-arm64` (máy này arm64).
-- Không force push, không đổi URL remote, không tự làm `.deb` bằng tay
-  (`dpkg-deb`, `ar`… ngoài CI là cấm).
-- **Nhật ký quá trình, không chỉ dòng bảng 6.1:** mỗi việc dài (nhiều bước,
-  nhiều file) phải có **ghi nhớ handoff** của Apelin (phạm vi dự án này) ghi rõ
-  mục tiêu, ràng buộc, file đụng tới, việc đã xong, việc kế tiếp và hash commit;
-  cập nhật lại sau mỗi mốc lớn, xong thì đóng (`status: done`). Việc dài hơn hạn
-  mức ghi nhớ thì viết file `.md` trong repo (`Documents/Plan/`) và để ghi nhớ
-  trỏ tới file. Nhờ vậy phiên sau, hay một model khác, đọc `AGENTS.md` +
-  `CA_NHAN_HOA.md` + ghi nhớ là hiểu đang làm gì, không cần người dùng kể lại.
-  Chi tiết ở `CA_NHAN_HOA.md` mục 8.
