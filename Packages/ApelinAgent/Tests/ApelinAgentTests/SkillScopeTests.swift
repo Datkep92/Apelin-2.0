@@ -60,7 +60,8 @@ struct SkillScopeTests {
     func `a skill missing from the label table is offered everywhere`() {
         #expect(SkillScope.audience(for: "some-new-skill") == .everyProject)
         #expect(SkillAudience.everyProject.offers(.everyProject))
-        #expect(SkillAudience.applePlatform.offers(.everyProject))
+        #expect(SkillAudience.everyProject.offers(.applePlatform))
         #expect(SkillAudience.applePlatform.offers(.applePlatform))
+        #expect(!SkillAudience.applePlatform.offers(.everyProject))
     }
 }

@@ -10,9 +10,11 @@ public enum SkillAudience: String, Sendable, CaseIterable {
     /// A skill for work on this device: tweaks, packages, signing, icli.
     case applePlatform
 
-    /// Whether a project of `audience` is shown this skill.
+    /// Whether a project of `audience` is shown this skill: a skill for
+    /// every project is shown everywhere, an Apple-platform one only to an
+    /// Apple-platform project.
     public func offers(_ audience: SkillAudience) -> Bool {
-        audience == .everyProject || self == .applePlatform
+        self == .everyProject || audience == .applePlatform
     }
 }
 
