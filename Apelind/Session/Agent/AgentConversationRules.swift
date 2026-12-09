@@ -55,6 +55,9 @@ enum AgentConversationRules {
             profileID: open.profileID,
             approvalMode: opener.mode,
             asksBeforeScreen: opener.asksBeforeScreen,
+            // FORK-PERSONALISATION: chế độ tự nhận sửa tệp và chỉ bàn (owner, 09/12/2026)
+            proposeOnly: opener.proposeOnly,
+            autoAcceptFileEdits: opener.autoAcceptFileEdits,
             reasoningEffort: open.reasoningEffort,
             serviceTier: open.serviceTier,
             prompt: prompt,

@@ -604,6 +604,9 @@ final class ChatRuntime {
                 tuning: selection.flatMap(ModelTuningStore.tuning(for:)),
                 approvalMode: AgentPermissions.mode,
                 asksBeforeScreen: AgentPermissions.asksBeforeScreen(in: AgentPermissions.mode),
+                // FORK-PERSONALISATION: chế độ tự nhận sửa tệp và chỉ bàn (owner, 09/12/2026)
+                proposeOnly: AgentPermissions.proposeOnly,
+                autoAcceptFileEdits: AgentPermissions.autoAcceptFileEdits,
             ),
             descriptors: descriptors,
         )
@@ -809,6 +812,9 @@ final class ChatRuntime {
             profileID: selected?.profileID,
             approvalMode: mode,
             asksBeforeScreen: AgentPermissions.asksBeforeScreen(in: mode),
+            // FORK-PERSONALISATION: chế độ tự nhận sửa tệp và chỉ bàn (owner, 09/12/2026)
+            proposeOnly: AgentPermissions.proposeOnly,
+            autoAcceptFileEdits: AgentPermissions.autoAcceptFileEdits,
             reasoningEffort: selected?.effort,
             serviceTier: selected?.tier,
             tuning: selected.flatMap(ModelTuningStore.tuning(for:)),

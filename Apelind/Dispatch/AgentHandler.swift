@@ -361,6 +361,9 @@ enum AgentHandler: DomainHandler {
                 project: project,
                 mode: open.approvalMode,
                 asksBeforeScreen: asksBeforeScreen,
+                // FORK-PERSONALISATION: chế độ tự nhận sửa tệp và chỉ bàn (owner, 09/12/2026)
+                proposeOnly: open.proposeOnly == true,
+                autoAcceptFileEdits: open.autoAcceptFileEdits == true,
                 title: title ?? existing?.title,
                 createdAt: Date(),
                 parentSessionID: opener?.sessionID ?? existing?.parentSessionID ?? saved?.parentSessionID,
@@ -443,6 +446,13 @@ enum AgentHandler: DomainHandler {
                     session: prompt.sessionID,
                 )
             }
+            // FORK-PERSONALISATION: chế độ tự nhận sửa tệp và chỉ bàn (owner, 09/12/2026)
+            // Kept on the session so a chat its agent opens has them too.
+            await AgentSessionTable.shared.setBesideMode(
+                proposeOnly: prompt.proposeOnly,
+                autoAcceptFileEdits: prompt.autoAcceptFileEdits,
+                session: prompt.sessionID,
+            )
         }
         if case .success = reply.0.result {
             await AgentHostRun.shared.messageReached(prompt.sessionID)

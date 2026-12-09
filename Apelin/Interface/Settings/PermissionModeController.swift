@@ -4,17 +4,25 @@ import UIKit
 /// The approval mode, and below it Ask Before Using the Screen, which holds
 /// in Strict and Relaxed and asks nothing in Full (owner, 2026-12-09).
 /// FORK-PERSONALISATION: full-asks-nothing.
+/// Two settings of their own sit under those: accepting a project file
+/// change without the diff card, and Propose-only, which refuses every tool
+/// that would change the device in every mode (owner, 09/12/2026).
+/// FORK-PERSONALISATION: chế độ tự nhận sửa tệp và chỉ bàn (owner, 09/12/2026)
 final class PermissionModeController: TableController {
     private let modes: [ApprovalMode] = [.confirm, .relaxed, .full]
 
     private enum Section: Hashable {
         case modes
         case screen
+        case autoAccept
+        case proposeOnly
     }
 
     private enum RowID: Hashable {
         case mode(ApprovalMode)
         case asksBeforeScreen
+        case autoAcceptFileEdits
+        case proposeOnly
     }
 
     private struct Row: Equatable {
@@ -34,11 +42,15 @@ final class PermissionModeController: TableController {
             switch section {
             case .modes: AgentPermissions.explanation
             case .screen: String(localized: "While this is on, the agent asks you before it opens an app or a link, reads what is on the screen or acts on it, through Apelin’s screen tools or icli, in Strict and Relaxed; Full mode asks nothing at all. Before a screenshot it always asks in the conversation. Each chat follows a change when you send its next message.")
+            case .autoAccept: String(localized: "While this is on, a change to a file of the project — a new file, an edit, a rewrite or taking one back — goes ahead without the card that shows the change first. Every other tool still asks as it did, in Strict and Relaxed; Full mode asks nothing anyway. Each chat follows a change when you send its next message.")
+            case .proposeOnly: String(localized: "While this is on the chat only reads, explains and gives you a plan: every tool that would change this device is refused, in every mode, Full included, and the agent is told to write its plan instead. Turn it off when you want the plan carried out. Each chat follows a change when you send its next message.")
             }
         }
         dataSource.update([
             (.modes, modes.map { Row(id: .mode($0), selected: $0 == AgentPermissions.mode) }),
             (.screen, [Row(id: .asksBeforeScreen, selected: AgentPermissions.asksBeforeScreen)]),
+            (.autoAccept, [Row(id: .autoAcceptFileEdits, selected: AgentPermissions.autoAcceptFileEdits)]),
+            (.proposeOnly, [Row(id: .proposeOnly, selected: AgentPermissions.proposeOnly)]),
         ], reconfigure: true)
     }
 
@@ -69,20 +81,37 @@ final class PermissionModeController: TableController {
             cell.accessoryType = selected ? .checkmark : .none
             cell.accessibilityTraits = selected ? [.button, .selected] : [.button]
             return cell
-        case .asksBeforeScreen:
+        case .asksBeforeScreen, .autoAcceptFileEdits, .proposeOnly:
             // The switch says on or off itself; the row's text names it.
-            let cell = tableView.dequeueReusableCell(withIdentifier: "screen")
-                ?? UITableViewCell(style: .default, reuseIdentifier: "screen")
+            let cell = tableView.dequeueReusableCell(withIdentifier: "toggle")
+                ?? UITableViewCell(style: .default, reuseIdentifier: "toggle")
             var content = cell.defaultContentConfiguration()
-            content.text = String(localized: "Ask Before Using the Screen")
+            content.text = switchTitle(for: row.id)
             cell.contentConfiguration = content
             cell.selectionStyle = .none
             let toggle = (cell.accessoryView as? UISwitch) ?? UISwitch()
             toggle.isOn = row.selected
             toggle.removeTarget(nil, action: nil, for: .valueChanged)
-            toggle.addTarget(self, action: #selector(asksBeforeScreenChanged(_:)), for: .valueChanged)
+            switch row.id {
+            case .autoAcceptFileEdits:
+                toggle.addTarget(self, action: #selector(autoAcceptFileEditsChanged(_:)), for: .valueChanged)
+            case .proposeOnly:
+                toggle.addTarget(self, action: #selector(proposeOnlyChanged(_:)), for: .valueChanged)
+            default:
+                toggle.addTarget(self, action: #selector(asksBeforeScreenChanged(_:)), for: .valueChanged)
+            }
             cell.accessoryView = toggle
             return cell
+        }
+    }
+
+    /// The name of each switch row; the state is the switch's own.
+    private func switchTitle(for id: RowID) -> String {
+        switch id {
+        case .asksBeforeScreen: String(localized: "Ask Before Using the Screen")
+        case .autoAcceptFileEdits: String(localized: "Accept Project File Edits on My Own")
+        case .proposeOnly: String(localized: "Propose Only, Change Nothing")
+        case .mode: ""
         }
     }
 
@@ -133,6 +162,17 @@ final class PermissionModeController: TableController {
 
     @objc private func asksBeforeScreenChanged(_ toggle: UISwitch) {
         AgentPermissions.asksBeforeScreen = toggle.isOn
+        updateRows()
+    }
+
+    // FORK-PERSONALISATION: chế độ tự nhận sửa tệp và chỉ bàn (owner, 09/12/2026)
+    @objc private func autoAcceptFileEditsChanged(_ toggle: UISwitch) {
+        AgentPermissions.autoAcceptFileEdits = toggle.isOn
+        updateRows()
+    }
+
+    @objc private func proposeOnlyChanged(_ toggle: UISwitch) {
+        AgentPermissions.proposeOnly = toggle.isOn
         updateRows()
     }
 }

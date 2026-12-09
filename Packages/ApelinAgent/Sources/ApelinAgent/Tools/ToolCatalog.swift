@@ -104,6 +104,18 @@ public extension AgentToolName {
         }
     }
 
+    // FORK-PERSONALISATION: chế độ tự nhận sửa tệp và chỉ bàn (owner, 09/12/2026)
+    /// Whether a call leaves the device as it is: a read tool, or one of the
+    /// two that only tell — the session's own plan and a notice to the user,
+    /// which the host bounds and which call no host operation. Propose-only
+    /// refuses every other one.
+    var changesNothing: Bool {
+        switch self {
+        case .planUpdate, .notificationSend: true
+        default: risk == .readOnly
+        }
+    }
+
     /// Read tools that are not let through by default — §7 configures them
     /// apart: the screen and the UI tree show what the user sees, and a web
     /// fetch sends its address to a site the model chose.

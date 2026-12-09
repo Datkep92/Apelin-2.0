@@ -117,6 +117,23 @@ actor ToolRunner {
         policy.asksBeforeScreen
     }
 
+    // FORK-PERSONALISATION: chế độ tự nhận sửa tệp và chỉ bàn (owner, 09/12/2026)
+    /// Propose-only: the gate refuses whatever changes anything, in every
+    /// mode, the run's reading of it included.
+    func setProposeOnly(_ on: Bool) {
+        policy.proposeOnly = on
+    }
+
+    var proposeOnly: Bool {
+        policy.proposeOnly
+    }
+
+    /// Accept project file edits on my own: a write, a create or an edit goes
+    /// through with no card, while every other tool asks as it did.
+    func setAutoAcceptFileEdits(_ on: Bool) {
+        policy.autoAcceptFileEdits = on
+    }
+
     /// A run ended: the next one may send its own notices.
     func turnEnded() {
         notices.turnEnded()
@@ -214,11 +231,7 @@ actor ToolRunner {
         }
         let facts = try await gatherFacts(tool, arguments: arguments)
         let workingDirectory = arguments.argString("cwd") ?? "."
-        let toolName: String = switch tool {
-        case let .local(name): name.rawValue
-        case let .mcp(name): name
-        case let .toolExtension(tool): tool.name
-        }
+        let toolName = tool.name
         // FORK-PERSONALISATION: hook vòng đời công cụ (owner, 09/12/2026)
         // The user's preTool hooks run before anything else does: one that
         // exits non-zero refuses the call and its own words are the tool's
@@ -292,7 +305,14 @@ actor ToolRunner {
         // for `.git` files, which the write itself does once
         // (`ScopedRoot.resolveForWrite`): a git directory does not change
         // what the card says, and the write refuses it anyway.
-        if policy.mode != .full, let change = ProjectFileTools(root: root).preview(for: tool, arguments: arguments) {
+        // FORK-PERSONALISATION: chế độ tự nhận sửa tệp và chỉ bàn (owner, 09/12/2026)
+        // With "accept project file edits on my own" on, that standing answer
+        // takes the place of the card: the write, create or edit goes through
+        // with nothing shown. Every other tool still asks as it did, and the
+        // gate above refused anything Propose-only does not allow.
+        if policy.mode != .full, !policy.autoAcceptFileEdits,
+           let change = ProjectFileTools(root: root).preview(for: tool, arguments: arguments)
+        {
             let word = switch change.action {
             case .create: "Create"
             case .write: "Replace"

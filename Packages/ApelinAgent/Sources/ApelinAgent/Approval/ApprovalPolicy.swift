@@ -58,6 +58,15 @@ public struct InvocationFacts: Sendable, Hashable {
         /// A tool of an installed agent tool extension; treated as an MCP
         /// tool is, whatever risk its manifest declares.
         case toolExtension(ExtensionTool)
+
+        /// The tool's name, as the model and the user know it.
+        var name: String {
+            switch self {
+            case let .local(name): name.rawValue
+            case let .mcp(name): name
+            case let .toolExtension(tool): tool.name
+            }
+        }
     }
 
     public var tool: Tool
@@ -187,14 +196,62 @@ public struct ApprovalPolicy: Sendable, Hashable {
     /// (or another of `ScreenConsent.programs`) ask each time in Strict and
     /// Relaxed; Full asks nothing (`evaluateScreen`).
     public var asksBeforeScreen: Bool
+    // FORK-PERSONALISATION: chế độ tự nhận sửa tệp và chỉ bàn (owner, 09/12/2026)
+    /// Propose-only: the session reads and talks and changes nothing, and
+    /// no mode lifts it (`evaluate`). Every tool that would change the
+    /// device is refused before a card could be raised, so what the model
+    /// gets back is a refusal that asks it for a plan.
+    public var proposeOnly: Bool
+    /// A file change inside the project runs without the diff card
+    /// (`ToolRunner.gate`), the one ask it changes. It never widens any other
+    /// tool, and Full mode already asks nothing.
+    public var autoAcceptFileEdits: Bool
 
-    public init(mode: ApprovalMode, presets: ApprovalPresets = .default, asksBeforeScreen: Bool = true) {
+    public init(
+        mode: ApprovalMode,
+        presets: ApprovalPresets = .default,
+        asksBeforeScreen: Bool = true,
+        proposeOnly: Bool = false,
+        autoAcceptFileEdits: Bool = false,
+    ) {
         self.mode = mode
         self.presets = presets
         self.asksBeforeScreen = asksBeforeScreen
+        self.proposeOnly = proposeOnly
+        self.autoAcceptFileEdits = autoAcceptFileEdits
+    }
+
+    /// Whether a call leaves the device as it is, which Propose-only lets
+    /// through: a read tool; the two tools that only tell — the session's own
+    /// plan and a notice to the user; and a command the user's approved
+    /// presets cover, which is the classifier already there for what a
+    /// command may change. An MCP tool and a tool extension tool are never
+    /// one of these, whatever risk they declare, as they are never a preset.
+    /// A program written now (`code_run`) is not either: no preset can stand
+    /// in for it.
+    private func changesNothing(_ facts: InvocationFacts, root: ScopedRoot) -> Bool {
+        switch facts.tool {
+        case let .local(.shellRun):
+            guard let command = facts.command, case let .argv(argv) = command else { return false }
+            return presets.commands.contains {
+                $0.matches(argv, root: root, workingDirectory: facts.workingDirectory)
+            }
+        case let .local(name):
+            return name.changesNothing
+        case .mcp, .toolExtension:
+            return false
+        }
     }
 
     public func evaluate(_ facts: InvocationFacts, root: ScopedRoot) -> GateVerdict {
+        // Propose-only is not a matter of asking: the call is refused, in
+        // every mode and whatever the presets say, before anything is read.
+        // Read tools still run, and so does a command the user's approved
+        // presets already cover — the classifier the gate uses for what a
+        // command may change (`ApprovalPresets.commands`).
+        if proposeOnly, !changesNothing(facts, root: root) {
+            return .deny("Propose-only is on: this conversation reads and talks, and changes nothing. \(facts.tool.name) would change something, so it was not run. Say what you would do, write it in the plan with apelin_plan_update, and let the user turn Propose-only off to carry it out.")
+        }
         // Leaving the project is refused in every mode: it is outside every
         // tool's capability, not a matter of asking.
         if case let .outside(path)? = facts.pathCheck {

@@ -274,6 +274,17 @@ public struct AgentOpenRequest: OperationRequest {
     /// Ask Before Using the Screen (`ScreenConsent`): nil is on. An agent's
     /// open takes its opener's, whatever it sends.
     public var asksBeforeScreen: Bool?
+    // FORK-PERSONALISATION: chế độ tự nhận sửa tệp và chỉ bàn (owner, 09/12/2026)
+    /// Propose-only: the session reads and talks and changes nothing. Every
+    /// tool that would change the device is refused in the worker
+    /// (`ApprovalPolicy.evaluate`), so the agent presents a plan instead of
+    /// carrying it out; nil is off. An agent's open takes its opener's.
+    public var proposeOnly: Bool?
+    /// A file change inside the project goes ahead without the diff card:
+    /// `apelin_file_write`, `apelin_file_create`, `apelin_file_edit` and
+    /// `apelin_file_revert`. It says nothing about any other tool, and
+    /// nothing in Full mode, which already asks nothing; nil is off.
+    public var autoAcceptFileEdits: Bool?
     public var reasoningEffort: AgentReasoningEffort?
     public var serviceTier: AgentServiceTier?
     /// What the reader tuned for this model; nil keeps the configuration's.
@@ -306,6 +317,8 @@ public struct AgentOpenRequest: OperationRequest {
         profileID: String? = nil,
         approvalMode: ApprovalMode = .confirm,
         asksBeforeScreen: Bool? = nil,
+        proposeOnly: Bool? = nil,
+        autoAcceptFileEdits: Bool? = nil,
         reasoningEffort: AgentReasoningEffort? = nil,
         serviceTier: AgentServiceTier? = nil,
         tuning: AgentModelTuning? = nil,
@@ -323,6 +336,8 @@ public struct AgentOpenRequest: OperationRequest {
         self.profileID = profileID
         self.approvalMode = approvalMode
         self.asksBeforeScreen = asksBeforeScreen
+        self.proposeOnly = proposeOnly
+        self.autoAcceptFileEdits = autoAcceptFileEdits
         self.reasoningEffort = reasoningEffort
         self.serviceTier = serviceTier
         self.tuning = tuning
@@ -389,6 +404,12 @@ public struct AgentPromptRequest: OperationRequest {
     /// nil leaves the session's as it is, as a nil `approvalMode` does. The
     /// host drops it from an agent's prompt.
     public var asksBeforeScreen: Bool?
+    // FORK-PERSONALISATION: chế độ tự nhận sửa tệp và chỉ bàn (owner, 09/12/2026)
+    /// Propose-only and auto-accept a file change, as the app has them now;
+    /// nil leaves the session's as it is, and the host drops both from an
+    /// agent's prompt, as it does `asksBeforeScreen`.
+    public var proposeOnly: Bool?
+    public var autoAcceptFileEdits: Bool?
     /// The session whose agent sent this, written by the host for an
     /// agent's prompt and cleared for the app's; the worker records it on
     /// the `prompt` event as `from`.
@@ -412,6 +433,8 @@ public struct AgentPromptRequest: OperationRequest {
         tuning: AgentModelTuning? = nil,
         approvalMode: ApprovalMode? = nil,
         asksBeforeScreen: Bool? = nil,
+        proposeOnly: Bool? = nil,
+        autoAcceptFileEdits: Bool? = nil,
         fromSessionID: String? = nil,
         retryOf: UUID? = nil,
     ) {
@@ -427,6 +450,8 @@ public struct AgentPromptRequest: OperationRequest {
         self.attachments = attachments
         self.approvalMode = approvalMode
         self.asksBeforeScreen = asksBeforeScreen
+        self.proposeOnly = proposeOnly
+        self.autoAcceptFileEdits = autoAcceptFileEdits
         self.fromSessionID = fromSessionID
         self.retryOf = retryOf
     }

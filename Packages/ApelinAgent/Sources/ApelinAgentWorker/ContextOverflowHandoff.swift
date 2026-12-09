@@ -75,6 +75,9 @@ enum ContextOverflowHandoff {
         choice: SessionModelChoice.Choice,
         approvalMode: ApelinProtocol.ApprovalMode,
         asksBeforeScreen: Bool?,
+        // FORK-PERSONALISATION: chế độ tự nhận sửa tệp và chỉ bàn (owner, 09/12/2026)
+        proposeOnly: Bool?,
+        autoAcceptFileEdits: Bool?,
         failure: String,
         plan: AgentPlan?,
         lastRequest: String?,
@@ -87,6 +90,9 @@ enum ContextOverflowHandoff {
             profileID: choice.profileID,
             approvalMode: approvalMode,
             asksBeforeScreen: asksBeforeScreen,
+            // FORK-PERSONALISATION: chế độ tự nhận sửa tệp và chỉ bàn (owner, 09/12/2026)
+            proposeOnly: proposeOnly,
+            autoAcceptFileEdits: autoAcceptFileEdits,
             reasoningEffort: choice.reasoningEffort,
             serviceTier: choice.serviceTier,
             prompt: prompt(failure: failure, plan: plan, lastRequest: lastRequest),

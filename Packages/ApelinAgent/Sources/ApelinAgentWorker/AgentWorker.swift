@@ -63,6 +63,17 @@ public enum AgentWorker {
                 if let asks = prompt.asksBeforeScreen {
                     await session.setAsksBeforeScreen(asks)
                 }
+                // FORK-PERSONALISATION: chế độ tự nhận sửa tệp và chỉ bàn (owner, 09/12/2026)
+                // Turned on or off from the next tool call on; a nil leaves
+                // the session's as it is, as the mode does.
+                if let on = prompt.proposeOnly {
+                    await session.setProposeOnly(on)
+                    proposeOnly = on
+                }
+                if let autoAccept = prompt.autoAcceptFileEdits {
+                    await session.setAutoAcceptFileEdits(autoAccept)
+                    autoAcceptFileEdits = autoAccept
+                }
                 if let provider = prompt.provider {
                     try await session.configure(
                         provider: AgentWorker.provider(AgentOpenRequest(provider: provider, model: prompt.model)),
@@ -316,6 +327,11 @@ actor WorkerState {
     private var projectName: String?
     private var approvalMode: ApelinProtocol.ApprovalMode = .confirm
     private var asksBeforeScreen: Bool?
+    // FORK-PERSONALISATION: chế độ tự nhận sửa tệp và chỉ bàn (owner, 09/12/2026)
+    /// The two settings beside the mode, kept so a handoff's new chat starts
+    /// with the same ones; nil is off.
+    private var proposeOnly: Bool?
+    private var autoAcceptFileEdits: Bool?
     /// One context overflow per conversation: a handoff that fails is a
     /// notice, not a second open that would take another child slot.
     private var handoffStarted = false
@@ -365,6 +381,9 @@ actor WorkerState {
                     approval: ApprovalPolicy(
                         mode: AgentWorker.approvalMode(open.approvalMode),
                         asksBeforeScreen: ScreenConsent.asks(open.asksBeforeScreen),
+                        // FORK-PERSONALISATION: chế độ tự nhận sửa tệp và chỉ bàn (owner, 09/12/2026)
+                        proposeOnly: open.proposeOnly == true,
+                        autoAcceptFileEdits: open.autoAcceptFileEdits == true,
                     ),
                     dataRoot: dataRoot,
                     thinking: .init(rawValue: open.reasoningEffort?.rawValue ?? "off") ?? .off,
@@ -409,6 +428,9 @@ actor WorkerState {
         self.projectName = projectName
         approvalMode = open.approvalMode
         asksBeforeScreen = open.asksBeforeScreen
+        // FORK-PERSONALISATION: chế độ tự nhận sửa tệp và chỉ bàn (owner, 09/12/2026)
+        proposeOnly = open.proposeOnly
+        autoAcceptFileEdits = open.autoAcceptFileEdits
         await modelChoice.set(
             provider: open.provider,
             model: open.model,
@@ -468,6 +490,9 @@ actor WorkerState {
             choice: choice,
             approvalMode: approvalMode,
             asksBeforeScreen: asksBeforeScreen,
+            // FORK-PERSONALISATION: chế độ tự nhận sửa tệp và chỉ bàn (owner, 09/12/2026)
+            proposeOnly: proposeOnly,
+            autoAcceptFileEdits: autoAcceptFileEdits,
             failure: failure,
             plan: plan,
             lastRequest: lastRequest,

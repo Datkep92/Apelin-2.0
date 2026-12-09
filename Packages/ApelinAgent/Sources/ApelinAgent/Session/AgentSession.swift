@@ -360,6 +360,18 @@ public actor AgentSession {
         await runner.setAsksBeforeScreen(asks)
     }
 
+    // FORK-PERSONALISATION: chế độ tự nhận sửa tệp và chỉ bàn (owner, 09/12/2026)
+    /// Propose-only, as the app has it now: from the next tool call on, and
+    /// in the next message's `<system-state>`.
+    public func setProposeOnly(_ on: Bool) async {
+        await runner.setProposeOnly(on)
+    }
+
+    /// Accept project file edits on my own, as the app has it now.
+    public func setAutoAcceptFileEdits(_ on: Bool) async {
+        await runner.setAutoAcceptFileEdits(on)
+    }
+
     /// What the system prompt would show now, with the extensions whose
     /// tools the agent has.
     private func currentState() -> PromptState {
@@ -475,6 +487,8 @@ public actor AgentSession {
             configuration.systemState,
             mode: runner.approvalMode,
             asksBeforeScreen: runner.asksBeforeScreen,
+            // FORK-PERSONALISATION: chế độ tự nhận sửa tệp và chỉ bàn (owner, 09/12/2026)
+            proposeOnly: runner.proposeOnly,
             changes: changes,
             hostRestarted: delta && restartUntoldBefore,
             installRoot: configuration.installRoot,

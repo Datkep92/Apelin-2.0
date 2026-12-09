@@ -103,6 +103,10 @@ enum SystemState {
         var mode: ApprovalMode
         /// Ask Before Using the Screen, the app's setting beside the mode.
         var asksBeforeScreen = true
+        // FORK-PERSONALISATION: chế độ tự nhận sửa tệp và chỉ bàn (owner, 09/12/2026)
+        /// Propose-only, the app's setting beside the mode: the session
+        /// reads and talks and changes nothing, whatever the mode says.
+        var proposeOnly = false
         /// What changed since the model was last told (`PromptState`).
         var changes: [String] = []
         /// The session host restarted since the conversation last ran.
@@ -121,6 +125,7 @@ enum SystemState {
         _ source: SystemStateSource,
         mode: ApprovalMode,
         asksBeforeScreen: Bool = true,
+        proposeOnly: Bool = false,
         changes: [String] = [],
         hostRestarted: Bool = false,
         installRoot: String? = nil,
@@ -133,6 +138,7 @@ enum SystemState {
             timeZone: source.timeZone(),
             mode: mode,
             asksBeforeScreen: asksBeforeScreen,
+            proposeOnly: proposeOnly,
             changes: changes,
             hostRestarted: hostRestarted,
             installRoot: installRoot,
@@ -163,6 +169,12 @@ enum SystemState {
             "- Approval mode: \(modeName(facts.mode)).",
             "- Ask Before Using the Screen: \(facts.asksBeforeScreen && facts.mode != .full ? "on" : "off").",
         ]
+        // FORK-PERSONALISATION: chế độ tự nhận sửa tệp và chỉ bàn (owner, 09/12/2026)
+        // Named on its own line, whatever the mode: it overrides every mode,
+        // so the model must not infer it from the approval mode alone.
+        if facts.proposeOnly {
+            lines.append("- Propose-only (plan, do not act): on — every tool that would change the device is refused, whatever the approval mode; read, then present a plan with apelin_plan_update.")
+        }
         if let plan = facts.plan {
             lines.append(plan)
         }

@@ -361,6 +361,14 @@ actor AgentSessionTable {
         /// Ask Before Using the Screen, as the app last sent it; an agent's
         /// session has its opener's.
         var asksBeforeScreen = true
+        // FORK-PERSONALISATION: chế độ tự nhận sửa tệp và chỉ bàn (owner, 09/12/2026)
+        /// Propose-only and accept-file-edits, as the app last sent them; an
+        /// agent's session has its opener's, so a chat an agent opens is
+        /// never less careful than the one that opened it. The refusal itself
+        /// is the worker's (`ApprovalPolicy.evaluate`); the host keeps them
+        /// only to hand on.
+        var proposeOnly = false
+        var autoAcceptFileEdits = false
         var title: String?
         var createdAt: Date
         var approvals: [String: ApprovalDecision] = [:]
@@ -450,6 +458,18 @@ actor AgentSessionTable {
 
     func setAsksBeforeScreen(_ asks: Bool, session: String) {
         entries[session]?.asksBeforeScreen = asks
+    }
+
+    // FORK-PERSONALISATION: chế độ tự nhận sửa tệp và chỉ bàn (owner, 09/12/2026)
+    /// The two settings beside the mode, as the app turned them; a nil
+    /// leaves the entry's as it is, as a nil mode does.
+    func setBesideMode(proposeOnly: Bool?, autoAcceptFileEdits: Bool?, session: String) {
+        if let proposeOnly {
+            entries[session]?.proposeOnly = proposeOnly
+        }
+        if let autoAcceptFileEdits {
+            entries[session]?.autoAcceptFileEdits = autoAcceptFileEdits
+        }
     }
 
     /// Nil forgets the decision.

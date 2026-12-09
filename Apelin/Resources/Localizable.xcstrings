@@ -9502,6 +9502,40 @@
         }
       }
     },
+    "Accept Project File Edits on My Own": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accept Project File Edits on My Own"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tự nhận sửa tệp của dự án"
+          }
+        }
+      }
+    },
+    "Propose Only, Change Nothing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Propose Only, Change Nothing"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chỉ bàn, không làm"
+          }
+        }
+      }
+    },
     "Ask Before Using the Screen": {
       "extractionState": "manual",
       "localizations": {
@@ -90751,6 +90785,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "開啟後，在嚴格和寬鬆模式下，代理程式在開啟 App 或連結、讀取螢幕內容或操作螢幕之前都會先詢問你，無論是透過 Apelin 的螢幕工具還是 icli。完整模式則完全不詢問。截圖前一律會在聊天中詢問。每個聊天會在你傳送下一則訊息時套用變更。"
+          }
+        }
+      }
+    },
+    "While this is on, a change to a file of the project — a new file, an edit, a rewrite or taking one back — goes ahead without the card that shows the change first. Every other tool still asks as it did, in Strict and Relaxed; Full mode asks nothing anyway. Each chat follows a change when you send its next message.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "While this is on, a change to a file of the project — a new file, an edit, a rewrite or taking one back — goes ahead without the card that shows the change first. Every other tool still asks as it did, in Strict and Relaxed; Full mode asks nothing anyway. Each chat follows a change when you send its next message."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khi bật, mọi thay đổi với tệp của dự án — tạo tệp mới, sửa, viết lại hay lấy lại bản cũ — được làm luôn, không hiện thẻ xem thay đổi trước. Các công cụ khác vẫn hỏi như cũ, ở chế độ Nghiêm ngặt và Thoải mái; chế độ Toàn quyền vốn không hỏi gì. Mỗi cuộc trò chuyện sẽ áp dụng thay đổi khi bạn gửi tin nhắn tiếp theo trong đó."
+          }
+        }
+      }
+    },
+    "While this is on the chat only reads, explains and gives you a plan: every tool that would change this device is refused, in every mode, Full included, and the agent is told to write its plan instead. Turn it off when you want the plan carried out. Each chat follows a change when you send its next message.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "While this is on the chat only reads, explains and gives you a plan: every tool that would change this device is refused, in every mode, Full included, and the agent is told to write its plan instead. Turn it off when you want the plan carried out. Each chat follows a change when you send its next message."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khi bật, cuộc trò chuyện chỉ đọc, giải thích và đưa ra kế hoạch: mọi công cụ có thể thay đổi máy này đều bị từ chối, ở mọi chế độ, kể cả Toàn quyền, và tác nhân được nhắc viết kế hoạch thay vì làm. Tắt đi khi bạn muốn nó thực hiện kế hoạch đó. Mỗi cuộc trò chuyện sẽ áp dụng thay đổi khi bạn gửi tin nhắn tiếp theo trong đó."
           }
         }
       }
