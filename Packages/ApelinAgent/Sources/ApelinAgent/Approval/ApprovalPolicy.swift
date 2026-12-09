@@ -444,6 +444,12 @@ public struct ApprovalPolicy: Sendable, Hashable {
         // Asking first would defeat it, the way it would a notice.
         case .planUpdate:
             return .allow(.notRequired)
+            // FORK-PERSONALISATION: công cụ todo_update, danh sách việc còn lại (owner, 2026-12-10)
+        case .todoUpdate:
+            // The to-do list, a note in the session about work that outlives
+            // this turn: no file, no device setting, nothing outside the
+            // conversation's log changes, so asking first would defeat it.
+            return .allow(.notRequired)
 
         case .fileWrite, .fileEdit, .fileCreate, .fileRevert, .memorySave, .memoryDelete:
             return .allow(.notRequired)

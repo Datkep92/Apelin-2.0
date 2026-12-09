@@ -46,6 +46,11 @@ public actor AgentSession {
     /// The conversation's plan bar reads and steers the same one, so the two
     /// never disagree, and it is read back from disk as the session opens.
     let plan: SessionPlan
+    // FORK-PERSONALISATION: công cụ todo_update, danh sách việc còn lại (owner, 2026-12-10)
+    /// The work that outlives this turn, written by `todo_update` and kept
+    /// apart from the plan: the plan is the bar of the run under way, the
+    /// to-do list is what the user wants and what is still left of it.
+    let todos: SessionTodo
     private var hasTitle = false
     /// Title completions that named nothing. Each prompt asks again until
     /// one does, so a model that never answers in the shape asked for is
@@ -181,6 +186,14 @@ public actor AgentSession {
             record: { _ = try? await log.append($0) },
             save: { plan in try? await log.writePlan(plan) },
         )
+        // FORK-PERSONALISATION: công cụ todo_update, danh sách việc còn lại (owner, 2026-12-10)
+        // The to-do list and the events that carry it: `todo.json` is what a
+        // restart reads back, the `todo` event is what the app follows.
+        let todos = SessionTodo(
+            list: try await log.readTodos(),
+            record: { _ = try? await log.append($0) },
+            save: { list in try? await log.writeTodos(list) },
+        )
         let runner = ToolRunner(
             sessionID: configuration.id,
             project: configuration.project,
@@ -194,6 +207,7 @@ public actor AgentSession {
             readOnlyRoots: ReadOnlyRoots(installRoot: configuration.installRoot, dataRoot: configuration.dataRoot),
             record: { _ = try await log.append($0) },
             plan: plan,
+            todos: todos,
             imageGeneration: imageGeneration,
             // FORK-PERSONALISATION: hook vòng đời công cụ (owner, 09/12/2026)
             hooks: ToolHooks(dataRoot: configuration.dataRoot, installRoot: configuration.installRoot),
@@ -255,6 +269,7 @@ public actor AgentSession {
         self.gate = gate
         self.runner = runner
         self.plan = plan
+        self.todos = todos
         self.mcpManager = mcpManager
         self.mcpTools = mcpTools
         self.toolExtensions = toolExtensions
@@ -493,6 +508,8 @@ public actor AgentSession {
             hostRestarted: delta && restartUntoldBefore,
             installRoot: configuration.installRoot,
             plan: await plan.stateLine(),
+            // FORK-PERSONALISATION: công cụ todo_update, danh sách việc còn lại (owner, 2026-12-10)
+            todos: await todos.stateLine(),
         )
         return (SystemState.make(facts) + text, toldBefore, restartUntoldBefore)
     }

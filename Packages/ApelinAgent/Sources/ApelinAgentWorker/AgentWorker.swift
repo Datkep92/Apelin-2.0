@@ -775,6 +775,11 @@ actor EventRelay {
             return [(AgentPlan.eventKind, (try? ApelinCore.JSONValue(encoding: plan)) ?? .null)]
         case .planCleared:
             return [(AgentPlan.eventKind, .null)]
+        // FORK-PERSONALISATION: công cụ todo_update, danh sách việc còn lại (owner, 2026-12-10)
+        case let .todoList(list):
+            // One line, modelled as `todoList(AgentTodoList?)` so the let
+            // pattern carries the null that clears the list with it.
+            return [(AgentTodoList.eventKind, list.flatMap { try? ApelinCore.JSONValue(encoding: $0) } ?? .null)]
         case let .error(message):
             return [("error", .object(["message": .string(message)]))]
         case let .modelFailed(message, choice):

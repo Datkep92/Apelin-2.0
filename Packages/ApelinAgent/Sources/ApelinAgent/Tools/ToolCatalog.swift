@@ -70,7 +70,8 @@ public extension AgentToolName {
         // and where each one stands. It is written into the conversation's
         // log, which the user reads in the plan bar, and nothing outside it
         // changes.
-        case .planUpdate: .writeProject
+        // FORK-PERSONALISATION: công cụ todo_update, danh sách việc còn lại (owner, 2026-12-10)
+        case .planUpdate, .todoUpdate: .writeProject
         case .fileWrite, .fileEdit, .fileCreate, .fileRevert, .memorySave, .memoryDelete, .projectCreate, .projectRename,
              .gitStage, .gitUnstage, .gitCommit, .gitInit, .gitFetch, .gitPull, .gitClone,
              .conversationCreate, .conversationSend, .conversationStop, .projectSetEnvironment, .notificationSend:
@@ -111,7 +112,7 @@ public extension AgentToolName {
     /// refuses every other one.
     var changesNothing: Bool {
         switch self {
-        case .planUpdate, .notificationSend: true
+        case .planUpdate, .todoUpdate, .notificationSend: true
         default: risk == .readOnly
         }
     }
@@ -125,7 +126,9 @@ public extension AgentToolName {
 
     var summary: String {
         switch self {
-        case .planUpdate: "Write the plan you are carrying out: the steps in the order you will do them, with where each one stands, so the user watches the work go by instead of waiting blind, and so you go on from the right step after a long conversation is summarised, the model changes, or the user opens this chat again. The plan bar follows every call, so send one at each transition: `changes` naming the one step that just started (running) or settled (done, failed, skipped) — not only at the start and the end of the work. Write the whole plan in `steps` the first time, and again when the work becomes something else. A step only moves to done with evidence naming the tool that really ran and what it answered, and a step that ended stays ended. At most \(AgentPlanRules.maximumSteps) steps, at most one of them running, each with its own short id and a one-line title. Write the plan after you have read what the user wants and before the first step's own work, mark the step running as you start it and settled as you finish it, and write it again when the user asks for something else. Send no steps at all — nothing in the call, or an empty list — to clear the plan and take it off the bar when the work is done. The user can pause, resume or cancel the plan from the bar."
+        case .planUpdate: "Write the plan you are carrying out: the steps in the order you will do them, with where each one stands, so the user watches the work go by instead of waiting blind, and so you go on from the right step after a long conversation is summarised, the model changes, or the user opens this chat again. The plan bar follows every call, so send one at each transition: `changes` naming the one step that just started (running) or settled (done, failed, skipped) — not only at the start and the end of the work. Write the whole plan in `steps` the first time, and again when the work becomes something else. A step only moves to done with evidence naming the tool that really ran and what it answered, and a step that ended stays ended. At most \(AgentPlanRules.maximumSteps) steps, at most one of them running, each with its own short id and a one-line title. Write the plan after you have read what the user wants and before the first step's own work, mark the step running as you start it and settled as you finish it, and write it again when the user asks for something else. Send no steps at all — nothing in the call, or an empty list — to clear the plan and take it off the bar when the work is done. The user can pause, resume or cancel the plan from the bar. This is the bar of the run running now; work that outlives it — the list of what the user still wants and what is left of it — goes to todo_update instead."
+        // FORK-PERSONALISATION: công cụ todo_update, danh sách việc còn lại (owner, 2026-12-10)
+        case .todoUpdate: "Write the list of work that outlives this turn: the items the user wants and whether each one is done, kept apart from plan_update, which is the bar of the run running now and is cleared when it ends. Send `items` with `replace` left out to write the whole list — that is how it is first written and how it is tidied — and send only the item that changed with `replace: false` to tick it done or add one, so the rest of the list stands as it was. An item is one line of at most \(AgentTodoRules.maximumTextCharacters) characters, and the list holds at most \(AgentTodoRules.maximumItems) items. Send no items at all — nothing in the call, or an empty list — to clear the list when nothing is left. The list is written into the session's log, so it survives a compaction, a model switch and a conversation opened again, and it is put in front of the model every turn: write it down instead of keeping it in your head."
         case .fileWrite: "Create a file or replace its whole content, inside the project. What it replaces is copied first, and the result names the copy and the file's sha256; pass expected_sha256, from an earlier result, to refuse the write when the file has changed since."
         case .fileEdit: "Replace an exact snippet of a project file with new text; returns a diff. The snippet must occur exactly once unless replace_all is set. What it replaces is copied first, the result names the copy and the file's sha256, and expected_sha256 refuses an edit of a file that changed since it was read."
         case .fileCreate: "Create a new project file; fails if it already exists."
@@ -252,6 +255,24 @@ public extension AgentToolName {
                         "additionalProperties": false,
                     ]),
                 ]),
+            ], required: [])
+        // FORK-PERSONALISATION: công cụ todo_update, danh sách việc còn lại (owner, 2026-12-10)
+        case .todoUpdate:
+            Schema.object([
+                "items": .object([
+                    "type": "array",
+                    "description": .string("The items of the list, in the order you want them read. With replace left out these are the whole list, so every item you keep must be in it. Send no items at all — the key absent or an empty array — to clear the list when nothing is left."),
+                    "items": .object([
+                        "type": "object",
+                        "properties": .object([
+                            "text": Schema.string("What is left to do, one line, at most \(AgentTodoRules.maximumTextCharacters) characters, in the language the user writes in. With replace: false an item whose text the list already holds is the one that changes, so send the same words to tick it done."),
+                            "done": Schema.boolean("Whether this item is finished. Left out, it is not done yet."),
+                        ]),
+                        "required": .array(["text"]),
+                        "additionalProperties": false,
+                    ]),
+                ]),
+                "replace": Schema.boolean("True or left out: these items are the whole list, which is how it is first written and how it is tidied. False: only what changed — an item the list already holds moves, one it does not hold is added, and the rest stands as it was."),
             ], required: [])
         case .skillList, .templateList, .projectList, .gitStatus, .gitInit, .gitReadSettings, .toolchainList, .sdkList:
             Schema.object([:], required: [])

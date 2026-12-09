@@ -39,6 +39,13 @@ public enum AgentToolName: String, Sendable, Hashable, Codable, CaseIterable {
     /// again: at most twelve steps, one running, and a step only `done`
     /// with evidence naming a tool that really ran.
     case planUpdate = "plan_update"
+    // FORK-PERSONALISATION: công cụ todo_update, danh sách việc còn lại (owner, 2026-12-10)
+    /// The work that outlives the turn under way: the items the user asked
+    /// for and what is still left, apart from `plan_update`, which is the
+    /// bar of the run running now. Kept in the session's log like the plan,
+    /// so a compaction, a model switch or a reopened conversation still knows
+    /// what is left.
+    case todoUpdate = "todo_update"
     case sdkAnalyzeFramework = "apelin_sdk_analyze_framework"
     case sdkReadHeader = "apelin_sdk_read_header"
     case projectBuild = "apelin_project_build"

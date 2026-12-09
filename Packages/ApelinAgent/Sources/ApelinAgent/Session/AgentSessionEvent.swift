@@ -85,6 +85,10 @@ public enum AgentSessionEvent: Sendable, Hashable, Codable {
     /// The plan was forgotten on the user's word: the bar goes, and no step
     /// stands any more.
     case planCleared
+    // FORK-PERSONALISATION: công cụ todo_update, danh sách việc còn lại (owner, 2026-12-10)
+    /// The to-do list, whole, or null once it is cleared: the work that
+    /// outlives the turn under way, kept apart from the plan's own events.
+    case todoList(AgentTodoList?)
     case error(message: String)
     /// The model the run asked failed, in a way another configuration of the
     /// provider or another model may answer: an allowance that is spent, a

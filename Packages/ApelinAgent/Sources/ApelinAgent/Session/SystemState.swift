@@ -119,6 +119,13 @@ enum SystemState {
         /// opened again goes on from the right step instead of doing a done
         /// one twice.
         var plan: String?
+        // FORK-PERSONALISATION: công cụ todo_update, danh sách việc còn lại (owner, 2026-12-10)
+        /// The to-do list, as `AgentTodoList.promptBlock` writes it: the work
+        /// that outlives the turn under way, apart from the plan above. It is
+        /// in every block for the same reason — a turn after a compaction, a
+        /// model switch or a conversation opened again knows what is left
+        /// without the user saying it again.
+        var todos: String?
     }
 
     static func facts(
@@ -130,6 +137,7 @@ enum SystemState {
         hostRestarted: Bool = false,
         installRoot: String? = nil,
         plan: String? = nil,
+        todos: String? = nil,
     ) -> Facts {
         Facts(
             languages: source.languages(),
@@ -143,6 +151,7 @@ enum SystemState {
             hostRestarted: hostRestarted,
             installRoot: installRoot,
             plan: plan,
+            todos: todos,
         )
     }
 
@@ -177,6 +186,9 @@ enum SystemState {
         }
         if let plan = facts.plan {
             lines.append(plan)
+        }
+        if let todos = facts.todos {
+            lines.append(todos)
         }
         if facts.hostRestarted {
             lines.append(restartNote(installRoot: facts.installRoot, changesBelow: !facts.changes.isEmpty))

@@ -55,6 +55,10 @@ actor ToolRunner {
     /// plan bar (`AgentPlanRequest`). The session makes one and hands it to
     /// the runner, so the tool and the bar write the same plan.
     let plan: SessionPlan?
+    // FORK-PERSONALISATION: công cụ todo_update, danh sách việc còn lại (owner, 2026-12-10)
+    /// The session's to-do list, written by `todo_update`: the work that
+    /// outlives the turn, kept apart from the plan above.
+    let todos: SessionTodo?
 
     init(
         sessionID: String,
@@ -69,6 +73,7 @@ actor ToolRunner {
         readOnlyRoots: ReadOnlyRoots = .none,
         record: (@Sendable (AgentSessionEvent) async throws -> Void)? = nil,
         plan: SessionPlan? = nil,
+        todos: SessionTodo? = nil,
         webFetch: WebFetch = .shared,
         httpRequest: HTTPRequest = .shared,
         webSearch: WebSearch = .shared,
@@ -89,6 +94,7 @@ actor ToolRunner {
         self.readOnlyRoots = readOnlyRoots
         self.record = record
         self.plan = plan
+        self.todos = todos
         self.webFetch = webFetch
         self.httpRequest = httpRequest
         self.webSearch = webSearch
@@ -582,6 +588,31 @@ actor ToolRunner {
             do {
                 return text(PlanArguments.answer(try await plan.update(steps)))
             } catch let violation as AgentPlanViolation {
+                throw ToolDeniedError(message: violation.message)
+            }
+
+        // FORK-PERSONALISATION: công cụ todo_update, danh sách việc còn lại (owner, 2026-12-10)
+        case .todoUpdate:
+            // No host request either: the to-do list is the session's own
+            // record, the `todo` event goes to the log with the rest, and a
+            // broken rule comes back to the model as the tool's error, saying
+            // what to write instead. No items at all is the one way the model
+            // forgets the list.
+            guard let todos else { throw ToolDeniedError(message: "This session has no to-do list.") }
+            let items = try TodoArguments.items(in: arguments)
+            if items.isEmpty {
+                let had = await todos.clear()
+                return text(had
+                    ? "To-do list cleared: this conversation keeps no list for later now. Write a new one with todo_update when the next work begins."
+                    : "There was no to-do list to clear.")
+            }
+            let hadList = await todos.current() != nil
+            do {
+                let list = TodoArguments.replacesWholeList(in: arguments)
+                    ? try await todos.replace(items)
+                    : try await todos.merge(items)
+                return text(TodoArguments.answer(list, changed: hadList))
+            } catch let violation as AgentTodoViolation {
                 throw ToolDeniedError(message: violation.message)
             }
 

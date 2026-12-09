@@ -427,6 +427,26 @@ public actor SessionEventLog {
         return try Self.decoder.decode(AgentPlan.self, from: Data(contentsOf: url))
     }
 
+    // FORK-PERSONALISATION: công cụ todo_update, danh sách việc còn lại (owner, 2026-12-10)
+    /// The to-do list the session is carrying, kept beside its transcript and
+    /// its plan: it outlives a compaction, a model switch and a restart of
+    /// Apelin, and the `todo` event in the log carries the same list to the
+    /// app. A cleared list is gone, not an empty one, so it is removed.
+    public func writeTodos(_ list: AgentTodoList?) throws {
+        let url = directory.appendingPathComponent("todo.json")
+        guard let list else {
+            try? FileManager.default.removeItem(at: url)
+            return
+        }
+        try writeAtomically(encoder.encode(list), name: "todo.json")
+    }
+
+    public func readTodos() throws -> AgentTodoList? {
+        let url = directory.appendingPathComponent("todo.json")
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        return try Self.decoder.decode(AgentTodoList.self, from: Data(contentsOf: url))
+    }
+
     /// Writes down the message the run about to start was asked for. It is
     /// written before the model is asked anything, and removed when the run
     /// ends, so a marker left when a process stops is a turn nothing finished.
