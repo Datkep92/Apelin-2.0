@@ -1,3 +1,4 @@
+import ApelinProtocol
 import Foundation
 import KWWKAgent
 
@@ -21,6 +22,10 @@ public struct SkillDocument: Sendable, Hashable {
     /// is offered everywhere.
     // FORK-PERSONALISATION: skills are offered per project kind (owner, 2026-12-09)
     public var audience: SkillAudience
+    /// False when switched off in Settings ▸ Skills: the prompt hides it,
+    /// but `apelin_skill_read` still serves it by name.
+    // FORK-PERSONALISATION: a skill can be switched off per device (owner, 2026-12-09)
+    public var isEnabled: Bool
 
     public init(
         name: String,
@@ -31,6 +36,7 @@ public struct SkillDocument: Sendable, Hashable {
         files: [String: String] = [:],
         location: String? = nil,
         audience: SkillAudience = .everyProject,
+        isEnabled: Bool = true,
     ) {
         self.name = name
         self.description = description
@@ -40,6 +46,7 @@ public struct SkillDocument: Sendable, Hashable {
         self.files = files
         self.location = location
         self.audience = audience
+        self.isEnabled = isEnabled
     }
 }
 
@@ -67,11 +74,14 @@ public struct SkillProblem: Sendable, Hashable, CustomStringConvertible {
 public enum SkillCatalog {
     public static func load(userDirectory: URL) -> (skills: [SkillDocument], diagnostics: [SkillProblem]) {
         // A built-in's audience comes from the label table; a user skill is
-        // offered everywhere.
-        // FORK-PERSONALISATION: a project is offered only its kind of skill (owner, 2026-12-09)
+        // offered everywhere. A skill switched off in Settings is loaded
+        // still (apelin_skill_read serves it), just not listed.
+        // FORK-PERSONALISATION: a project is offered only its kind of skill, and a skill can be switched off (owner, 2026-12-09)
+        let disabled = DisabledSkills.read(in: userDirectory)
         var skills = BuiltInSkills.all.map { skill -> SkillDocument in
             var skill = skill
             skill.audience = SkillScope.audience(for: skill.name)
+            skill.isEnabled = !disabled.contains(skill.name)
             return skill
         }
         var names = Set(skills.map(\.name))
@@ -99,6 +109,7 @@ public enum SkillCatalog {
                 isUserSkill: true,
                 directory: file.lastPathComponent == "SKILL.md" && folder != userRoot ? folder : nil,
                 location: location(of: skill.path, in: userRoot),
+                isEnabled: !disabled.contains(skill.name),
             ))
         }
         return (skills, diagnostics)
@@ -115,12 +126,12 @@ public enum SkillCatalog {
         return String(removed.path.dropFirst(prefix.count))
     }
 
-    /// The skills section of the prompt, listing only the skills whose
-    /// audience offers this project's, so a web project is not taught how to
-    /// sign entitlements.
-    // FORK-PERSONALISATION: the prompt lists only the project's kind of skill (owner, 2026-12-09)
+    /// The skills section of the prompt, listing only the skills that are
+    /// switched on and whose audience offers this project's, so a web project
+    /// is not taught how to sign entitlements.
+    // FORK-PERSONALISATION: the prompt lists only the project's kind of skill, and none switched off (owner, 2026-12-09)
     static func promptSection(_ skills: [SkillDocument], profile: ProjectProfile) -> String {
-        let offered = skills.filter { $0.audience.offers(profile.audience) }
+        let offered = skills.filter { $0.isEnabled && $0.audience.offers(profile.audience) }
         guard !offered.isEmpty else { return "" }
         var lines = [
             "# Skills",

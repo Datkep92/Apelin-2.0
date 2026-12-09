@@ -1,5 +1,6 @@
 // FORK-PERSONALISATION: a project is offered only the skills of its kind (owner, 2026-12-09)
 @testable import ApelinAgent
+import ApelinProtocol
 import Foundation
 import Testing
 
@@ -63,5 +64,43 @@ struct SkillScopeTests {
         #expect(SkillAudience.everyProject.offers(.applePlatform))
         #expect(SkillAudience.applePlatform.offers(.applePlatform))
         #expect(!SkillAudience.applePlatform.offers(.everyProject))
+    }
+
+    @Test
+    func `a skill switched off is hidden from the prompt but still read by name`() throws {
+        let folder = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        // no file: nothing is off
+        #expect(DisabledSkills.read(in: folder).isEmpty)
+        try DisabledSkills.write(["apelin-tweak-development", "not-a-skill"], in: folder)
+        #expect(DisabledSkills.read(in: folder) == ["apelin-tweak-development", "not-a-skill"])
+
+        let skills = BuiltInSkills.all.map { skill -> SkillDocument in
+            var skill = skill
+            skill.audience = SkillScope.audience(for: skill.name)
+            skill.isEnabled = !DisabledSkills.read(in: folder).contains(skill.name)
+            return skill
+        }
+        let apple = ProjectProfile(audience: .applePlatform, summary: "Apple-platform work on this device")
+        let section = SkillCatalog.promptSection(skills, profile: apple)
+        #expect(!section.contains("<skill name=\"apelin-tweak-development\">"))
+        #expect(section.contains("<skill name=\"apelin-bootstrap-paths\">"))
+
+        // apelin_skill_read keeps serving the switched-off skill.
+        let reader = SkillReader(userDirectory: folder)
+        #expect(try reader.read(["name": "apelin-tweak-development"]).contains("Tweak development"))
+
+        // switching it back on lists it again
+        try DisabledSkills.write([], in: folder)
+        let again = skills.map { skill -> SkillDocument in
+            var skill = skill
+            skill.isEnabled = !DisabledSkills.read(in: folder).contains(skill.name)
+            return skill
+        }
+        #expect(SkillCatalog.promptSection(again, profile: apple).contains("<skill name=\"apelin-tweak-development\">"))
+
+        // a file that is not the shape reads as nothing off
+        try Data("not json".utf8).write(to: folder.appendingPathComponent(DisabledSkills.fileName))
+        #expect(DisabledSkills.read(in: folder).isEmpty)
     }
 }

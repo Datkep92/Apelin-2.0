@@ -19,7 +19,15 @@ public struct AgentSkill: Codable, Sendable, Equatable {
     /// A user skill's place in the skills folder, relative to it: its
     /// folder, or its file for a `.md` at the top. Absent for a built-in.
     public var location: String?
+    /// False when switched off in Settings ▸ Skills: the prompt hides it,
+    /// `apelin_skill_read` still serves it. Absent from an older listing,
+    /// which read as on.
+    public var isEnabled: Bool
+    /// "applePlatform" for a skill only Apple-platform projects are offered,
+    /// nil (or "everyProject") for one offered everywhere.
+    public var audience: String?
 
+    // FORK-PERSONALISATION: Settings ▸ Skills shows and switches each skill (owner, 2026-12-09)
     public init(
         name: String,
         description: String,
@@ -27,6 +35,8 @@ public struct AgentSkill: Codable, Sendable, Equatable {
         body: String,
         files: [String] = [],
         location: String? = nil,
+        isEnabled: Bool = true,
+        audience: String? = nil,
     ) {
         self.name = name
         self.description = description
@@ -34,6 +44,24 @@ public struct AgentSkill: Codable, Sendable, Equatable {
         self.body = body
         self.files = files
         self.location = location
+        self.isEnabled = isEnabled
+        self.audience = audience
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case name, description, source, body, files, location, isEnabled, audience
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        name = try container.decode(String.self, forKey: .name)
+        description = try container.decode(String.self, forKey: .description)
+        source = try container.decode(AgentSkillSource.self, forKey: .source)
+        body = try container.decode(String.self, forKey: .body)
+        files = try container.decodeIfPresent([String].self, forKey: .files) ?? []
+        location = try container.decodeIfPresent(String.self, forKey: .location)
+        isEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
+        audience = try container.decodeIfPresent(String.self, forKey: .audience)
     }
 }
 

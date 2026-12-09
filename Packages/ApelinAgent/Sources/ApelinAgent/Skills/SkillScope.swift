@@ -1,25 +1,11 @@
 // FORK-PERSONALISATION: a project is offered only the skills of its kind, not every skill (owner, 2026-12-09)
+import ApelinProtocol
 import Foundation
-
-/// Who a skill is for. The prompt lists a skill only when its audience
-/// offers the project's: an Apple-platform skill (a tweak, a package, the
-/// device's own tools) is noise in a web project and the other way round.
-public enum SkillAudience: String, Sendable, CaseIterable {
-    /// A skill for every project, whatever it is built with.
-    case everyProject
-    /// A skill for work on this device: tweaks, packages, signing, icli.
-    case applePlatform
-
-    /// Whether a project of `audience` is shown this skill: a skill for
-    /// every project is shown everywhere, an Apple-platform one only to an
-    /// Apple-platform project.
-    public func offers(_ audience: SkillAudience) -> Bool {
-        self == .everyProject || audience == .applePlatform
-    }
-}
 
 /// What a project is, as far as choosing skills goes: read from the names at
 /// its root, once per prompt.
+/// (`SkillAudience` and `DisabledSkills` live in ApelinProtocol, so the app's
+/// Settings screen names the same groups the agent filters by.)
 public struct ProjectProfile: Sendable, Equatable {
     public var audience: SkillAudience
     /// One short sentence saying how the project was recognised, quoted in a

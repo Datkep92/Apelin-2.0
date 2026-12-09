@@ -131,15 +131,31 @@ final class SkillsController: TableController {
         let cell = tableView.dequeueReusableCell(withIdentifier: "skill")
             ?? UITableViewCell(style: .subtitle, reuseIdentifier: "skill")
         var content = UIListContentConfiguration.stackedValueCell()
+        cell.accessoryView = nil
         switch row {
         case let .skill(skill):
             content = .explanatoryCell()
             content.text = skill.name
             content.textProperties.numberOfLines = 1
-            content.secondaryText = skill.description
+            // A device-only skill says so, so the list shows why a web
+            // project never sees it.
+            // FORK-PERSONALISATION: Settings ▸ Skills labels a device-only skill (owner, 2026-12-09)
+            content.secondaryText = skill.audience == SkillAudience.applePlatform.rawValue
+                ? skill.description + " · " + String(localized: "iOS only")
+                : skill.description
             content.secondaryTextProperties.numberOfLines = 2
-            cell.accessoryType = .disclosureIndicator
+            // The switch is the accessory; the row still opens the text.
+            // FORK-PERSONALISATION: a skill can be switched off in Settings ▸ Skills (owner, 2026-12-09)
+            let toggle = UISwitch()
+            toggle.isOn = skill.isEnabled
+            toggle.accessibilityLabel = skill.name
+            toggle.addAction(UIAction { [weak self] action in
+                guard let control = action.sender as? UISwitch else { return }
+                self?.setSkill(skill.name, enabled: control.isOn)
+            }, for: .valueChanged)
+            cell.accessoryView = toggle
             cell.selectionStyle = .default
+            cell.accessoryType = .none
         case let .problem(problem):
             content.text = problem.location ?? String(localized: "Skills Folder")
             content.secondaryText = problem.message
@@ -154,6 +170,32 @@ final class SkillsController: TableController {
         }
         cell.contentConfiguration = content
         return cell
+    }
+
+    /// Writes the switch to `skills/.disabled.json`, which a session reads on
+    /// its next turn; the list is then read again so every row agrees.
+    // FORK-PERSONALISATION: a skill can be switched off in Settings ▸ Skills (owner, 2026-12-09)
+    private func setSkill(_ name: String, enabled: Bool) {
+        let folder = folder
+        Task { [weak self] in
+            do {
+                try await Task.detached {
+                    try DataFolder.app.makeLevels(to: folder.root)
+                    var names = DisabledSkills.read(in: folder.root)
+                    if enabled {
+                        names.remove(name)
+                    } else {
+                        names.insert(name)
+                    }
+                    try DisabledSkills.write(names, in: folder.root)
+                }.value
+                SPIndicator.present(title: String(localized: "Saved"), preset: .done, haptic: .success)
+                self?.load()
+            } catch {
+                self?.presentNotice(title: "Unable to Save Skill", message: error.readableMessage)
+                self?.load()
+            }
+        }
     }
 
     override func tableView(_: UITableView, shouldHighlightRowAt indexPath: IndexPath) -> Bool {

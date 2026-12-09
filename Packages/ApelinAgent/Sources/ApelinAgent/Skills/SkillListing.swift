@@ -16,6 +16,8 @@ public extension SkillCatalog {
                     body: SkillReader.bounded(Data(skill.body.utf8), SkillReader.maxBodyBytes),
                     files: skill.files.keys.sorted() + (skill.directory.map(SkillReader.files(in:)) ?? []),
                     location: skill.location,
+                    isEnabled: skill.isEnabled,
+                    audience: skill.audience.rawValue,
                 )
             },
             problems: catalog.diagnostics.map { AgentSkillProblem(location: $0.location, message: $0.message) },
