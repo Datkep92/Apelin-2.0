@@ -97,7 +97,7 @@ CI:
 - `pages.yml` watches release.
 
 ## 6. Fork/personalization registry
-- Personalization history: `CA_NHAN_HOA.md` §6.1.
+- Personalization rules: `CA_NHAN_HOA.md` §3; the history is in `git log`.
 - Current fork has entries #1–#12, append-only.
 - Don't overwrite old entries.
 

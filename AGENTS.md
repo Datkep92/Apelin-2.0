@@ -7,7 +7,7 @@
 > - Việc vừa xong: **kênh nối với máy tính Windows trong cùng Wi-Fi** — ghép đôi mã
 >   6 số, chạy lệnh, gửi/nhận tệp, và máy tính giao **việc** cho agent rồi nhận câu
 >   trả lời cuối. Đã thử đầu–cuối bằng trợ thủ giả lập trên chính iPhone; **chưa thử
->   với máy Windows thật**. Xem §9 và bảng 6.1 dòng 150–151.
+>   với máy Windows thật**. Xem §9.
 > - Vừa phát hành **0.4.147** và đã cài: cử chỉ chat (nhấn giữ một tin của Sếp để
 >   mở menu, chạm hai lần để chép; tin trợ lý vẫn bôi đen chọn chữ) và bản vá cổng
 >   kiểm cú pháp Swift. Hành vi cử chỉ **chưa thử trên máy** — công cụ màn hình
@@ -37,16 +37,16 @@
 >    short. An `active` handoff is continued **without asking**: ask only when
 >    the next step needs a permission its constraints do not give (push,
 >    install, publish), or when the notes disagree or lack something essential.
-> 3. `CA_NHAN_HOA.md` ▸ §10 — memory hygiene; §6.1 only to trace one change's
->    history; §8/§8.1 for the process log.
+> 3. `CA_NHAN_HOA.md` ▸ §10 — memory hygiene. The patch and process logs
+>    that used to live there were removed on 2026-12-09: the git history has
+>    them, so `git log` is how a change is traced back.
 > 4. **The user's own working rules** — the skill `sep-working-rules` (read it with
 >    `apelin_skill_read`). Those rules apply in **every project**, not only this one, and they
 >    are a standing instruction from him. The old `Operating-Specification.md`
 >    file is gone; nothing else copies the rules here.
 >
-> At every milestone: the §9 table, a row in §6.1 when code changed, the
-> `handoff` memory, then §8's log. A finished thing is one you **saw work**, not
-> one that compiles; write down what you could not test.
+> At every milestone: §9 and the `handoff` memory. A finished thing is one you
+> **saw work**, not one that compiles; write down what you could not test.
 >
 > **Where a rule belongs — one thing, one place.**
 >
@@ -103,17 +103,17 @@ Quy tắc ngắn của fork:
   `main`; **không** fetch/push tag upstream (tag `v...` làm `release.yml` của
   fork phát hành nhầm). Khi conflict: giữ cá nhân hoá của fork, đặc biệt
   `ModelProvidersController.swift` và `Localizable.xcstrings` (xem `0428636`).
-- **Khác upstream có chủ đích (2026-11-21, bảng 6.1 dòng 90):** dịch vụ nền
+- **Khác upstream có chủ đích (2026-11-21):** dịch vụ nền
   `apelind` được khởi động cùng máy và được launchd giữ chạy (`RunAtLoad` +
   `KeepAlive` trong `Packaging/wiki.qaq.apelind.plist`), **không** theo chế độ
   "on demand" của upstream. Mục đích: mở Apelin/chat ngay, không chờ lần chào
   đầu. Đây là cá nhân hoá, phải giữ khi merge upstream. Dấu
   `FORK-PERSONALISATION: persist-backend` trong plist và nhánh cho phép trong
   `Makefile` (bản vá CI 0.4.81) cũng phải giữ; nếu mất dấu, CI đỏ ngay.
-- **Mọi chức năng mới hay bản vá (fix) phải kèm 1 dòng mới vào mục 6.1 của
-  `CA_NHAN_HOA.md`** (Ngày | Loại | Tóm tắt | Hash commit | Yêu cầu giữ lại),
-  ghi commit cùng lúc. Không ghi dòng nào thì chưa được coi là cá nhân hoá
-  chính thức, có thể bị merge sau đẩy mất.
+- **Mọi chức năng mới hay bản vá (fix) phải cập nhật dấu
+  `FORK-PERSONALISATION: …` ** trong chính tệp mã đang giữ nó, cùng commit.
+  Không có dấu ấy thì `make check` coi như mất cá nhân hoá và CI đỏ ngay —
+  đó là bản ghi bền, không phải một dòng trong tệp nhật ký.
 - **Luồng tự co giãn khi tìm logic/sửa lỗi (Sếp chốt 2026-11-25):** số luồng là hệ quả của việc và tải máy, không phải chỉ tiêu cố định. Việc nhỏ (một tệp, một dòng, suy luận tuần tự) làm thẳng một batch; việc lớn hơn thì mở các luồng đọc độc lập (logic, cú pháp/kiểm), gom **một bảng** gồm tệp, dòng, việc cần sửa và lệnh kiểm. Trước khi mở mới: dùng lại con rảnh, đóng con đã xong. Chạm trần triển khai của app (6 con/project, sâu 2) thì báo một dòng rồi đọc song song trong phiên hiện tại; không hỏi Sếp về số luồng. Có bảng rồi mới ghi: chia theo tệp, **mỗi tệp đúng một luồng ghi**, dùng mã phiên bản cũ; sửa chạm hai tệp gom về một luồng. Không ghi trước khi các luồng đọc xong; sau khi tất cả ghi xong chạy kiểm **một lượt** trên cây ổn định, không chạy riêng từng luồng, không build trước khi xong. Chi tiết ở skill `multi-agent-explore` và `sep-working-rules` mục 0b.
 - **Cổng kiểm song song:** `python3 Scripts/check-parallel.py` (hoặc
   `make check-parallel`; CI dùng `TRANSLATIONS=1`) chạy các check độc lập cùng
@@ -144,14 +144,14 @@ Quy tắc ngắn của fork:
   tra giao diện bằng accessibility tree; chỉ gói `iphoneos-arm64` (máy này arm64).
 - Không force push, không đổi URL remote, không tự làm `.deb` bằng tay
   (`dpkg-deb`, `ar`… ngoài CI là cấm).
-- **Nhật ký quá trình, không chỉ dòng bảng 6.1:** mỗi việc dài (nhiều bước,
+- **Nhật ký quá trình:** mỗi việc dài (nhiều bước,
   nhiều file) phải có **ghi nhớ handoff** của Apelin (phạm vi dự án này) ghi rõ
   mục tiêu, ràng buộc, file đụng tới, việc đã xong, việc kế tiếp và hash commit;
   cập nhật lại sau mỗi mốc lớn, xong thì đóng (`status: done`). Việc dài hơn hạn
   mức ghi nhớ thì viết file `.md` trong repo (`Documents/Plan/`) và để ghi nhớ
   trỏ tới file. Nhờ vậy phiên sau, hay một model khác, đọc `AGENTS.md` +
   `CA_NHAN_HOA.md` + ghi nhớ là hiểu đang làm gì, không cần người dùng kể lại.
-  Chi tiết ở `CA_NHAN_HOA.md` mục 8.
+  Chi tiết ở `CA_NHAN_HOA.md` §9.
 ## Hard rules
 
 - **The checklist comes before the code.** `CHECKLIST.md` is every one-time
