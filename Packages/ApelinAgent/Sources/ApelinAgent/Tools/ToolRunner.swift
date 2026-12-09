@@ -258,21 +258,11 @@ actor ToolRunner {
         // added and removed — and nothing is written until it is agreed to.
         // Declining writes nothing, and the tool answers the model that the
         // user declined it. Full mode writes without asking, as it does for
-        // every other tool.
-        //
-        // The one copy of the file tools is made here and handed to
-        // `execute`, so the preview and the write it previews resolve the
-        // same paths and the project is walked for `.git` files once, as it
-        // is for a call with no preview at all.
-        let changeFiles: ProjectFileTools? = switch tool {
-        case .local(.fileWrite), .local(.fileCreate), .local(.fileEdit):
-            fileTools()
-        default:
-            nil
-        }
-        if policy.mode != .full, let files = changeFiles,
-           let change = files.preview(for: tool, arguments: arguments)
-        {
+        // every other tool. The preview resolves the path without the walk
+        // for `.git` files, which the write itself does once
+        // (`ScopedRoot.resolveForWrite`): a git directory does not change
+        // what the card says, and the write refuses it anyway.
+        if policy.mode != .full, let change = ProjectFileTools(root: root).preview(for: tool, arguments: arguments) {
             let word = switch change.action {
             case .create: "Create"
             case .write: "Replace"
@@ -303,7 +293,6 @@ actor ToolRunner {
                 facts: facts,
                 context: context,
                 cancellation: cancellation,
-                files: changeFiles,
             )
         } catch let refusal as HostRefusedPresetError {
             // The host's preset rule is the one that counts: where it does
@@ -321,7 +310,6 @@ actor ToolRunner {
                 facts: facts,
                 context: context,
                 cancellation: cancellation,
-                files: changeFiles,
             )
         }
         // It really ran, and without an error: the step of the plan that
@@ -404,18 +392,13 @@ actor ToolRunner {
     /// Puts the project back to the copies kept before `since`, for the
     /// rewind of a whole turn. The copies stay outside the repository.
     func restoreProjectFiles(since: Date) throws -> Int {
-        return try fileTools().restoreChanges(since: since)
+        let files = ProjectFileTools(root: root, backups: FileBackups(
+            directory: FileBackups.directory(for: project.name),
+        ))
+        return try files.restoreChanges(since: since)
     }
 
     // MARK: - Execution
-
-    /// The file tools for this call — one copy of them, made here, so a
-    /// preview and the write it previews are the same paths resolved once.
-    private func fileTools() -> ProjectFileTools {
-        ProjectFileTools(root: root, backups: FileBackups(
-            directory: FileBackups.directory(for: project.name),
-        ))
-    }
 
     private func execute(
         _ name: AgentToolName,
@@ -423,12 +406,13 @@ actor ToolRunner {
         facts: InvocationFacts,
         context: HostCallContext,
         cancellation: CancellationHandle?,
-        files supplied: ProjectFileTools? = nil,
     ) async throws -> AgentToolResult {
         // A copy of what a write replaces is kept beside `Projects/`, not in
         // the project: a rollback never shows up in the user's repository,
         // and `git status` stays what the work made it.
-        let files = supplied ?? fileTools()
+        let files = ProjectFileTools(root: root, backups: FileBackups(
+            directory: FileBackups.directory(for: project.name),
+        ))
         switch name {
         case .memoryList, .memorySave, .memoryDelete:
             guard let memory else { throw ToolDeniedError(message: "Memory storage is unavailable.") }

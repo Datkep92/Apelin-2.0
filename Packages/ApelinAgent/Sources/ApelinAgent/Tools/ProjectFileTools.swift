@@ -134,7 +134,10 @@ struct ProjectFileTools: Sendable {
             guard let path = arguments.argString("path"), let content = arguments.argString("content") else {
                 return nil
             }
-            guard let target = try? root.resolveForWrite(path) else { return nil }
+            // Without the walk for `.git` files elsewhere in the project: the
+            // card does not change for one, the write refuses it anyway, and
+            // the write's own resolution walks the project once.
+            guard let target = try? root.resolveForWrite(path, findingGitPointers: false) else { return nil }
             let relative = root.relative(target.finalPath)
             guard target.exists else {
                 // A create of a file that is already there writes nothing:
@@ -148,7 +151,7 @@ struct ProjectFileTools: Sendable {
             guard let path = arguments.argString("path"), let oldText = arguments.argString("old_text"),
                   let newText = arguments.argString("new_text"), !oldText.isEmpty
             else { return nil }
-            guard let target = try? root.resolveForWrite(path), target.exists,
+            guard let target = try? root.resolveForWrite(path, findingGitPointers: false), target.exists,
                   let original = try? readText(target.finalPath)
             else { return nil }
             let replaceAll = arguments.argBool("replace_all") ?? false
