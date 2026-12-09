@@ -67,12 +67,10 @@ public enum AgentWorker {
                 // Turned on or off from the next tool call on; a nil leaves
                 // the session's as it is, as the mode does.
                 if let on = prompt.proposeOnly {
-                    await session.setProposeOnly(on)
-                    proposeOnly = on
+                    await state.setProposeOnly(on)
                 }
                 if let autoAccept = prompt.autoAcceptFileEdits {
-                    await session.setAutoAcceptFileEdits(autoAccept)
-                    autoAcceptFileEdits = autoAccept
+                    await state.setAutoAcceptFileEdits(autoAccept)
                 }
                 if let provider = prompt.provider {
                     try await session.configure(
@@ -538,6 +536,20 @@ actor WorkerState {
 
     func abort() async {
         await session?.abort()
+    }
+
+    // FORK-PERSONALISATION: chế độ tự nhận sửa tệp và chỉ bàn (owner, 09/12/2026)
+    /// The two settings beside the mode, changed while the chat runs: the
+    /// live session takes the new one from its next tool call, and it is
+    /// kept so a handoff's chat starts with the same.
+    func setProposeOnly(_ on: Bool) async {
+        proposeOnly = on
+        await session?.setProposeOnly(on)
+    }
+
+    func setAutoAcceptFileEdits(_ on: Bool) async {
+        autoAcceptFileEdits = on
+        await session?.setAutoAcceptFileEdits(on)
     }
 
     /// A run ended; a headless session ends with it.
