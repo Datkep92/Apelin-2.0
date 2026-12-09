@@ -3,9 +3,12 @@ import Foundation
 
 /// The approval modes (§7).
 public enum ApprovalMode: String, Sendable, Hashable, Codable {
-    /// Everything runs, except shell_run as root, which asks every time.
+    /// Everything runs, except shell_run as root, which asks every time, and
+    /// a project file write, create or edit, which is shown as the change it
+    /// would make before it is written.
     case relaxed
-    /// Project edits run; preset reads and commands run; build and install
+    /// Project edits run, once the change they would make has been shown;
+    /// preset reads and commands run; build and install
     /// run while their descriptions match the template or an approved
     /// digest; everything else asks, every time.
     case confirm

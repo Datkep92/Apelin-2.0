@@ -248,8 +248,11 @@ struct ScriptedSessionTests {
         // The line goes on with the digest it wrote and the copy it kept, so
         // the count is somewhere in it rather than at its end.
         #expect(patchResult?.output.split(separator: "\n").first?.contains("(1 replacement, +1 -1)") == true)
+        // FORK-PERSONALISATION: outside Full mode the change a file write
+        // would make is shown before it is written, so the edit asks and is
+        // resolved before it runs (owner, 2026-12-09).
         #expect(toolOrder == [
-            "start:file_edit", "end:file_edit",
+            "start:file_edit", "ask:file_edit", "resolved", "end:file_edit",
             "start:apelin_project_build", "end:apelin_project_build",
             "start:apelin_package_install", "ask:apelin_package_install", "resolved", "end:apelin_package_install",
             "start:apelin_package_confirm_loaded", "end:apelin_package_confirm_loaded",
