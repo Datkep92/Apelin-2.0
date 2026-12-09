@@ -2,7 +2,10 @@ import Foundation
 
 /// The quick reply buttons a finished assistant message offers: the options in
 /// a `[[replies: A, B]]` marker, the numbered choices a question lists
-/// ("1. …", "2) …", "① …"), or, when it only ends with "?", a few defaults.
+/// ("1. …", "1) …", "① …", "**1.** …"), or, when it only ends with "?", a few
+/// defaults. A list in the middle of an explanation is not a question, so a
+/// numbered run counts only when it closes the message and follows a line
+/// that introduces it.
 enum QuickReplies {
     /// Options the assistant lists itself, removed from the shown text.
     static let markerPattern = #"\[\[\s*replies:\s*(.+?)\s*\]\]"#
@@ -10,12 +13,11 @@ enum QuickReplies {
     /// More than this many choices is a list, not a question: the buttons
     /// would fill the screen.
     static let limit = 6
-    /// A number, then a full stop, a bracket, a colon or a comma; a keycap
-    /// digit; or one of the circled numerals ①…⑳.
-    /// A number, then a full stop, a bracket, a colon or a comma; or a circled
-    /// numeral, plain (①…⑳) or filled (❶…➓), which is how a question's
-    /// choices are often written.
-    private static let optionPattern = "^\\s*(?:[0-9]{1,2}\\s*[.)、:]\\s*|[\u{2460}-\u{2473}\u{2776}-\u{2793}]\\s*)(\\S.*?)\\s*$"
+    /// A number, then a full stop, a bracket, a colon or a comma, then the
+    /// choice; or a circled numeral, plain (①…⑳) or filled (❶…➓). Markdown
+    /// emphasis around the marker is allowed, since a model often bolds it.
+    private static let optionPattern =
+        "^(?:[*_\\s]*)(?:[0-9]{1,2}[.)、:、]|[\u{2460}-\u{2473}\u{2776}-\u{2793}])[*_\\s]+(\\S.*?)\\s*$"
     private static let optionExpression = try? NSRegularExpression(pattern: optionPattern)
 
     /// The message to show and the replies to offer for it.
@@ -45,37 +47,65 @@ enum QuickReplies {
         return (text, [])
     }
 
-    /// The last run of consecutively numbered lines, each with its marker
-    /// taken off: what the message is asking the reader to pick between.
-    /// A run counts only when it closes the message and is introduced by a
-    /// line that ends with a colon or asks something — otherwise a numbered
-    /// list in an explanation would turn into buttons.
+    /// The last run of numbered lines, each with its marker taken off: what
+    /// the message is asking the reader to pick between.
     static func numberedOptions(in text: String) -> [String] {
         var run: [String] = []
-        var hasRun = false
+        var inRun = false
         var introduced = false
+        /// The previous non-empty line, and whether a blank line came after
+        /// it: a choice wrapped onto the next line is only a continuation
+        /// when the two are not separated by a blank one.
         var previousLine = ""
-        for line in text.components(separatedBy: .newlines) {
-            let line = line.trimmingCharacters(in: .whitespaces)
-            guard !line.isEmpty else { continue }
+        var blankBefore = false
+        for raw in text.components(separatedBy: .newlines) {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.isEmpty {
+                blankBefore = true
+                continue
+            }
             if let captured = capture(optionExpression, in: line) {
-                if !hasRun {
-                    hasRun = true
-                    introduced = previousLine.isEmpty
-                        || previousLine.hasSuffix(":")
-                        || previousLine.hasSuffix("：")
-                        || previousLine.hasSuffix("?")
-                        || previousLine.hasSuffix("？")
+                if !inRun {
+                    inRun = true
+                    introduced = introducesChoices(previousLine)
                 }
                 run.append(captured)
+            } else if inRun, !blankBefore, isWrappedContinuation(line), !run.isEmpty {
+                // A choice the assistant wrapped onto a second line.
+                run[run.count - 1] += " " + line
             } else {
+                // Ordinary text starts the message again, so what came
+                // before it was not the closing question.
                 run.removeAll()
-                hasRun = false
+                inRun = false
                 introduced = false
             }
             previousLine = line
+            blankBefore = false
         }
         return introduced ? run : []
+    }
+
+    /// Whether the line before a numbered run asks the reader to choose:
+    /// it ends with a colon or a question mark, or there is no line at all,
+    /// in which case the message is nothing but the choices.
+    private static func introducesChoices(_ line: String) -> Bool {
+        let bare = line.trimmingCharacters(in: CharacterSet(charactersIn: "*_~` \t"))
+        return bare.isEmpty
+            || bare.hasSuffix(":")
+            || bare.hasSuffix("：")
+            || bare.hasSuffix("?")
+            || bare.hasSuffix("？")
+    }
+
+    /// A line that continues the choice above it rather than starting a new
+    /// sentence: it begins with a lowercase letter or brackets, quotes, or
+    /// punctuation. A new sentence begins with a capital in every language
+    /// the app speaks, so "Cảm ơn." ends the run instead of joining it.
+    private static func isWrappedContinuation(_ line: String) -> Bool {
+        guard let first = line.first else { return false }
+        if first.isLowercase { return true }
+        return "([{<「“\"'‘-–—".contains(first)
     }
 
     private static func capture(_ expression: NSRegularExpression?, in line: String) -> String? {

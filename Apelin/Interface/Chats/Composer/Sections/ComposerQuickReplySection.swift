@@ -1,30 +1,34 @@
 import UIKit
 
-/// A row of reply buttons that sends a predefined text as the reader's
-/// next message, so common answers do not have to be typed. Short answers
-/// stand side by side; longer ones, such as the numbered choices a question
-/// lists, stack one above the other across the composer, since a sentence
-/// cut to a third of the width is unreadable.
+/// The reply buttons a finished assistant message offers: its words sent back
+/// as the reader's next message, so a common answer does not have to be typed.
+/// Short answers stand side by side; longer ones, such as the numbered choices
+/// a question lists, go one under another across the composer, because a
+/// sentence squeezed into a third of the width cannot be read.
 final class ComposerQuickReplySection: ComposerSectionView {
     var onReply: ((String) -> Void)?
 
     private var replies: [String] = []
+    private var buttons: [UIButton] = []
     var isPresentingReplies: Bool { !replies.isEmpty }
-    private let stack = UIStackView()
 
     /// A title longer than this reads as a sentence, not a chip.
     private static let longTitleLength = 16
+    /// Answers beyond this many fill the composer, so they are not offered.
     private static let gap: CGFloat = 8
     private static let verticalGap: CGFloat = 6
-    /// The padding inside a button, along its text.
+    /// The padding inside a button, either side of its words.
     private static let textInset: CGFloat = 14
+    private static let compactInset: CGFloat = 8
+    private static let minimumHeight: CGFloat = 40
+    /// A title is read on two lines at most.
+    private static let maximumLines = 2
+    /// The space between the buttons and what is under them.
+    private static let bottomSpacing: CGFloat = 8
 
     override func initializeViews() {
         super.initializeViews()
-        stack.axis = .horizontal
-        stack.spacing = Self.gap
-        stack.distribution = .fillEqually
-        addSubview(stack)
+        clipsToBounds = true
         alpha = 0
         isUserInteractionEnabled = false
         accessibilityElementsHidden = true
@@ -33,46 +37,49 @@ final class ComposerQuickReplySection: ComposerSectionView {
     func show(_ replies: [String]) {
         guard self.replies != replies else { return }
         self.replies = replies
-        stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        let stacked = isStacked
-        stack.axis = stacked ? .vertical : .horizontal
-        stack.spacing = stacked ? Self.verticalGap : Self.gap
-        stack.distribution = stacked ? .fill : .fillEqually
-        for reply in replies {
-            let button = UIButton(type: .system)
-            var style = UIButton.Configuration.tinted()
-            style.title = reply
-            style.cornerStyle = .medium
-            style.titleAlignment = stacked ? .leading : .center
-            style.titleLineBreakMode = .byTruncatingTail
-            style.contentInsets = NSDirectionalEdgeInsets(
-                top: 10, leading: stacked ? Self.textInset : 8,
-                bottom: 10, trailing: stacked ? Self.textInset : 8,
-            )
-            style.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
-                var attributes = attributes
-                attributes.font = .preferredFont(forTextStyle: .subheadline)
-                return attributes
-            }
-            button.configuration = style
-            button.titleLabel?.numberOfLines = 2
-            button.addAction(UIAction { [weak self] _ in self?.onReply?(reply) }, for: .touchUpInside)
-            button.accessibilityLabel = reply
-            stack.addArrangedSubview(button)
-        }
+        buttons.forEach { $0.removeFromSuperview() }
+        buttons = replies.map(makeButton)
         let visible = !replies.isEmpty
         alpha = visible ? 1 : 0
         isUserInteractionEnabled = visible
         accessibilityElementsHidden = !visible
-        stack.frame = CGRect(x: 0, y: 0, width: max(1, bounds.width + horizontalAdjustment), height: stackedHeight())
         heightPublisher.send(visible ? layoutContent() : 0)
         superview?.setNeedsLayout()
+    }
+
+    private func makeButton(for reply: String) -> UIButton {
+        let stacked = isStacked
+        let button = UIButton(type: .system)
+        var style = UIButton.Configuration.tinted()
+        style.title = reply
+        style.cornerStyle = .medium
+        style.titleAlignment = stacked ? .leading : .center
+        style.titleLineBreakMode = .byTruncatingTail
+        let inset = stacked ? Self.textInset : Self.compactInset
+        style.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: inset, bottom: 10, trailing: inset)
+        style.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+            var attributes = attributes
+            attributes.font = Self.font
+            return attributes
+        }
+        button.configuration = style
+        button.titleLabel?.numberOfLines = Self.maximumLines
+        button.addAction(UIAction { [weak self] _ in self?.onReply?(reply) }, for: .touchUpInside)
+        // Its words are the whole label, and the title alone may be cut.
+        button.accessibilityLabel = reply
+        addSubview(button)
+        return button
     }
 
     /// Answers go one under another when any is too long to sit beside the
     /// others, or when there are more than fit across the composer.
     private var isStacked: Bool {
-        replies.count > 3 || replies.contains { $0.count > Self.longTitleLength }
+        replies.count > 3
+            || replies.contains { $0.count > Self.longTitleLength }
+    }
+
+    private static var font: UIFont {
+        UIFont.preferredFont(forTextStyle: .subheadline)
     }
 
     override func layoutSubviews() {
@@ -81,31 +88,53 @@ final class ComposerQuickReplySection: ComposerSectionView {
         heightPublisher.send(layoutContent())
     }
 
+    /// Places the buttons at their measured heights and answers how tall the
+    /// band is, spacing included.
     @discardableResult
     private func layoutContent() -> CGFloat {
         let width = max(1, bounds.width + horizontalAdjustment)
-        let height = stackedHeight()
-        stack.frame = CGRect(x: 0, y: 0, width: width, height: height)
-        return height + 8
+        let stacked = isStacked
+        let heights = replies.map { height(of: $0, width: width, stacked: stacked) }
+        var y: CGFloat = 0
+        if stacked {
+            for (index, button) in buttons.enumerated() {
+                button.frame = CGRect(x: 0, y: y, width: width, height: heights[index])
+                y += heights[index] + Self.verticalGap
+            }
+            y -= Self.verticalGap
+        } else {
+            let height = heights.max() ?? Self.minimumHeight
+            let count = CGFloat(max(buttons.count, 1))
+            let buttonWidth = max(1, (width - Self.gap * (count - 1)) / count)
+            for (index, button) in buttons.enumerated() {
+                button.frame = CGRect(
+                    x: (buttonWidth + Self.gap) * CGFloat(index),
+                    y: 0,
+                    width: buttonWidth,
+                    height: height
+                )
+            }
+            y = height
+        }
+        return y + Self.bottomSpacing
     }
 
-    /// What the stack needs at the width it was last given: the tallest
-    /// button when the answers stand side by side, the sum of them when they
-    /// are stacked.
-    private func stackedHeight() -> CGFloat {
-        guard isStacked else { return 40 }
-        let width = max(1, bounds.width + horizontalAdjustment)
-        let font = UIFont.preferredFont(forTextStyle: .subheadline)
-        let textWidth = max(40, width - Self.textInset * 2)
-        let heights = replies.map { reply -> CGFloat in
-            let measured = (reply as NSString).boundingRect(
-                with: CGSize(width: textWidth, height: .greatestFiniteMagnitude),
-                options: [.usesLineFragmentOrigin, .usesFontLeading],
-                attributes: [.font: font],
-                context: nil,
-            ).height
-            return max(40, ceil(min(measured, font.lineHeight * 2) + 20))
-        }
-        return heights.reduce(0, +) + Self.verticalGap * CGFloat(max(0, replies.count - 1))
+    /// How tall a button needs to be for its words at `width`: one line, or
+    /// two when they wrap, and never less than a comfortable tap target.
+    private func height(of reply: String, width: CGFloat, stacked: Bool) -> CGFloat {
+        let inset = stacked ? Self.textInset : Self.compactInset
+        let textWidth = max(40, width - inset * 2)
+        let font = Self.font
+        let measured = (reply as NSString).boundingRect(
+            with: CGSize(width: textWidth, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: [.font: font],
+            context: nil).height
+        // The measurement carries the font's leading, so a one-line title
+        // measures a little over one line height; rounding, not ceiling,
+        // counts the lines actually used.
+        let lines = min(max(1, (measured / max(font.lineHeight, 1)).rounded()), CGFloat(Self.maximumLines))
+        // The configuration already pads 10 points above and below the words.
+        return max(Self.minimumHeight, lines * font.lineHeight + 20)
     }
 }
