@@ -4,6 +4,8 @@ import enum ApelinProtocol.AgentNoticeRules
 import enum ApelinProtocol.AgentPlanRules
 import enum ApelinProtocol.AgentPlanStepStatus
 import enum ApelinProtocol.AgentToolName
+// FORK-PERSONALISATION: công cụ todo_update, danh sách việc còn lại (owner, 2026-12-10)
+import enum ApelinProtocol.AgentTodoRules
 import enum ApelinProtocol.BuildBootstrap
 import struct ApelinProtocol.DistributionPublishRequest
 import enum ApelinProtocol.FeedbackRules

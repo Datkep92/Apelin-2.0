@@ -2,6 +2,8 @@ import Foundation
 import KWWKAI
 import struct ApelinProtocol.AgentAttachment
 import struct ApelinProtocol.AgentPlan
+// FORK-PERSONALISATION: công cụ todo_update, danh sách việc còn lại (owner, 2026-12-10)
+import struct ApelinProtocol.AgentTodoList
 
 public enum SessionStoreError: Error, Equatable, LocalizedError {
     case invalidSessionID(String)
