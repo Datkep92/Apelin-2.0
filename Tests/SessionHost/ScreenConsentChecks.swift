@@ -187,8 +187,10 @@ func screenConsentChecks(scratch: URL, scratchPath: String) async {
 
     // Full asks nothing at all: the screen is the agent's like every other tool.
     let fullScreen = await session("screen-full", mode: .full)
-    check(await passes(tree, from: fullScreen), "Full: reads the UI tree with no approval")
-    check(await passes(tap, from: fullScreen), "Full: and acts on the screen with none")
+    let fullTree = await passes(tree, from: fullScreen)
+    check(fullTree, "Full: reads the UI tree with no approval")
+    let fullTap = await passes(tap, from: fullScreen)
+    check(fullTap, "Full: and acts on the screen with none")
     let fullNamed = await passes(ReadUITreeRequest(targetID: "com.apple.Preferences"), from: fullScreen)
     check(fullNamed, "Full: and reads any named app's tree")
 
