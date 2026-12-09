@@ -179,11 +179,13 @@ public enum GateVerdict: Sendable, Hashable {
 /// facts of one call. The session host runs the same rules again on its
 /// side; this copy is what makes the agent wait.
 public struct ApprovalPolicy: Sendable, Hashable {
+    // FORK-PERSONALISATION: Full asks nothing, the screen's included (owner, 2026-12-09)
     public var mode: ApprovalMode
     public var presets: ApprovalPresets
     /// Ask Before Using the Screen, the app's setting (owner, 2026-10-30):
     /// on, the UI tree, every UI action and every command that runs icli
-    /// ask each time, in every mode (`evaluateScreen`).
+    /// (or another of `ScreenConsent.programs`) ask each time in Strict and
+    /// Relaxed; Full asks nothing (`evaluateScreen`).
     public var asksBeforeScreen: Bool
 
     public init(mode: ApprovalMode, presets: ApprovalPresets = .default, asksBeforeScreen: Bool = true) {
@@ -239,14 +241,15 @@ public struct ApprovalPolicy: Sendable, Hashable {
         )
     }
 
-    /// While Ask Before Using the Screen is on, the UI tree, every UI
-    /// action and every command that runs icli (or another of
-    /// `ScreenConsent.programs`) ask each time, in every mode and whatever
-    /// the presets say, the card saying what the call opens, reads or does
-    /// there; the host spends that one approval. Nil leaves the call to the
-    /// mode.
+    /// While Ask Before Using the Screen is on — and the mode is not Full,
+    /// which never asks (owner, 2026-12-09) — the UI tree, every UI action
+    /// and every command that runs icli (or another of
+    /// `ScreenConsent.programs`) ask each time and whatever the presets
+    /// say, the card saying what the call opens, reads or does there; the
+    /// host spends that one approval. Nil leaves the call to the mode.
+    /// FORK-PERSONALISATION: full-asks-nothing.
     private func evaluateScreen(_ facts: InvocationFacts) -> GateVerdict? {
-        guard asksBeforeScreen else { return nil }
+        guard asksBeforeScreen, mode != .full else { return nil }
         switch facts.tool {
         case .local(.screenReadTree), .local(.screenInteract), .local(.browser):
             break
@@ -261,7 +264,7 @@ public struct ApprovalPolicy: Sendable, Hashable {
         return .ask(reason: "\(Self.screenPhrase(use)) \(Self.screenNote)", detail: .screenControl(use))
     }
 
-    static let screenNote = "Ask Before Using the Screen is on, so each use of the screen needs your approval, in every mode."
+    static let screenNote = "Ask Before Using the Screen is on, so each use of the screen needs your approval, in Strict and Relaxed."
 
     /// What a use of the screen opens, reads or does, in a sentence.
     static func screenPhrase(_ use: ScreenControlApproval) -> String {

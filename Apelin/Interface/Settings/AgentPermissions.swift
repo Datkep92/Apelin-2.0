@@ -14,11 +14,19 @@ enum AgentPermissions {
 
     /// Ask Before Using the Screen (owner, 2026-10-30): on unless the reader
     /// turned it off. While on, the agent asks before every UI tree read,
-    /// UI action and icli command, in every mode, and the host holds it to
-    /// that (`ScreenConsent`).
+    /// UI action and icli command, and the host holds it to that
+    /// (`ScreenConsent`). Full mode is the exception and asks nothing at all
+    /// (owner, 2026-12-09, `asksBeforeScreen(in:)`).
     static var asksBeforeScreen: Bool {
         get { UserDefaults.standard.object(forKey: "agent.asksBeforeScreen") as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: "agent.asksBeforeScreen") }
+    }
+
+    /// What a chat is told, from the mode it is given to: Full gives the
+    /// agent every permission and raises no card, the screen's included
+    /// (owner, 2026-12-09). FORK-PERSONALISATION: full-asks-nothing.
+    static func asksBeforeScreen(in mode: ApprovalMode) -> Bool {
+        ScreenConsent.asks(asksBeforeScreen, mode: mode)
     }
 
     static func title(for mode: ApprovalMode) -> String {

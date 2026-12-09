@@ -314,8 +314,9 @@ enum AgentHandler: DomainHandler {
         var resolved = await AgentHostRun.shared.forwarded(open, sessionID: sessionID, byApp: opener == nil)
         resolved.projectID = project.id
         resolved.projectName = project.name
-        // Spelled out, so the worker and the host read it the same way.
-        let asksBeforeScreen = ScreenConsent.asks(open.asksBeforeScreen)
+        // Spelled out, so the worker and the host read it the same way; Full
+        // raises no card at all, the screen's included (owner, 2026-12-09).
+        let asksBeforeScreen = ScreenConsent.asks(open.asksBeforeScreen, mode: open.approvalMode)
         resolved.asksBeforeScreen = asksBeforeScreen
         let handle = await host.registry.create(kind: .agent, owner: .agent, ownerKey: sessionID)
         await host.notices.opened(session: sessionID, task: handle.taskID, headless: open.closeWhenFinished == true)
@@ -428,12 +429,20 @@ enum AgentHandler: DomainHandler {
         }
         let reply = await deliver(request, wire, to: prompt.sessionID, host: host) {
             // Applied before forwarding: the worker can start tools before its reply arrives.
-            if let asks = prompt.asksBeforeScreen {
-                await AgentSessionTable.shared.setAsksBeforeScreen(asks, session: prompt.sessionID)
+            if let mode = prompt.approvalMode {
+                await host.approvals.setMode(mode, session: prompt.sessionID)
+                await AgentSessionTable.shared.setMode(mode, session: prompt.sessionID)
             }
-            guard let mode = prompt.approvalMode else { return }
-            await host.approvals.setMode(mode, session: prompt.sessionID)
-            await AgentSessionTable.shared.setMode(mode, session: prompt.sessionID)
+            if let asks = prompt.asksBeforeScreen {
+                // The mode that stands after this message decides: Full raises
+                // no card (owner, 2026-12-09). FORK-PERSONALISATION: full-asks-nothing.
+                let standing = await AgentSessionTable.shared.entry(prompt.sessionID)?.mode
+                let mode = prompt.approvalMode ?? standing ?? .relaxed
+                await AgentSessionTable.shared.setAsksBeforeScreen(
+                    ScreenConsent.asks(asks, mode: mode),
+                    session: prompt.sessionID,
+                )
+            }
         }
         if case .success = reply.0.result {
             await AgentHostRun.shared.messageReached(prompt.sessionID)

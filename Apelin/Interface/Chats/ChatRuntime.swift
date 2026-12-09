@@ -603,7 +603,7 @@ final class ChatRuntime {
                 serviceTier: selection?.tier,
                 tuning: selection.flatMap(ModelTuningStore.tuning(for:)),
                 approvalMode: AgentPermissions.mode,
-                asksBeforeScreen: AgentPermissions.asksBeforeScreen,
+                asksBeforeScreen: AgentPermissions.asksBeforeScreen(in: AgentPermissions.mode),
             ),
             descriptors: descriptors,
         )
@@ -808,7 +808,7 @@ final class ChatRuntime {
             model: selected?.model,
             profileID: selected?.profileID,
             approvalMode: mode,
-            asksBeforeScreen: AgentPermissions.asksBeforeScreen,
+            asksBeforeScreen: AgentPermissions.asksBeforeScreen(in: mode),
             reasoningEffort: selected?.effort,
             serviceTier: selected?.tier,
             tuning: selected.flatMap(ModelTuningStore.tuning(for:)),

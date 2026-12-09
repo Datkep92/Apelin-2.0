@@ -108,6 +108,12 @@ final class OperationTableTests: XCTestCase {
         XCTAssertTrue(ScreenConsent.usesScreen(.argv(["icli", "url", "open", "https://example.com"])))
         XCTAssertTrue(ScreenConsent.usesScreen(.script(interpreter: "sh", source: "icli screen info | head")))
         XCTAssertFalse(ScreenConsent.usesScreen(.argv(["make", "all"])))
+        // Full mode raises no card at all, the screen's included (owner, 2026-12-09).
+        XCTAssertFalse(ScreenConsent.asks(true, mode: .full))
+        XCTAssertFalse(ScreenConsent.asks(nil, mode: .full))
+        XCTAssertTrue(ScreenConsent.asks(nil, mode: .relaxed))
+        XCTAssertTrue(ScreenConsent.asks(true, mode: .confirm))
+        XCTAssertFalse(ScreenConsent.asks(false, mode: .relaxed))
 
         let root = AgentRunCodeRequest(sessionID: "s", spec: .argv(["irisin-cli", "install"]), approval: .relaxed, asRoot: true)
         let rootWire = try request(for: root)

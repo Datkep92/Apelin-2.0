@@ -181,8 +181,10 @@ enum AgentApprovals {
     /// root request (`authorizeRoot`); as mobile otherwise, under Confirm as
     /// a preset with the preset to run in its place (`AgentRunCode.preset`).
     /// While the session asks before the screen is used, a command that runs
-    /// icli or another of `ScreenConsent.programs` runs, in every mode, only
-    /// on the one approval the user gave for exactly it (`AgentScreenRules`).
+    /// icli or another of `ScreenConsent.programs` runs, in Strict and
+    /// Relaxed, only on the one approval the user gave for exactly it
+    /// (`AgentScreenRules`); Full raises no card at all (owner,
+    /// 2026-12-09). FORK-PERSONALISATION: full-asks-nothing.
     @discardableResult
     static func authorize(
         _ run: AgentRunCodeRequest,
@@ -191,7 +193,7 @@ enum AgentApprovals {
         ledger: ApprovalLedger,
         installRoot: String,
     ) async throws -> AgentRunCode.Identity {
-        if entry.asksBeforeScreen, ScreenConsent.usesScreen(run.spec) {
+        if entry.asksBeforeScreen, entry.mode != .full, ScreenConsent.usesScreen(run.spec) {
             if run.asRoot == true {
                 try await requireLive(entry, registry: registry)
             }

@@ -23,8 +23,10 @@ extension BuiltInSkills {
 
         ## Asking before using the screen
         While `<system-state>` says Ask Before Using the Screen is on, every
-        icli command asks the user on Apelin's card, in every mode, whatever
-        it does, and the session host runs none without that approval. Before
+        icli command asks the user on Apelin's card, in Strict and Relaxed,
+        whatever it does, and the session host runs none without that
+        approval. In Full mode the agent has every permission and no card is
+        raised, this one included. Before
         one that opens an app or a link (`app launch`, `url open`), reads
         the screen (`screen info`) or acts on it (`screen tap`,
         `screen swipe`, `input type`), say in the conversation what it will

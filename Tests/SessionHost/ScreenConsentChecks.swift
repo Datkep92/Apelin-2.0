@@ -137,11 +137,11 @@ func screenConsentChecks(scratch: URL, scratchPath: String) async {
         return try? await AgentApprovals.authorize(run, entry: current, registry: registry, ledger: ledger, installRoot: "/")
     }
 
-    // MARK: The UI tree and actions, in every mode
+    // MARK: The UI tree and actions, in Strict and Relaxed
 
     let tree = ReadUITreeRequest()
     let tap = UIActionRequest(action: .tap(x: 10, y: 20.5))
-    for mode in [ApprovalMode.confirm, .relaxed, .full] {
+    for mode in [ApprovalMode.confirm, .relaxed] {
         let entry = await session("screen-\(mode.rawValue)", mode: mode)
         let unasked = await passes(tree, from: entry)
         check(!unasked, "\(mode): an agent reads the UI tree only with the user's approval")
@@ -185,6 +185,13 @@ func screenConsentChecks(scratch: URL, scratchPath: String) async {
         check(scoped, "\(mode): what the agent sends as refusedBundleIDs does not change what was approved")
     }
 
+    // Full asks nothing at all: the screen is the agent's like every other tool.
+    let fullScreen = await session("screen-full", mode: .full)
+    check(await passes(tree, from: fullScreen), "Full: reads the UI tree with no approval")
+    check(await passes(tap, from: fullScreen), "Full: and acts on the screen with none")
+    let fullNamed = await passes(ReadUITreeRequest(targetID: "com.apple.Preferences"), from: fullScreen)
+    check(fullNamed, "Full: and reads any named app's tree")
+
     // An approval shown for one tool approves nothing else.
     let mixed = await session("screen-mixed", mode: .relaxed)
     await ask(mixed, "wrong-tool", tool: .screenInteract, detail: treeDetail)
@@ -215,10 +222,10 @@ func screenConsentChecks(scratch: URL, scratchPath: String) async {
     let backOff = await passes(tree, from: unasking)
     check(backOff, "and turned off, it does not")
 
-    // MARK: shell_run that runs icli, in every mode
+    // MARK: shell_run that runs icli, in Strict and Relaxed
 
     let open: RunCodeSpec = .argv(openURL)
-    for mode in [ApprovalMode.confirm, .relaxed, .full] {
+    for mode in [ApprovalMode.confirm, .relaxed] {
         let entry = await session("icli-\(mode.rawValue)", mode: mode)
         for evidence: RunCodeApproval in [.relaxed, .preset("ls"), .session, .user(approvalID: "never-asked")] {
             let ran = await identity(entry, open, evidence)
@@ -255,18 +262,25 @@ func screenConsentChecks(scratch: URL, scratchPath: String) async {
         check((make == nil) == mode.asks, "\(mode): a command that runs no screen program is decided as before")
     }
 
+    // Full runs icli, and as root too, with no card at all.
+    let fullIcli = await session("icli-full", mode: .full)
+    let fullRun = await identity(fullIcli, open, .relaxed)
+    check(fullRun == .mobile(preset: nil), "Full: runs icli with no approval")
+    let fullRootRun = await identity(fullIcli, open, .relaxed, root: true)
+    check(fullRootRun == .root, "Full: and as root")
+
     // As root: only on a root card that said it uses the screen, with the
-    // owner checked, in Full too.
-    let full = await session("icli-root", mode: .full)
-    let fullRoot = await identity(full, open, .relaxed, root: true)
-    check(fullRoot == nil, "Full runs no icli as root without asking while the setting is on")
-    await ask(full, "root", tool: .shellRun, detail: rootDetail)
-    let unverified = await approve(full, "root")
+    // owner checked, in Strict and Relaxed.
+    let strictRoot = await session("icli-root", mode: .relaxed)
+    let strictRootRun = await identity(strictRoot, open, .relaxed, root: true)
+    check(strictRootRun == nil, "Relaxed runs no icli as root without asking while the setting is on")
+    await ask(strictRoot, "root", tool: .shellRun, detail: rootDetail)
+    let unverified = await approve(strictRoot, "root")
     check(!unverified, "a root screen card is approved only with the owner checked")
-    await approve(full, "root", ownerVerified: true)
-    let rootAsMobile = await identity(full, open, .user(approvalID: "root"))
+    await approve(strictRoot, "root", ownerVerified: true)
+    let rootAsMobile = await identity(strictRoot, open, .user(approvalID: "root"))
     check(rootAsMobile == nil, "a root card's approval runs the command as root only")
-    let rootRun = await identity(full, open, .user(approvalID: "root"), root: true)
+    let rootRun = await identity(strictRoot, open, .user(approvalID: "root"), root: true)
     check(rootRun == .root, "and runs it as root")
 
     // Off: as before, by the mode.

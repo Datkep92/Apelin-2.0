@@ -5,12 +5,14 @@ import ApelinProtocol
 /// the app says a session asks, its agent reads the UI tree, acts on the
 /// screen and runs icli (or another of `ScreenConsent.programs`) only by
 /// spending one approval the app gave that session whose own
-/// `approvalRequested` names exactly that call, in every approval mode: the
-/// tree read or the action as the host is asked for it, the command and its
-/// working directory as shell_run runs them. One approval covers one call,
-/// nothing is granted for the session, and `agentClose` forgets what is
-/// left. The app's and the console's own calls are untouched, and so is a
-/// screenshot, which stays the conversation's rule.
+/// `approvalRequested` names exactly that call, in Strict and Relaxed:
+/// the tree read or the action as the host is asked for it, the command
+/// and its working directory as shell_run runs them. Full asks nothing and
+/// lets every one of them through (owner, 2026-12-09). One approval covers
+/// one call, nothing is granted for the session, and `agentClose` forgets
+/// what is left. The app's and the console's own calls are untouched, and
+/// so is a screenshot, which stays the conversation's rule.
+/// FORK-PERSONALISATION: full-asks-nothing.
 enum AgentScreenRules {
     /// The refusal for an agent's `readUITree` or `uiAction` that the
     /// session's setting holds back and no approval covers, after spending
@@ -23,7 +25,7 @@ enum AgentScreenRules {
         guard let session, let entry = await AgentSessionTable.shared.entry(session) else {
             return ApelinError(.denied, "no agent session for this worker")
         }
-        guard entry.asksBeforeScreen else { return nil }
+        guard entry.asksBeforeScreen, entry.mode != .full else { return nil }
         let covers: (JSONValue) -> Bool
         let what: String
         do {
@@ -52,6 +54,8 @@ enum AgentScreenRules {
     /// this command, as root or not, in this working directory, on a card
     /// that said it uses the screen; throws otherwise, leaving it unspent.
     static func spend(_ run: AgentRunCodeRequest, entry: AgentSessionTable.Entry, registry: TaskRegistry) async throws {
+        // Full raises no card, so a command there is never held to one.
+        guard entry.asksBeforeScreen, entry.mode != .full else { return }
         guard case let .user(approvalID) = run.approval else {
             throw ApelinError(
                 .denied,

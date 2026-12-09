@@ -95,6 +95,7 @@ enum SystemState {
     static let maximumLanguages = 3
 
     struct Facts {
+        // FORK-PERSONALISATION: Full asks nothing, the screen's included (owner, 2026-12-09)
         var languages: [String]
         var region: String?
         var date: Date
@@ -160,7 +161,7 @@ enum SystemState {
             reply,
             "- Local time: \(time(facts.date, in: facts.timeZone)).",
             "- Approval mode: \(modeName(facts.mode)).",
-            "- Ask Before Using the Screen: \(facts.asksBeforeScreen ? "on" : "off").",
+            "- Ask Before Using the Screen: \(facts.asksBeforeScreen && facts.mode != .full ? "on" : "off").",
         ]
         if let plan = facts.plan {
             lines.append(plan)

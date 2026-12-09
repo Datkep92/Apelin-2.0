@@ -3,7 +3,9 @@ import Foundation
 /// Ask Before Using the Screen (owner, 2026-10-30): a setting of the app's,
 /// on by default, under which an agent opens no app or link, reads nothing
 /// on the screen and acts on nothing there without the user's approval of
-/// that one call, in every approval mode. Asked to report a problem
+/// that one call. It holds in Strict and Relaxed; in Full mode the agent
+/// has every permission and nothing asks (owner, 2026-12-09, `asks(_:mode:)`).
+/// Asked to report a problem
 /// upstream, an agent had opened the issue page in Safari with
 /// `icli url open` and read the UI tree twice, never asking.
 ///
@@ -17,6 +19,7 @@ import Foundation
 /// `approvalRequested` names exactly it (`detailKey`). Screenshots stay the
 /// conversation's rule of 2026-10-29.
 public enum ScreenConsent {
+    /// FORK-PERSONALISATION: Full asks nothing, the screen's included (owner, 2026-12-09)
     /// The key of an `approvalRequested` `detail` that names a use of the
     /// screen: {operation, request?}, `operation` the host operation it is
     /// for (`readUITree`, `uiAction` or `agentRunCode`) and `request` the
@@ -33,6 +36,14 @@ public enum ScreenConsent {
     /// heard of it cannot turn it off.
     public static func asks(_ setting: Bool?) -> Bool {
         setting != false
+    }
+
+    /// Whether a session asks before it uses the screen, from the mode
+    /// beside the setting: Full mode gives the agent every permission and
+    /// raises no card of any kind, the screen's included (owner,
+    /// 2026-12-09). FORK-PERSONALISATION: full-asks-nothing.
+    public static func asks(_ setting: Bool?, mode: ApprovalMode) -> Bool {
+        asks(setting) && mode != .full
     }
 
     /// Whether `spec` runs one of `programs`: one of its words, or its
