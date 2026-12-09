@@ -41,7 +41,7 @@ final class PermissionModeController: TableController {
         dataSource.footerTitle = { section in
             switch section {
             case .modes: AgentPermissions.explanation
-            case .screen: String(localized: "While this is on, the agent asks you before it opens an app or a link, reads what is on the screen or acts on it, through Apelin’s screen tools or icli, in Strict and Relaxed; Full mode asks nothing at all. Before a screenshot it always asks in the conversation. Each chat follows a change when you send its next message.")
+            case .screen: String(localized: "While this is on, the agent asks you before it opens an app or a link, reads what is on the screen or acts on it, through Apelin’s screen tools or icli, in Strict and Relaxed; Full mode asks nothing at all. A screenshot, too, asks in Strict and Relaxed and never in Full. Each chat follows a change when you send its next message.")
             case .autoAccept: String(localized: "While this is on, a change to a file of the project — a new file, an edit, a rewrite or taking one back — goes ahead without the card that shows the change first. Every other tool still asks as it did, in Strict and Relaxed; Full mode asks nothing anyway. Each chat follows a change when you send its next message.")
             case .proposeOnly: String(localized: "While this is on the chat only reads, explains and gives you a plan: every tool that would change this device is refused, in every mode, Full included, and the agent is told to write its plan instead. Turn it off when you want the plan carried out. Each chat follows a change when you send its next message.")
             }

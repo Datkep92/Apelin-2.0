@@ -123,12 +123,22 @@ struct PromptState: Equatable {
         var lines: [String] = []
         for skill in skills {
             let entry = "\(skill.name)\(skill.isUserSkill ? " (user)" : ""): \(Self.quoted(skill.description))"
-            if let previous = before[skill.name] {
-                if previous.description != skill.description || previous.isUserSkill != skill.isUserSkill {
-                    lines.append("skill changed: " + entry)
-                }
-            } else {
-                lines.append("skill added: " + entry)
+            guard let previous = before[skill.name] else {
+                // A skill added already switched off is not offered, so it is
+                // not announced as one to use.
+                lines.append(skill.isEnabled ? "skill added: " + entry : "skill added but switched off: \(skill.name)")
+                continue
+            }
+            // A skill switched on or off in Settings ▸ Skills while the session
+            // runs must reach the model, which still holds the prompt's earlier
+            // skills list: PromptState reads the skills afresh each turn.
+            // FORK-PERSONALISATION: bật/tắt một kỹ năng giữa phiên phải tới được model (owner, 2026-12-10)
+            if previous.isEnabled != skill.isEnabled {
+                lines.append(skill.isEnabled
+                    ? "skill switched on: " + entry
+                    : "skill switched off: \(skill.name); it is no longer offered, so do not start new work with it.")
+            } else if previous.description != skill.description || previous.isUserSkill != skill.isUserSkill {
+                lines.append("skill changed: " + entry)
             }
         }
         for skill in old where !names.contains(skill.name) {

@@ -147,6 +147,21 @@ actor ToolRunner {
         notices.turnEnded()
     }
 
+    // FORK-PERSONALISATION: hook vòng đời công cụ (owner, 09/12/2026)
+    /// Runs the hooks of a lifecycle event — the session opening or closing,
+    /// or a run about to ask the model or just finished. No tool is named, so
+    /// only a hook whose `tool` is `*` matches. Nothing is refused here: the
+    /// outcome carries the hooks' notes, which the session logs.
+    func fireLifecycleHook(_ event: ToolHook.Event) async -> ToolHooks.Outcome {
+        await hooks.fire(
+            event,
+            tool: "",
+            toolInput: "{}",
+            projectRoot: root.path,
+            workingDirectory: root.path,
+        )
+    }
+
     /// The session closes: the extensions it started go with it.
     func closeToolExtensions() async {
         await toolExtensions.closeAll()

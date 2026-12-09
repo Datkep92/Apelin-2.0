@@ -6,7 +6,8 @@ import Foundation
 // Apelind/Session/Agent/AgentScreenRules.swift, AgentApprovals.authorize):
 // while a session asks, an agent's readUITree, uiAction and every
 // agentRunCode that runs icli need one approval the app gave that session
-// for exactly that call, in Strict, Relaxed and Full alike; with the
+// for exactly that call, in Strict and Relaxed; a session in Full mode asks
+// nothing and lets every one of them through (owner, 2026-12-09); with the
 // setting off they pass as before; an agent's open takes its opener's
 // setting and an agent's message changes none; absent on the wire is on.
 

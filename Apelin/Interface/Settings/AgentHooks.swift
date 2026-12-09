@@ -29,10 +29,12 @@ enum AgentHooks {
         folder.appendingPathComponent("hooks.json")
     }
 
-    /// How many hooks the file holds, and how many of those are on.
+    /// How many hooks the file holds, how many of those are on, and how many
+    /// of the on ones refuse a call when the hook itself fails to run.
     struct Summary: Equatable {
         var enabled = 0
         var total = 0
+        var blocking = 0
     }
 
     static func summary() -> Summary {
@@ -44,6 +46,9 @@ enum AgentHooks {
         return Summary(
             enabled: hooks.filter { ($0["enabled"] as? Bool) ?? true }.count,
             total: hooks.count,
+            blocking: hooks.filter {
+                (($0["enabled"] as? Bool) ?? true) && ($0["onFailure"] as? String) == "block"
+            }.count,
         )
     }
 }

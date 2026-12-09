@@ -1,3 +1,4 @@
+// FORK-PERSONALISATION: Full asks nothing and reaches Apelin's own screen; the tweak loop asks for consent only in Strict and Relaxed (owner, 2026-12-10)
 extension BuiltInSkills {
     static let tweakDevelopment = SkillDocument(
         name: "apelin-tweak-development",
@@ -125,11 +126,12 @@ extension BuiltInSkills {
            `apelin_screen_interact`, and read it again after each action;
            while Ask Before Using the Screen is on, first tell the user what
            you will open, read and do there and why, and go on only once
-           they consent explicitly (the prompt's rule, in every mode);
-           behaviour that does not show in the UI tree is checked in what it
-           logs (`apelin_log_read`), or in a screenshot only once the user
-           has agreed to that one (the prompt's rule, in every mode). Report
-           what you could not drive or see as Not tested.
+           they consent explicitly (the prompt's rule, in Strict and Relaxed;
+           Full mode asks nothing); behaviour that does not show in the UI
+           tree is checked in what it logs (`apelin_log_read`), or in a
+           screenshot only once the user has agreed to that one (the
+           prompt's rule, in Strict and Relaxed; Full mode asks nothing).
+           Report what you could not drive or see as Not tested.
         Keep each step its own call: build, install, respring and
         apelin_package_confirm_loaded are approved one by one.
         """,

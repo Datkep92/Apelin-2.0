@@ -283,6 +283,9 @@ public actor AgentSession {
             await self?.handle(event)
         }
         unsubscribe = subscription
+        // FORK-PERSONALISATION: hook vòng đời công cụ (owner, 09/12/2026)
+        // The session is open: its `sessionStart` hooks run now.
+        await fireLifecycleHook(.sessionStart)
     }
 
     /// The saved sign-in the image tool sends with its request. Built here,
@@ -788,11 +791,16 @@ public actor AgentSession {
         let agent = agent
         let opening = withProjectContext(prompt, repository: repository)
         runTask = Task { [weak self] in
+            // FORK-PERSONALISATION: hook vòng đời công cụ (owner, 09/12/2026)
+            // The run is about to ask the model, and its turn is over once the
+            // loop returns: `preModel` and `postModel` run around it.
+            await self?.fireLifecycleHook(.preModel)
             do {
                 try await agent.prompt(opening, images: images.map(\.content))
             } catch {
                 await self?.recordRunError(error)
             }
+            await self?.fireLifecycleHook(.postModel)
             await self?.runEnded()
         }
     }
@@ -1094,6 +1102,9 @@ public actor AgentSession {
         unsubscribe = nil
         await mcpManager?.shutdown()
         await runner.closeToolExtensions()
+        // FORK-PERSONALISATION: hook vòng đời công cụ (owner, 09/12/2026)
+        // The session is closing: its `sessionEnd` hooks run now.
+        await fireLifecycleHook(.sessionEnd)
         // A conversation the app closed is not carried on when it is opened
         // again: its turn is over as far as anyone is concerned.
         await log.clearTurn()
@@ -1305,6 +1316,15 @@ public actor AgentSession {
         await record(.queuedMessagesDropped(ids: ids))
     }
 
+    // FORK-PERSONALISATION: hook vòng đời công cụ (owner, 09/12/2026)
+    /// Runs the hooks of a lifecycle event — the session opening or closing,
+    /// or a run before or after the model. Their words reach the model
+    /// nowhere, so `ToolHooks` logs them (`apelin_log_read`); nothing here
+    /// blocks, since only a `preTool` hook refuses a call.
+    private func fireLifecycleHook(_ event: ToolHook.Event) async {
+        _ = await runner.fireLifecycleHook(event)
+    }
+
     private func record(_ event: AgentSessionEvent) async {
         _ = try? await log.append(event)
     }
@@ -1506,11 +1526,14 @@ public actor AgentSession {
         }
         let agent = agent
         return Task { [weak self] in
+            // FORK-PERSONALISATION: hook vòng đời công cụ (owner, 09/12/2026)
+            await self?.fireLifecycleHook(.preModel)
             do {
                 try await agent.continue()
             } catch {
                 await self?.recordRunError(error)
             }
+            await self?.fireLifecycleHook(.postModel)
             await self?.runEnded(carrying: ids)
         }
     }

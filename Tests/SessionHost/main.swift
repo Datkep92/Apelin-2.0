@@ -585,23 +585,53 @@ do {
 // MARK: - An agent and Apelin's own screen
 
 do {
-    func forwarded(_ action: UIActionRequest, from caller: Caller) throws -> WireRequest {
-        try AgentUIActionRules.scoped(WireRequest(action), caller: caller)
+    let registry = TaskRegistry(directory: scratch.appendingPathComponent("uiaction-tasks"))
+    await registry.load()
+    let project = ResolvedProject(id: "p-uiaction", name: "UIAction", path: scratchPath + "/UIAction")
+    func session(_ id: String, mode: ApprovalMode) async -> AgentSessionTable.Entry {
+        let entry = await AgentSessionTable.Entry(
+            sessionID: id,
+            task: registry.create(kind: .agent, owner: .agent, ownerKey: id),
+            project: project,
+            mode: mode,
+            createdAt: Date(),
+        )
+        await AgentSessionTable.shared.add(entry)
+        return entry
+    }
+    func forwarded(_ action: UIActionRequest, from caller: Caller) async throws -> WireRequest {
+        try await AgentUIActionRules.scoped(WireRequest(action), caller: caller)
     }
     let tap = UIAction.tap(x: 200, y: 4)
+    // An agent whose session is not Full, or that has none, refuses Apelin
+    // whatever it sent.
     let agent = Caller.worker(.agent, instance: "s")
     for sent: [String]? in [nil, [], ["com.apple.springboard"]] {
-        let action = try forwarded(UIActionRequest(targetID: "wiki.qaq.apelin", action: tap, refusedBundleIDs: sent), from: agent)
+        let action = try await forwarded(UIActionRequest(targetID: "wiki.qaq.apelin", action: tap, refusedBundleIDs: sent), from: agent)
             .decode(UIActionRequest.self)
         check(action.refusedBundleIDs == ["wiki.qaq.apelin"], "an agent's UI action refuses Apelin whatever it sent (\(String(describing: sent)))")
         check(action.targetID == "wiki.qaq.apelin" && action.action == tap, "and is otherwise as it was sent")
     }
-    let app = try forwarded(UIActionRequest(action: tap), from: .app)
+    _ = await session("uiaction-confirm", mode: .confirm)
+    let confirm = try await forwarded(UIActionRequest(targetID: "wiki.qaq.apelin", action: tap), from: .worker(.agent, instance: "uiaction-confirm"))
+        .decode(UIActionRequest.self)
+    check(confirm.refusedBundleIDs == ["wiki.qaq.apelin"], "a session that is not Full refuses Apelin as before")
+    // A session in Full mode reaches Apelin's own screen: nothing is added.
+    _ = await session("uiaction-full", mode: .full)
+    let full = try await forwarded(UIActionRequest(targetID: "wiki.qaq.apelin", action: tap, refusedBundleIDs: ["x"]), from: .worker(.agent, instance: "uiaction-full"))
+        .decode(UIActionRequest.self)
+    check(full.refusedBundleIDs == ["x"], "Full mode leaves an agent's own refusedBundleIDs untouched")
+    let fullPlain = try await forwarded(UIActionRequest(targetID: "wiki.qaq.apelin", action: tap), from: .worker(.agent, instance: "uiaction-full"))
+        .decode(UIActionRequest.self)
+    check(fullPlain.refusedBundleIDs == nil, "and adds none to an action sent without one")
+    let fullBody = try await forwarded(WireRequest(operation: .uiAction, payload: Data("{}".utf8)), from: .worker(.agent, instance: "uiaction-full"))
+    check(!String(decoding: fullBody.payload, as: UTF8.self).contains("refusedBundleIDs"), "Full mode passes an unreadable action straight through")
+    let app = try await forwarded(UIActionRequest(action: tap), from: .app)
     let appAction = try app.decode(UIActionRequest.self)
     check(appAction.refusedBundleIDs == nil, "the app's and the console's UI actions refuse nothing")
     check(!String(decoding: app.payload, as: UTF8.self).contains("refusedBundleIDs"), "and carry no list on the wire")
-    expectError("an agent's UI action that does not read is refused", code: .badRequest) {
-        _ = try AgentUIActionRules.scoped(WireRequest(operation: .uiAction, payload: Data("{}".utf8)), caller: agent)
+    await expectErrorAsync("an agent's UI action that does not read is refused", code: .badRequest) {
+        _ = try await AgentUIActionRules.scoped(WireRequest(operation: .uiAction, payload: Data("{}".utf8)), caller: agent)
     }
 }
 

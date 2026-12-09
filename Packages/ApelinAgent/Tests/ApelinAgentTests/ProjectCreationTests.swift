@@ -161,14 +161,15 @@ struct ProjectCreationTests {
     }
 
     @Test
-    func `The screen tools leave Apelin's own screen to the user`() throws {
+    func `The screen tools leave Apelin's own screen to the user, and reach it only in Full mode`() throws {
         let home = try TemporaryHome()
         defer { home.remove() }
-        #expect(AgentToolName.screenInteract.summary.contains("Never in Apelin itself (wiki.qaq.apelin)"))
+        #expect(AgentToolName.screenInteract.summary.contains("In Strict and Relaxed, never in Apelin itself (wiki.qaq.apelin)"))
         // A project is deleted by its own tool, never by taps through All Projects.
         #expect(AgentToolName.screenInteract.summary.contains("a project is deleted with apelin_project_delete"))
         let prompt = SystemPrompt.make(project: home.project, projectRoot: home.projectURL.path, skills: [], mcpServers: [])
-        let line = prompt.split(separator: "\n").first { $0.contains("never on Apelin's own screen") }
+        let line = prompt.split(separator: "\n").first { $0.contains("apelin_screen_interact acts on other apps") }
         #expect(line?.contains("A project is deleted with apelin_project_delete, never through Apelin's screen.") == true)
+        #expect(line?.contains("In Full mode the host lets the agent act on Apelin's own screen too.") == true)
     }
 }

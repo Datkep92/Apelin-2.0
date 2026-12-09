@@ -76,6 +76,12 @@ final class ChatRuntime {
     /// instead of keeping a second copy that could be older than the
     /// session's.
     private(set) var plans: [UUID: AgentPlan] = [:]
+    // FORK-PERSONALISATION: thẻ "Việc còn lại" (danh sách việc của phiên) (owner, 2026-12-10)
+    /// The to-do list each conversation holds, read from its events
+    /// (`ChatTodo`). Kept here rather than in the saved conversation, as
+    /// `plans` is: the session has it, and its `todo` events are the record,
+    /// so the app keeps no second copy that could be older.
+    private(set) var todos: [UUID: AgentTodoList] = [:]
     private var opening: [UUID: Task<AgentOpenResponse, Error>] = [:]
     private var attachmentCache: [String: ComposerAttachment] = [:]
     private var transcripts = ChatTranscriptCache()
@@ -756,6 +762,21 @@ final class ChatRuntime {
         plans[id]
     }
 
+    /// The to-do list a conversation holds, or nil while it has none: what
+    /// the to-do card draws.
+    func todo(for id: UUID) -> AgentTodoList? {
+        todos[id]
+    }
+
+    /// Reads the to-do list out of the conversation's events: what a
+    /// conversation opened again shows before any new `todo` event arrives.
+    /// Unlike the plan, which the session is asked for, the list is only in the
+    /// events, and those are on disk from the first load.
+    func refreshTodo(for id: UUID) {
+        loadEventsSyncIfNeeded(id)
+        todos[id] = ChatTodo.latest(in: records[id]?.events ?? [])
+    }
+
     /// What the user asked of the plan in the bar. The session owns the
     /// plan, so the host is asked to pause, resume, end or clear it, and
     /// what it answers is what stands here. A call that fails leaves the bar
@@ -836,6 +857,9 @@ final class ChatRuntime {
         follow(id, task: result.task)
         // the plan the session kept from before, if this conversation has one
         Task { [weak self] in await self?.refreshPlan(for: id) }
+        // the to-do list, which the plan's own timer does not carry: it is in
+        // the events, already on disk
+        refreshTodo(for: id)
         return result
     }
 
@@ -910,6 +934,11 @@ final class ChatRuntime {
                         // the last `plan` event with a payload stands, and a
                         // later one without (`planCleared`) takes the bar away
                         plans[id] = ChatPlan.latest(in: records[id]?.events ?? [])
+                    }
+                    if fresh.contains(where: ChatTodo.isTodoEvent) {
+                        // the last `todo` event with a payload stands, and a
+                        // later one without takes the to-do card away
+                        todos[id] = ChatTodo.latest(in: records[id]?.events ?? [])
                     }
                     let wasWorking = records[id]?.summary.isWorking
                     let current = transcript(id)

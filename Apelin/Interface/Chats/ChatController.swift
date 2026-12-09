@@ -46,6 +46,15 @@ final class ChatController: UIViewController {
     /// nothing leaves the list alone.
     private var planHeight: CGFloat = 0
     private var planBarHeightConstraint: Constraint?
+    // FORK-PERSONALISATION: thẻ "Việc còn lại" (danh sách việc của phiên) (owner, 2026-12-10)
+    /// The to-do card, above the plan bar: the list of work that outlives the
+    /// turn, drawn from the session's `todo` events and with no controls of
+    /// its own. Separated from the plan bar, which is the bar of the run now.
+    private let todoCard = ChatTodoCard()
+    /// The height the to-do card is being given, so a refresh that changed
+    /// nothing leaves the list alone.
+    private var todoHeight: CGFloat = 0
+    private var todoCardHeightConstraint: Constraint?
     private weak var tracePage: TraceController?
     /// Builds the rows again once a running turn has gone quiet.
     private let quietWatch = ChatQuietWatch()
@@ -274,6 +283,19 @@ final class ChatController: UIViewController {
             planBarHeightConstraint = make.height.equalTo(0).constraint
         }
 
+        todoCard.onHeightChange = { [weak self] in
+            guard let self else { return }
+            setTodoHeight(todoCard.preferredHeight)
+        }
+        todoCard.isHidden = true
+        view.addSubview(todoCard)
+        todoCard.snp.makeConstraints { make in
+            make.leading.trailing.equalToSuperview()
+            // directly on the plan bar, so the two stack above the composer
+            make.bottom.equalTo(planBar.snp.top)
+            todoCardHeightConstraint = make.height.equalTo(0).constraint
+        }
+
         var latestConfiguration: UIButton.Configuration
         if #available(iOS 26, *) {
             latestConfiguration = .glass()
@@ -300,7 +322,7 @@ final class ChatController: UIViewController {
         view.addSubview(latestMessageButton)
         latestMessageButton.snp.makeConstraints { make in
             make.centerX.equalTo(view.safeAreaLayoutGuide)
-            make.bottom.equalTo(planBar.snp.top).offset(-8)
+            make.bottom.equalTo(todoCard.snp.top).offset(-8)
             make.size.equalTo(44)
         }
     }
@@ -622,6 +644,7 @@ final class ChatController: UIViewController {
         let draft = runtime.records[chat.id]?.draft ?? ComposerDraft()
         composer.restore(draft: draft)
         runtime.loadEventsSyncIfNeeded(chat.id)
+        runtime.refreshTodo(for: chat.id)
         messages = runtime.transcript(chat.id).messages
         // A turn still running is followed again, its pace measured afresh.
         turnMessage = TurnFollowing.turnMessage(in: messages)
@@ -655,6 +678,7 @@ final class ChatController: UIViewController {
             }
             titleView.setTitle(summary.displayTitle, animated: view.window != nil)
             showPlan()
+            showTodo()
             let transcript = runtime.transcript(chat.id)
             updateMessages(transcript.messages)
             composer.modelBar.setContext(transcript.contextUsage)
@@ -884,6 +908,19 @@ final class ChatController: UIViewController {
         setPlanBarHeight(planBar.preferredHeight)
     }
 
+    /// Draws the session's to-do list above the plan bar: nothing when the
+    /// conversation has none, its line alone while it is closed, and its items
+    /// while the reader opened it. The room it asks for moves the list with it.
+    private func showTodo() {
+        guard let chat else {
+            todoCard.show(nil)
+            setTodoHeight(0)
+            return
+        }
+        todoCard.show(runtime.todo(for: chat.id))
+        setTodoHeight(todoCard.preferredHeight)
+    }
+
     /// The whole of one step: its title, where it stands, and what the
     /// session recorded for it — which the bar's line has to trim.
     private func showPlanStep(_ step: AgentPlanStep, number: Int) {
@@ -916,10 +953,29 @@ final class ChatController: UIViewController {
         }
     }
 
+    /// The room the to-do card is given, above the plan bar. It has no compact
+    /// badge of its own, so it is simply hidden at no height.
+    private func setTodoHeight(_ height: CGFloat) {
+        let shouldHide = height == 0
+        let heightChanged = height != todoHeight
+        todoHeight = height
+        if todoCard.isHidden != shouldHide { todoCard.isHidden = shouldHide }
+        todoCardHeightConstraint?.update(offset: height)
+        // the card takes its room from the list, which keeps the message the
+        // reader was on where it was
+        updateMessageListInsets()
+        if heightChanged {
+            UIView.animate(withDuration: 0.24, delay: 0, usingSpringWithDamping: 1, initialSpringVelocity: 0, options: [.beginFromCurrentState, .curveEaseInOut]) {
+                self.view.layoutIfNeeded()
+            }
+        }
+    }
+
     /// The list scrolls clear of the composer, and of the keyboard under it.
     private func updateMessageListInsets() {
-        // the plan bar sits on the composer, so what covers the list is both
-        let covered = max(view.bounds.height - composerBackground.frame.minY + planHeight, 0)
+        // the plan bar sits on the composer and the to-do card on the plan
+        // bar, so what covers the list is both
+        let covered = max(view.bounds.height - composerBackground.frame.minY + planHeight + todoHeight, 0)
         let bottom = max(covered - view.safeAreaInsets.bottom, 0)
         if messageList.contentInset.bottom != bottom + 16 {
             // a reader at the latest message, or following a turn, stays there

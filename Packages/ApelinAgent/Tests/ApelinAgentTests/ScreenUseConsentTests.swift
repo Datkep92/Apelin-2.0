@@ -342,7 +342,7 @@ struct ScreenUseConsentTests {
         #expect(icli.contains("say in the conversation what it will open, read or do and why, and wait for the user's explicit consent in their reply. A request to do a task, such as filing an issue or testing on the device, is not consent."))
 
         let loop = Self.words(BuiltInSkills.tweakDevelopment.body)
-        #expect(loop.contains("while Ask Before Using the Screen is on, first tell the user what you will open, read and do there and why, and go on only once they consent explicitly (the prompt's rule, in every mode);"))
+        #expect(loop.contains("while Ask Before Using the Screen is on, first tell the user what you will open, read and do there and why, and go on only once they consent explicitly (the prompt's rule, in Strict and Relaxed; Full mode asks nothing);"))
     }
 
     // MARK: The rule both sides read

@@ -14,6 +14,7 @@ final class HooksSettingsController: TableController {
         case enabled
         case path
         case count
+        case blocking
     }
 
     private struct Row: Equatable {
@@ -33,9 +34,9 @@ final class HooksSettingsController: TableController {
         dataSource.footerTitle = { section in
             switch section {
             case .toggle:
-                String(localized: "Runs the hooks in the file below before and after a tool call. A preTool hook that exits non-zero blocks the call and its output is the tool’s answer. The agent’s own file tools never write this folder: only you change a hook.")
+                String(localized: "Runs the hooks in the file below around a tool call, around a model run, and as the session opens and closes. A preTool hook that exits non-zero blocks the call and its output is the tool’s answer; one that fails to run blocks it too when its onFailure is block. The agent’s own file tools never write this folder: only you change a hook.")
             case .file:
-                String(localized: "Each hook is an object with event (preTool or postTool), tool (a tool name, or * for every tool), command (a shell command), timeoutSeconds (10 unless given, at most 60) and enabled. With no file, no hook runs.")
+                String(localized: "Each hook is an object with event (sessionStart, sessionEnd, preModel, postModel, preTool or postTool), tool (a tool name, or * for every tool; a session or model hook matches only *), command (a shell command), timeoutSeconds (10 unless given, at most 60), enabled, and onFailure (continue, the default, or block). With no file, no hook runs.")
             }
         }
         let summary = AgentHooks.summary()
@@ -44,6 +45,7 @@ final class HooksSettingsController: TableController {
             (.file, [
                 Row(id: .path, detail: AgentHooks.file.path, on: false),
                 Row(id: .count, detail: "\(summary.enabled) / \(summary.total)", on: false),
+                Row(id: .blocking, detail: "\(summary.blocking)", on: false),
             ]),
         ], reconfigure: true)
     }
@@ -84,6 +86,8 @@ final class HooksSettingsController: TableController {
             content.text = String(localized: "Hooks File")
         case .count:
             content.text = String(localized: "Enabled Hooks")
+        case .blocking:
+            content.text = String(localized: "Hooks That Block On Failure")
         }
         content.secondaryTextProperties.lineBreakMode = .byTruncatingMiddle
         cell.contentConfiguration = content

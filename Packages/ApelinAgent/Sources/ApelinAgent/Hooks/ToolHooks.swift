@@ -12,11 +12,17 @@ import os
 // did before. The agent never writes that file: the file tools refuse the
 // folder (`ToolHooks.protects`), and only the user edits it.
 //
-// A `preTool` hook runs before the tool does. A non-zero exit blocks the call
-// and its own output is the tool's result; exit 0 lets the call go on with the
-// hook's output beside the result. A `postTool` hook runs after the tool and
-// its output is added to the result. A hook that runs past its timeout is
-// stopped; for `preTool` the call goes ahead and the result says so.
+// Hooks run at six moments: as the session opens and closes (`sessionStart`,
+// `sessionEnd`), around a run's model call (`preModel`, `postModel`), and
+// around one tool call (`preTool`, `postTool`). A `preTool` hook guards the
+// call: a non-zero exit refuses it and the hook's own output is the tool's
+// result, and a hook that fails to run — it ran past its limit, or it could
+// not be started — refuses it too when the hook's `onFailure` is `block`,
+// while the default `continue` lets the call go on with the failure noted.
+// Exit 0 lets the call go on with the hook's output beside the result. A
+// `postTool` hook runs after the tool and its output is added to the result.
+// Every other event only reports: its hook's words are logged, and nothing is
+// refused.
 //
 // The command runs as the worker's own user (mobile), in the project, with
 // `APELIN_TOOL`, `APELIN_PROJECT`, `APELIN_CWD` and `APELIN_TOOL_INPUT` (a
@@ -26,17 +32,45 @@ import os
 /// One hook as the file writes it.
 public struct ToolHook: Sendable, Equatable {
     public enum Event: String, Sendable, CaseIterable {
+        /// The session opens, and once it closes.
+        case sessionStart
+        case sessionEnd
+        /// Before a run asks the model, and after the run's turn has ended.
+        case preModel
+        case postModel
+        /// Before one tool call runs, and once it has finished.
         case preTool
         case postTool
+
+        /// Whether this event runs before the thing it names. Only a
+        /// `preTool` hook can refuse what it guards, so only its failure
+        /// blocks; the other events only report.
+        var runsBefore: Bool {
+            self == .preTool || self == .preModel
+        }
+    }
+
+    /// What a `preTool` hook's own failure does to the call — it ran past its
+    /// limit, or it could not be started. A non-zero exit is the hook
+    /// answering, not failing, and refuses the call either way.
+    public enum OnFailure: String, Sendable, CaseIterable {
+        /// The call goes on, and the result says the hook did not finish.
+        case `continue`
+        /// The call is refused, as a non-zero exit refuses it.
+        case block
     }
 
     public var event: Event
-    /// A tool name, or `*` for every tool.
+    /// A tool name, or `*` for every tool. A session or model hook names no
+    /// tool, so only `*` reaches it.
     public var tool: String
     /// Run with `sh -c`.
     public var command: String
     public var timeoutSeconds: Int
     public var enabled: Bool
+    /// What this hook failing to run does to a `preTool`. Ignored by the
+    /// other events, which only report.
+    public var onFailure: OnFailure
 
     public func matches(_ name: String) -> Bool {
         tool == "*" || tool == name
@@ -101,6 +135,8 @@ public enum ToolHookFile {
                 command: command,
                 timeoutSeconds: min(ToolHookConfiguration.maximumTimeoutSeconds, max(1, timeout)),
                 enabled: (entry["enabled"] as? Bool) ?? true,
+                onFailure: (entry["onFailure"] as? String)
+                    .flatMap(ToolHook.OnFailure.init(rawValue:)) ?? .continue,
             ))
         }
         return ToolHookConfiguration(hooks: hooks)
@@ -116,6 +152,12 @@ public struct ToolHooks: Sendable {
     /// The app's preference domain and the key the Settings switch writes.
     public static let preferencesDomain = "wiki.qaq.apelin"
     public static let enabledKey = "agent.toolHooks"
+
+    // FORK-PERSONALISATION: hook vòng đời công cụ (owner, 09/12/2026)
+    /// A lifecycle hook's words — a session opening or closing, or a run
+    /// before or after the model — reach the model nowhere, so they are
+    /// written to the system log (`apelin_log_read`) rather than dropped.
+    private static let log = Logger(subsystem: "wiki.qaq.apelin.agent", category: "hooks")
 
     let dataRoot: ApelinDataRoot?
     let installRoot: String?
@@ -190,6 +232,13 @@ public struct ToolHooks: Sendable {
 
     /// Runs the hooks of `event` that `tool` matches and says what they did.
     /// Never throws: a hook's failure is a note, not a broken session.
+    ///
+    /// A `preTool` hook guards the call: one that exits non-zero refuses it
+    /// (`Outcome.blocked`), and one that fails to run — it ran past its
+    /// limit, or it could not be started — refuses it too when the hook's
+    /// `onFailure` is `block`, while the default `continue` lets the call go
+    /// on with the failure noted. Every other event only reports: its hook's
+    /// words are notes, and nothing is refused.
     public func fire(
         _ event: ToolHook.Event,
         tool: String,
@@ -232,37 +281,67 @@ public struct ToolHooks: Sendable {
                 cancelled: cancelled,
             )
             let output = result.output.trimmingCharacters(in: .whitespacesAndNewlines)
-            if event == .postTool {
-                outcome.notes.append(Self.postNote(result, output: output))
+            let said = output.isEmpty ? "The hook printed nothing." : output
+            if !event.runsBefore {
+                outcome.notes.append(Self.reportNote(event, result, said: said))
                 continue
             }
-            if result.timedOut {
-                outcome.notes.append(
-                    "The preTool hook ran past its \(hook.timeoutSeconds) s limit and was stopped; the call went ahead.",
-                )
-            } else if result.status == 0 {
-                if !output.isEmpty {
-                    outcome.notes.append("The preTool hook said:\n\(output)")
+            if result.timedOut || !result.started {
+                let why = result.timedOut
+                    ? "ran past its \(hook.timeoutSeconds) s limit and was stopped"
+                    : "could not be started"
+                if event == .preTool, hook.onFailure == .block {
+                    outcome.blocked = true
+                    outcome.notes.append(
+                        "Blocked by a preTool hook that \(why): the tool did not run.\n\(said)",
+                    )
+                    break
                 }
-            } else {
+                outcome.notes.append("The \(event.rawValue) hook \(why); the call went on.")
+                continue
+            }
+            if result.status == 0 {
+                if !output.isEmpty {
+                    outcome.notes.append("The \(event.rawValue) hook said:\n\(output)")
+                }
+                continue
+            }
+            // A non-zero exit is the hook's own answer, not a failure to run.
+            if event == .preTool {
                 outcome.blocked = true
-                let said = output.isEmpty ? "The hook printed nothing." : output
                 outcome.notes.append(
                     "Blocked by a preTool hook (it exited with status \(result.status)): the tool did not run.\n\(said)",
                 )
                 break
             }
+            outcome.notes.append("The \(event.rawValue) hook exited with status \(result.status):\n\(said)")
         }
+        Self.logOutcome(outcome, event: event, tool: tool)
         return outcome
     }
 
-    private static func postNote(_ result: RunResult, output: String) -> String {
+    /// What a reporting hook said — one that runs after the step it watches,
+    /// or as the session opens or closes, and so can refuse nothing.
+    private static func reportNote(_ event: ToolHook.Event, _ result: RunResult, said: String) -> String {
         if result.timedOut {
-            return "The postTool hook ran past its limit and was stopped; the tool had already finished."
+            return event == .postTool
+                ? "The postTool hook ran past its limit and was stopped; the tool had already finished."
+                : "The \(event.rawValue) hook ran past its limit and was stopped."
         }
-        let said = output.isEmpty ? "The hook printed nothing." : output
         let status = result.status == 0 ? "" : " (exit status \(result.status))"
-        return "The postTool hook said\(status):\n\(said)"
+        return "The \(event.rawValue) hook said\(status):\n\(said)"
+    }
+
+    /// Writes what the hooks of an event said, or refused, to the system log.
+    /// For a lifecycle event — a session opening or closing, or a run before
+    /// or after the model — nothing else carries the words to anyone, so they
+    /// are logged (`apelin_log_read`) rather than dropped.
+    private static func logOutcome(_ outcome: Outcome, event: ToolHook.Event, tool: String) {
+        guard !outcome.isEmpty else { return }
+        let words = outcome.notes.joined(separator: " ")
+        log.notice(
+            "tool hooks \(event.rawValue, privacy: .public) \(tool.isEmpty ? "*" : tool, privacy: .public): \(words, privacy: .public)",
+        )
     }
 
     // MARK: - The child
@@ -271,6 +350,9 @@ public struct ToolHooks: Sendable {
         var status: Int32
         var timedOut: Bool
         var output: String
+        /// Whether the hook really started. A hook that could not be started
+        /// is a failure to run, not a refusal, whatever status it reports.
+        var started = true
     }
 
     /// Hooks of a hook's own children never run: the mark travels with the
@@ -310,7 +392,7 @@ public struct ToolHooks: Sendable {
 
         var actions: posix_spawn_file_actions_t?
         guard posix_spawn_file_actions_init(&actions) == 0 else {
-            return RunResult(status: 127, timedOut: false, output: "the hook could not be started")
+            return RunResult(status: 127, timedOut: false, output: "the hook could not be started", started: false)
         }
         defer { posix_spawn_file_actions_destroy(&actions) }
         _ = posix_spawn_file_actions_addopen(&actions, 1, output.path, O_WRONLY | O_CREAT | O_TRUNC, 0o600)
@@ -330,6 +412,7 @@ public struct ToolHooks: Sendable {
                 status: 127,
                 timedOut: false,
                 output: "the hook could not be started: \(String(cString: strerror(spawned)))",
+                started: false,
             )
         }
 

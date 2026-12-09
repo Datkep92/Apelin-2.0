@@ -1036,7 +1036,8 @@ drives it with the screen tools — the UI tree read, an action, the tree read
 again —, and a step it cannot take (the device locked, a gesture the tool
 lacks, a declined call or screenshot) leaves that behaviour Not tested. A
 screenshot, by apelin_screen_capture, icli through shell_run or any other
-way, waits for the user's explicit consent to that one, in every mode (owner,
+way, waits for the user's explicit consent to that one, in Strict and Relaxed,
+never in Full (owner, 2026-12-10; owner,
 2026-10-29: a user working on a Dock animation saw the agent take several
 without asking, some catching unrelated apps in front): the model says what
 it is for and what it will show and asks, a broad request such as testing on
@@ -1047,7 +1048,8 @@ apelin-tweak-development skills (`ScreenshotConsentTests`); the tool and
 Strict's card are as they were. While `<system-state>` says Ask Before
 Using the Screen is on (owner, 2026-10-30), opening an app or a link and
 reading or acting on the screen, by the screen tools, icli or any other way,
-wait the same way, in every mode: the model says what it will open, read or
+wait the same way, in Strict and Relaxed, never in Full (owner, 2026-12-10):
+the model says what it will open, read or
 do and why, a request to do a task (filing an issue, testing on the device)
 is no consent, and the card then asks too; `# This device` and
 `# Approval modes` say so, as do both screen tools' descriptions and the

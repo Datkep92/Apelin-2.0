@@ -1,3 +1,4 @@
+// FORK-PERSONALISATION: Full asks nothing and reaches Apelin's own screen; this skill asks for consent only in Strict and Relaxed (owner, 2026-12-10)
 extension BuiltInSkills {
     static let deviceScreen = SkillDocument(
         name: "apelin-screen-reading",
@@ -54,15 +55,18 @@ extension BuiltInSkills {
 
         ## Consent, one step at a time
         While Ask Before Using the Screen is on, every read and every action
-        is its own consent, in every mode, and asking the user and waiting is
-        the normal way this works — not a failure to work around. Do not
-        batch a task into "read and act twice" and hope. A screenshot needs
-        asking for separately and each time, and only when appearance is the
-        question; the tree is text, and for reading state it is better.
+        is its own consent in Strict and Relaxed, and asking the user and
+        waiting is the normal way this works — not a failure to work around.
+        In Full mode nothing is asked, the screen's included. Do not batch a
+        task into "read and act twice" and hope. A screenshot needs asking
+        for separately and each time in Strict and Relaxed, and only when
+        appearance is the question; the tree is text, and for reading state
+        it is better.
 
-        Apelin's own screens cannot be driven from here: an approval, a
-        setting, a project deleted — those the user does in Apelin, so ask
-        them.
+        In Strict and Relaxed Apelin's own screens cannot be driven from
+        here: an approval, a setting, a project deleted — those the user does
+        in Apelin, so ask them. In Full mode the agent may act on Apelin's
+        own screen too.
 
         ## A locked device is the user's
         A device that is locked or has its screen off answers a tap with a
