@@ -88,7 +88,7 @@ bundled `apelind` LaunchDaemon does the privileged half as root. Without that
 backend, the app still works under its own OS permissions.
 
 The single idea the design hangs off: **apelind is a session host** — the
-launchd job is a thin, authenticated proxy that launchd starts on demand, whatever
+launchd job is a thin, authenticated proxy in front of it, whatever
 must outlive the app with unbounded memory lives in a child launchd never
 sized, and nothing on the wire is a command. The child is `apelind-session`,
 the same executable in session mode; the workers are its children.
@@ -165,14 +165,15 @@ Quy tắc ngắn của fork:
   build flag, never a compilation condition, never a per-packaging source
   variant. The handshake with the daemon is the only honest answer to "am I
   privileged", and it carries the install root rather than a boolean beside it.
-- **The daemon's absence is never surfaced as an error.** A miss means launchd
-  has not started it yet. Keep retrying, keep saying *Connecting…*, and fall
+- **The daemon's absence is never surfaced as an error.** A miss means it is
+  not reachable yet. Keep retrying, keep saying *Connecting…*, and fall
   back only after a grace period measured as a duration from the first miss —
-  not a timeout, not a count of attempts. apelind is on-demand, never
-  `KeepAlive` or `RunAtLoad`: it stays up while it has work — a build, an
-  environment task, a PTY, an agent session, an install, a connected app —
-  and exits only after it has been idle with none of them. Task records are
-  on disk before it exits; the next launch resumes them.
+  not a timeout, not a count of attempts. This fork keeps the launchd job up
+  (`RunAtLoad` + `KeepAlive`, the `FORK-PERSONALISATION: persist-backend`
+  marker) instead of upstream's on-demand job: the proxy is always there, and
+  it stays up while it has work — a build, an environment task, a PTY, an
+  agent session, an install, a connected app. Task records are on disk before
+  any worker exits; the next launch resumes them.
 - **Peer authentication happens before the first request is decoded.** Audit
   token, euid 0 or 501, the client entitlement and `no-sandbox`, then the
   executable on disk (root-owned, not group/world writable). Require
@@ -734,9 +735,12 @@ adding a dated record beside it.
   daemon is on-demand and exits three seconds after its last client; the
   session-host plist kept it alive, so launchd restarted it every few
   seconds, throttled. It looked fine on the vphone — `apelind` was running
-  each time anyone looked. The plist and the idle exit must agree: apelind
-  is now on-demand (Product, 2026-10-16), and its idle exit waits for every
-  piece of work to finish, not three seconds after the last client.
+  each time anyone looked. The plist and the idle exit must agree. Upstream
+  solved it by going on-demand (Product, 2026-10-16); **this fork keeps the
+  job up on purpose** (`FORK-PERSONALISATION: persist-backend`) and instead
+  makes the idle exit wait for every piece of work to finish rather than
+  three seconds after the last client. At one, the fork's rule wins: never
+  "fix" the fork by putting the job back on demand.
 - **A vphone guest can refuse password authentication.** One answered only
   keyboard-interactive, and an agent's keys used up the attempts first.
   `install-device.sh` clears `SSH_AUTH_SOCK`, turns public keys off and asks
