@@ -196,7 +196,7 @@ public struct ToolHooks: Sendable {
         toolInput: String,
         projectRoot: String,
         workingDirectory: String,
-        cancelled: @Sendable () -> Bool = { false },
+        cancelled: @escaping @Sendable () -> Bool = { false },
     ) async -> Outcome {
         guard let dataRoot, !Self.recursionActive, Self.isSwitchedOn() else { return .none }
         let configuration = ToolHookFile.read(at: ToolHookFile.url(for: dataRoot))
@@ -283,7 +283,7 @@ public struct ToolHooks: Sendable {
         _ hook: ToolHook,
         installRoot: String?,
         environment: [String: String],
-        cancelled: @Sendable () -> Bool,
+        cancelled: @escaping @Sendable () -> Bool,
     ) async -> RunResult {
         let inherited = Self.environment
         let shell = ToolHookShell.path(installRoot: installRoot, environment: inherited)
