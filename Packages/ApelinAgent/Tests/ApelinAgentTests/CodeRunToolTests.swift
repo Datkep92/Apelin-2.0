@@ -189,19 +189,24 @@ struct CodeRunToolTests {
         }
     }
 
-    /// A program that names icli asks about the screen as well, in every
-    /// mode, while Ask Before Using the Screen is on.
+    /// A program that names icli asks about the screen as well, in Strict
+    /// and Relaxed, while Ask Before Using the Screen is on; Full raises no
+    /// card at all (owner, 2026-12-09).
     @Test
     func `a program that names icli asks about the screen`() async throws {
         let source = "import subprocess; subprocess.run([\"icli\", \"url\", \"open\", \"x\"])"
         let expected = RunCodeInvocation.script(interpreter: "python3", source: source)
-        for mode in [ApprovalMode.confirm, .relaxed, .full] {
+        for mode in [ApprovalMode.confirm, .relaxed] {
             let harness = try DigestApprovalTests.Harness(mode: mode)
             defer { harness.home.remove() }
             let (_, asked) = try await harness.run(.codeRun, ["source": .string(source)])
             #expect(asked.count == 1, "\(mode)")
             #expect(asked.first?.detail == .screenControl(.command(expected, asRoot: false)), "\(mode)")
         }
+        let full = try DigestApprovalTests.Harness(mode: .full)
+        defer { full.home.remove() }
+        let (_, asked) = try await full.run(.codeRun, ["source": .string(source)])
+        #expect(asked.isEmpty, "Full raises no card at all")
     }
 }
 
