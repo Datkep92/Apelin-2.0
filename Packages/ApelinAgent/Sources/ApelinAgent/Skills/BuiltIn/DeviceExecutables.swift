@@ -1,4 +1,5 @@
 extension BuiltInSkills {
+    // FORK-PERSONALISATION: the skill's opening says a bootstrap's clang plus a registered SDK builds and runs; keep when merging upstream (owner, 2026-12-09)
     static let deviceExecutables = SkillDocument(
         name: "apelin-device-executables",
         description: "Signing a program you compiled yourself before shell_run runs it (a helper, a converter, a test program), and the entitlements one needs that uses VideoToolbox, Core Video or IOSurface, Core Image, Metal or another framework that reaches for the GPU or a media accelerator. Read before running any Mach-O you linked.",
@@ -12,11 +13,16 @@ extension BuiltInSkills {
         workspace's build script (apelin-external-build).
 
         ## Sign it, every time you link it
-        Nothing here compiles until the user has set a toolchain up in
-        Settings ▸ Toolchains, and with none installed there is nothing to
-        sign: say so rather than searching the device for a compiler
-        (apelin-device-languages).
-        A binary the toolchain linked and nothing signed is killed as it
+        An unmodified build compiles only after the user has set a toolchain
+        up in Settings ▸ Toolchains. A device whose bootstrap carries
+        `clang` and that has an iPhoneOS SDK registered needs no toolchain
+        at all: the compiler on the search path builds and links for
+        `arm64-apple-ios16.0` and the program runs, which is the route
+        measured on a device that cannot install the Command Line Tools
+        (one Objective-C file to `.o` in under 2 seconds, a linked dylib in
+        under 3). Check the environment block for that compiler rather than
+        searching the disk for one (apelin-device-languages).
+        A binary linked and nothing signed is killed as it
         starts: shell_run answers exit 137 with no output. Sign it with ldid
         and this skill's entitlements before the first run, and again after
         every link, since a link writes a new file:

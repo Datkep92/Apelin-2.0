@@ -1,14 +1,18 @@
 extension BuiltInSkills {
+    // FORK-PERSONALISATION: the compiler section says a bootstrap's clang plus a registered SDK builds without a Settings toolchain; keep when merging upstream (owner, 2026-12-09)
     static let deviceLanguages = SkillDocument(
         name: "apelin-device-languages",
-        description: "Which languages really run on this device, and through what: shell, Python 3, Perl, Node, and C, C++, Objective-C or Swift once the user has set up a toolchain in Settings; how to tell an interpreter that runs from a name on the search path, and that Theos can be installed when requested. Read before promising to compile, run or test code in another language.",
+        description: "Which languages really run on this device, and through what: shell, Python 3, Perl, Node, and C, C++, Objective-C or Swift through the compiler on the search path when the bootstrap carries one and an iPhoneOS SDK is registered, or through a toolchain set up in Settings; how to tell an interpreter that runs from a name on the search path, and that Theos can be installed when requested. Read before promising to compile, run or test code in another language.",
         body: """
         # What runs on the device, and what does not
 
         The block before each of the user's messages names what this device
         has: a toolchain, if the user set one up in Settings ▸ Toolchains,
-        and the iPhoneOS SDK, if one is imported. Nothing compiles without
-        them, and no search of the disk changes that.
+        the iPhoneOS SDKs imported, and whether a compiler is on the
+        bootstrap's search path. A toolchain in Settings is one way to
+        compile; a bootstrap `clang`/`swiftc` with a registered SDK is
+        another, and on a device that cannot install a toolchain it is the
+        only one.
 
         ## A name on the search path is not a working program
         An interpreter or a compiler that resolves on shell_run's search
@@ -37,13 +41,19 @@ extension BuiltInSkills {
           editing and signing, but a package is made only by a build
           (`apelin_project_build`): dpkg-deb is never run by hand.
 
-        ## What waits for the toolchain
-        C, C++, Objective-C and Swift need the compiler, the linker and an
-        iPhoneOS SDK that a Command Line Tools release carries; that is
-        what the toolchain in Settings installs. If the user explicitly
-        asks, an external compiler, SDK or Theos may be installed or used.
-        The toolchain in Settings is still the supported path; document the
-        risks of external tools. 
+        ## What needs a compiler
+        C, C++, Objective-C and Swift need a compiler, a linker and an
+        iPhoneOS SDK. A toolchain in Settings supplies all three, and is the
+        supported path when this device can install one. A device that
+        cannot — a CPU missing a feature a Command Line Tools release needs
+        — still builds when its bootstrap carries `clang` and `swiftc` on
+        shell_run's search path and an iPhoneOS SDK is registered: that
+        pair compiles, links and runs `arm64-apple-ios16.0` output with no
+        toolchain in Settings at all, which is the route measured on this
+        device (`/usr/bin/clang` 16.0). Read the environment block for that
+        compiler, and run it once to prove it (above). If the user
+        explicitly asks, an external compiler, SDK or Theos may be installed
+        or used; document the risks of external tools.
 
         ## Theos and Logos
         Theos is not built into Apelin by default, and Logos is unavailable

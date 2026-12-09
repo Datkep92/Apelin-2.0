@@ -21,8 +21,8 @@ final class ComposerQuickReplySection: ComposerSectionView {
     private static let textInset: CGFloat = 14
     private static let compactInset: CGFloat = 8
     private static let minimumHeight: CGFloat = 40
-    /// A title is read on two lines at most.
-    private static let maximumLines = 2
+    /// A title is read on three lines at most.
+    private static let maximumLines = 3
     /// The space between the buttons and what is under them.
     private static let bottomSpacing: CGFloat = 8
 
@@ -54,7 +54,7 @@ final class ComposerQuickReplySection: ComposerSectionView {
         style.title = reply
         style.cornerStyle = .medium
         style.titleAlignment = stacked ? .leading : .center
-        style.titleLineBreakMode = .byTruncatingTail
+        style.titleLineBreakMode = .byWordWrapping
         let inset = stacked ? Self.textInset : Self.compactInset
         style.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: inset, bottom: 10, trailing: inset)
         style.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
@@ -63,6 +63,7 @@ final class ComposerQuickReplySection: ComposerSectionView {
             return attributes
         }
         button.configuration = style
+        button.contentHorizontalAlignment = stacked ? .leading : .center
         button.titleLabel?.numberOfLines = Self.maximumLines
         button.addAction(UIAction { [weak self] _ in self?.onReply?(reply) }, for: .touchUpInside)
         // Its words are the whole label, and the title alone may be cut.
@@ -74,7 +75,7 @@ final class ComposerQuickReplySection: ComposerSectionView {
     /// Answers go one under another when any is too long to sit beside the
     /// others, or when there are more than fit across the composer.
     private var isStacked: Bool {
-        replies.count > 3
+        replies.count > 4
             || replies.contains { $0.count > Self.longTitleLength }
     }
 
