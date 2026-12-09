@@ -12,7 +12,10 @@ enum QuickReplies {
     static let limit = 6
     /// A number, then a full stop, a bracket, a colon or a comma; a keycap
     /// digit; or one of the circled numerals ①…⑳.
-    private static let optionPattern = #"^\s*(?:[0-9]{1,2}\s*[.)、:]\s*|[0-9]\u{FE0F}?\u{20E3}\s*|[\u{2460}-\u{2473}]\s*)(\S.*?)\s*$"#
+    /// A number, then a full stop, a bracket, a colon or a comma; or a circled
+    /// numeral, plain (①…⑳) or filled (❶…➓), which is how a question's
+    /// choices are often written.
+    private static let optionPattern = "^\\s*(?:[0-9]{1,2}\\s*[.)、:]\\s*|[\u{2460}-\u{2473}\u{2776}-\u{2793}]\\s*)(\\S.*?)\\s*$"
     private static let optionExpression = try? NSRegularExpression(pattern: optionPattern)
 
     /// The message to show and the replies to offer for it.
@@ -44,20 +47,35 @@ enum QuickReplies {
 
     /// The last run of consecutively numbered lines, each with its marker
     /// taken off: what the message is asking the reader to pick between.
+    /// A run counts only when it closes the message and is introduced by a
+    /// line that ends with a colon or asks something — otherwise a numbered
+    /// list in an explanation would turn into buttons.
     static func numberedOptions(in text: String) -> [String] {
         var run: [String] = []
+        var hasRun = false
+        var introduced = false
+        var previousLine = ""
         for line in text.components(separatedBy: .newlines) {
             let line = line.trimmingCharacters(in: .whitespaces)
             guard !line.isEmpty else { continue }
             if let captured = capture(optionExpression, in: line) {
+                if !hasRun {
+                    hasRun = true
+                    introduced = previousLine.isEmpty
+                        || previousLine.hasSuffix(":")
+                        || previousLine.hasSuffix("：")
+                        || previousLine.hasSuffix("?")
+                        || previousLine.hasSuffix("？")
+                }
                 run.append(captured)
             } else {
-                // Text that is not an option after one starts the message
-                // again, so the run before it is not the question.
                 run.removeAll()
+                hasRun = false
+                introduced = false
             }
+            previousLine = line
         }
-        return run
+        return introduced ? run : []
     }
 
     private static func capture(_ expression: NSRegularExpression?, in line: String) -> String? {
