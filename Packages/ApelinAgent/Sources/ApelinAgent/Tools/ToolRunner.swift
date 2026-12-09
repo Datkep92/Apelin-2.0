@@ -404,7 +404,7 @@ actor ToolRunner {
     /// Puts the project back to the copies kept before `since`, for the
     /// rewind of a whole turn. The copies stay outside the repository.
     func restoreProjectFiles(since: Date) throws -> Int {
-        return try files().restoreChanges(since: since)
+        return try fileTools().restoreChanges(since: since)
     }
 
     // MARK: - Execution
