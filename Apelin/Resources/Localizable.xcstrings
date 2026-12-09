@@ -9511,10 +9511,76 @@
             "value": "Accept Project File Edits on My Own"
           }
         },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "قبول تعديلات ملفات المشروع تلقائيًا"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Änderungen an Projektdateien selbst annehmen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aceptar solo los cambios en archivos del proyecto"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accepter seul les modifications des fichiers du projet"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accetta da solo le modifiche ai file del progetto"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プロジェクトのファイル編集を自動で承認"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "프로젝트 파일 편집 자동 수락"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aceitar sozinho as edições de arquivos do projeto"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Принимать изменения файлов проекта самостоятельно"
+          }
+        },
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "Tự nhận sửa tệp của dự án"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动接受项目文件的改动"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動接受專案檔案的變更"
           }
         }
       }
@@ -9528,10 +9594,76 @@
             "value": "Propose Only, Change Nothing"
           }
         },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الاكتفاء بالشرح دون تنفيذ"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nur besprechen, nichts ändern"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo proponer, sin cambios"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proposer seulement, ne rien modifier"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo proposta, nessuna modifica"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "提案のみ、実行しない"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "제안만, 실행 안 함"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apenas propor, sem mudanças"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Только предложить, ничего не менять"
+          }
+        },
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "Chỉ bàn, không làm"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只说明，不动手"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只說明，不動手"
           }
         }
       }
@@ -90798,10 +90930,76 @@
             "value": "While this is on, a change to a file of the project — a new file, an edit, a rewrite or taking one back — goes ahead without the card that shows the change first. Every other tool still asks as it did, in Strict and Relaxed; Full mode asks nothing anyway. Each chat follows a change when you send its next message."
           }
         },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "عند تشغيل هذا الخيار، يُنفَّذ أي تغيير في ملفات المشروع — ملف جديد أو تعديل أو إعادة كتابة أو استرجاع نسخة سابقة — دون بطاقة تعرض التغيير أولًا. وتظل بقية الأدوات تسأل كما كانت في الوضعين الصارم والمتساهل؛ أما الوضع الكامل فلا يسأل أصلًا. وكل محادثة تعمل بالتغيير عند إرسال رسالتك التالية."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solange dies an ist, läuft eine Änderung an einer Datei des Projekts — eine neue Datei, eine Bearbeitung, ein Neuschreiben oder ein Zurücknehmen — ohne die Karte ab, die die Änderung zuerst zeigt. Jedes andere Werkzeug fragt weiterhin wie bisher, in Strikt und Locker; der Vollmodus fragt ohnehin nichts. Jeder Chat übernimmt eine Änderung mit deiner nächsten Nachricht."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Con esto activado, un cambio en un archivo del proyecto —un archivo nuevo, una edición, una reescritura o recuperar una versión anterior— se aplica sin la tarjeta que muestra el cambio primero. Las demás herramientas siguen preguntando como antes, en Estricto y Relajado; el modo Completo no pregunta nada. Cada chat adopta un cambio cuando envías tu siguiente mensaje."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lorsque cette option est active, une modification d’un fichier du projet — un nouveau fichier, une modification, une réécriture ou un retour en arrière — s’applique sans la carte qui montre d’abord la modification. Les autres outils demandent toujours comme avant, en Strict et en Souple ; le mode Complet ne demande rien. Chaque conversation suit un changement lorsque vous envoyez votre message suivant."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Con questa opzione attiva, una modifica a un file del progetto — un nuovo file, una modifica, una riscrittura o un ripristino — va avanti senza la scheda che mostra prima la modifica. Ogni altro strumento chiede come prima, in Rigido e Rilassato; la modalità Completa non chiede nulla. Ogni chat segue una modifica quando invii il messaggio successivo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これがオンの間、プロジェクトのファイルへの変更（新規作成、編集、書き換え、元に戻す）は、変更内容を示すカードなしで実行されます。ほかのツールはこれまでどおり厳格モードと緩和モードで確認します。全権モードはもともと確認しません。各チャットは次のメッセージを送ったときに変更を反映します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 기능이 켜져 있는 동안 프로젝트 파일의 변경(새 파일, 편집, 다시 쓰기, 되돌리기)은 변경 내용을 먼저 보여 주는 카드 없이 진행됩니다. 다른 도구는 엄격 및 완화 모드에서 이전처럼 확인합니다. 전체 모드는 원래 아무것도 묻지 않습니다. 각 채팅은 다음 메시지를 보낼 때 변경을 따릅니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Com isto ligado, uma mudança em um arquivo do projeto — um arquivo novo, uma edição, uma reescrita ou voltar uma versão — segue sem o cartão que mostra a mudança antes. As demais ferramentas continuam perguntando como antes, em Rigoroso e Relaxado; o modo Total não pergunta nada. Cada conversa segue uma mudança quando você envia a próxima mensagem."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пока это включено, изменение файла проекта — новый файл, правка, перезапись или возврат прежней версии — выполняется без карточки, которая сначала показывает изменение. Остальные инструменты спрашивают как прежде, в строгом и мягком режимах; полный режим ничего не спрашивает. Каждый чат применяет изменение, когда вы отправите следующее сообщение."
+          }
+        },
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "Khi bật, mọi thay đổi với tệp của dự án — tạo tệp mới, sửa, viết lại hay lấy lại bản cũ — được làm luôn, không hiện thẻ xem thay đổi trước. Các công cụ khác vẫn hỏi như cũ, ở chế độ Nghiêm ngặt và Thoải mái; chế độ Toàn quyền vốn không hỏi gì. Mỗi cuộc trò chuyện sẽ áp dụng thay đổi khi bạn gửi tin nhắn tiếp theo trong đó."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启后，对项目文件的改动——新建、编辑、重写或恢复——会直接执行，不再先弹出显示改动的卡片。其他工具在严格和宽松模式下仍然照常询问；完全模式本来就不询问。每个聊天在你发送下一条消息时采用新的设置。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開啟後，對專案檔案的變更——新增、編輯、重寫或還原——會直接執行，不再先顯示變更內容的卡片。其他工具在嚴格與寬鬆模式下仍照常詢問；完全模式本來就不詢問。每個聊天在你傳送下一則訊息時套用新的設定。"
           }
         }
       }
@@ -90815,10 +91013,76 @@
             "value": "While this is on the chat only reads, explains and gives you a plan: every tool that would change this device is refused, in every mode, Full included, and the agent is told to write its plan instead. Turn it off when you want the plan carried out. Each chat follows a change when you send its next message."
           }
         },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "عند تشغيل هذا الخيار تقتصر المحادثة على القراءة والشرح وتقديم خطة: كل أداة قد تغيّر هذا الجهاز تُرفض في كل الأوضاع، بما فيها الوضع الكامل، ويُطلب من المساعد كتابة خطته بدلًا من التنفيذ. أوقف الخيار عندما تريد تنفيذ الخطة. وكل محادثة تعمل بالتغيير عند إرسال رسالتك التالية."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solange dies an ist, liest der Chat nur, erklärt und gibt dir einen Plan: Jedes Werkzeug, das dieses Gerät ändern würde, wird in jedem Modus abgelehnt, den Vollmodus eingeschlossen, und der Agent wird gebeten, stattdessen seinen Plan zu schreiben. Schalte es aus, wenn der Plan ausgeführt werden soll. Jeder Chat übernimmt eine Änderung mit deiner nächsten Nachricht."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Con esto activado, el chat solo lee, explica y te da un plan: toda herramienta que cambiaría este dispositivo se rechaza en todos los modos, incluido el Completo, y al agente se le pide que escriba su plan en su lugar. Desactívalo cuando quieras que el plan se lleve a cabo. Cada chat adopta un cambio cuando envías tu siguiente mensaje."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lorsque cette option est active, la conversation ne fait que lire, expliquer et vous donner un plan : tout outil qui modifierait cet appareil est refusé dans tous les modes, mode Complet inclus, et l’agent est invité à écrire son plan à la place. Désactivez-la quand vous voulez que le plan soit exécuté. Chaque conversation suit un changement lorsque vous envoyez votre message suivant."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Con questa opzione attiva la chat legge soltanto, spiega e ti dà un piano: ogni strumento che modificherebbe questo dispositivo viene rifiutato in ogni modalità, compresa quella Completa, e all’agente viene chiesto di scrivere il piano invece di agire. Disattivala quando vuoi che il piano venga eseguito. Ogni chat segue una modifica quando invii il messaggio successivo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これがオンの間、チャットは読んで説明し、計画を示すだけです。この端末を変更するツールはすべてのモードで拒否され、全権モードでも同じです。エージェントには代わりに計画を書くよう伝えます。計画を実行したいときにオフにしてください。各チャットは次のメッセージを送ったときに変更を反映します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 기능이 켜져 있는 동안 채팅은 읽고 설명하며 계획만 제시합니다. 이 기기를 변경하는 모든 도구는 모든 모드에서, 전체 모드에서도 거부되며, 에이전트는 대신 계획을 작성하라는 안내를 받습니다. 계획을 실행하려면 끄세요. 각 채팅은 다음 메시지를 보낼 때 변경을 따릅니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Com isto ligado, a conversa apenas lê, explica e entrega um plano: toda ferramenta que mudaria este aparelho é recusada em todos os modos, inclusive o Total, e o agente é instruído a escrever o plano em vez de agir. Desligue quando quiser que o plano seja executado. Cada conversa segue uma mudança quando você envia a próxima mensagem."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пока это включено, чат только читает, объясняет и даёт план: любой инструмент, который изменил бы это устройство, отклоняется во всех режимах, включая полный, а агенту предлагается вместо этого записать план. Отключите, когда хотите, чтобы план был выполнен. Каждый чат применяет изменение, когда вы отправите следующее сообщение."
+          }
+        },
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "Khi bật, cuộc trò chuyện chỉ đọc, giải thích và đưa ra kế hoạch: mọi công cụ có thể thay đổi máy này đều bị từ chối, ở mọi chế độ, kể cả Toàn quyền, và tác nhân được nhắc viết kế hoạch thay vì làm. Tắt đi khi bạn muốn nó thực hiện kế hoạch đó. Mỗi cuộc trò chuyện sẽ áp dụng thay đổi khi bạn gửi tin nhắn tiếp theo trong đó."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启后，聊天只阅读、说明并给出计划：任何会改动这台设备的工具都会被拒绝，所有模式都一样，包括完全模式，并会提示助手改为写出计划。想执行计划时请关闭它。每个聊天在你发送下一条消息时采用新的设置。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開啟後，聊天只閱讀、說明並提供計畫：任何會變更這台裝置的工具都會被拒絕，所有模式皆然，包括完全模式，並會提示助理改為寫出計畫。想執行計畫時請關閉它。每個聊天在你傳送下一則訊息時套用新的設定。"
           }
         }
       }

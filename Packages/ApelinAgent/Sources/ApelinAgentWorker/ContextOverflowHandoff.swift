@@ -76,8 +76,8 @@ enum ContextOverflowHandoff {
         approvalMode: ApelinProtocol.ApprovalMode,
         asksBeforeScreen: Bool?,
         // FORK-PERSONALISATION: chế độ tự nhận sửa tệp và chỉ bàn (owner, 09/12/2026)
-        proposeOnly: Bool?,
-        autoAcceptFileEdits: Bool?,
+        proposeOnly: Bool? = nil,
+        autoAcceptFileEdits: Bool? = nil,
         failure: String,
         plan: AgentPlan?,
         lastRequest: String?,
