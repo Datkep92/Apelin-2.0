@@ -760,23 +760,9 @@ final class ChatController: UIViewController {
         var replies: [String] = []
         if !isWorking && !hasApproval && !isSending && lastMeaningfulIsAssistant,
            let index = items.lastIndex(where: { $0.role == .assistant }) {
-            var text = items[index].text
-            let markerPattern = #"\[\[\s*replies:\s*(.+?)\s*\]\]"#
-            if let range = text.range(of: markerPattern, options: .regularExpression) {
-                let matched = String(text[range])
-                let inner = matched
-                    .replacingOccurrences(of: #"\[\[\s*replies:\s*"#, with: "", options: .regularExpression)
-                    .replacingOccurrences(of: #"\s*\]\]"#, with: "", options: .regularExpression)
-                replies = inner
-                    .split(whereSeparator: { $0 == "," || $0 == "|" || $0 == ";" || $0 == "\n" })
-                    .map { $0.trimmingCharacters(in: .whitespaces) }
-                    .filter { !$0.isEmpty }
-                text.removeSubrange(range)
-                text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                displayItems[index].text = text
-            } else if text.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?") {
-                replies = ["Có", "Không", "Tiếp tục", "Giải thích"]
-            }
+            let parsed = QuickReplies.parse(items[index].text)
+            displayItems[index].text = parsed.text
+            replies = parsed.replies
         }
         showTranscript(displayItems)
         followTurn()
