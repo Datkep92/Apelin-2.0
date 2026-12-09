@@ -87546,6 +87546,7 @@
         }
       }
     },
+    "Update the to-do list": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Update the to-do list"}},"ar":{"stringUnit":{"state":"translated","value":"تحديث قائمة المهام"}},"de":{"stringUnit":{"state":"translated","value":"Aufgabenliste aktualisieren"}},"es":{"stringUnit":{"state":"translated","value":"Actualizar la lista de tareas"}},"fr":{"stringUnit":{"state":"translated","value":"Mettre à jour la liste de tâches"}},"it":{"stringUnit":{"state":"translated","value":"Aggiorna l’elenco delle attività"}},"ja":{"stringUnit":{"state":"translated","value":"ToDo リストを更新"}},"ko":{"stringUnit":{"state":"translated","value":"할 일 목록 업데이트"}},"pt-BR":{"stringUnit":{"state":"translated","value":"Atualizar a lista de tarefas"}},"ru":{"stringUnit":{"state":"translated","value":"Обновить список дел"}},"vi":{"stringUnit":{"state":"translated","value":"Cập nhật danh sách việc"}},"zh-Hans":{"stringUnit":{"state":"translated","value":"更新待办列表"}},"zh-Hant":{"stringUnit":{"state":"translated","value":"更新待辦清單"}}}},
     "Updating Repository": {
       "extractionState": "manual",
       "localizations": {

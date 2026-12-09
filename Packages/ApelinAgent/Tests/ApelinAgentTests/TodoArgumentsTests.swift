@@ -41,7 +41,7 @@ struct TodoArgumentsTests {
             (["items": "one"], "must be an array"),
             (["items": [["done": true]]], "needs text"),
             (["items": [["text": "  "]]], "needs text"),
-            (["items": [[]]], "needs text"),
+            (["items": [["text": ""]]], "needs text"),
             (["items": [["text": "A", "done": "yes"]]], "not true or false"),
             (["items": [["text": "A"], "B"]], "object with text"),
         ]
@@ -94,7 +94,7 @@ struct TodoArgumentsTests {
         #expect(tool.summary.contains("plan_update"), "the summary says which of the two this is")
         #expect(tool.risk == .writeProject)
         #expect(tool.changesNothing, "the list is the session's own record, nothing outside it changes")
-        let fields = tool.parameters.objectValue
+        let fields = tool.parameters.objectValue?["properties"]?.objectValue
         #expect(fields?["items"] != nil)
         #expect(fields?["replace"] != nil)
     }
