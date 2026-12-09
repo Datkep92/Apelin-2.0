@@ -38,6 +38,10 @@ actor ToolRunner {
     let webSearch: WebSearch
     let javaScript: JavaScript
     var imageGeneration: ImageGeneration
+    /// FORK-PERSONALISATION: hook vòng đời công cụ (owner, 09/12/2026).
+    /// The user's own pre/post commands around every call (`ToolHooks`),
+    /// read from the file on each one, so a change reaches this session.
+    let hooks: ToolHooks
 
     /// A model change between runs also changes which saved sign-in the image
     /// tool sends with its request; it must not keep the previous one's key.
@@ -70,6 +74,8 @@ actor ToolRunner {
         webSearch: WebSearch = .shared,
         javaScript: JavaScript = .shared,
         imageGeneration: ImageGeneration = ImageGeneration(credential: nil),
+        // FORK-PERSONALISATION: hook vòng đời công cụ (owner, 09/12/2026)
+        hooks: ToolHooks = .none,
     ) {
         self.sessionID = sessionID
         self.project = project
@@ -88,6 +94,7 @@ actor ToolRunner {
         self.webSearch = webSearch
         self.javaScript = javaScript
         self.imageGeneration = imageGeneration
+        self.hooks = hooks
         toolExtensions = ToolExtensionSessions(backend: backend)
     }
 
@@ -212,6 +219,29 @@ actor ToolRunner {
         case let .mcp(name): name
         case let .toolExtension(tool): tool.name
         }
+        // FORK-PERSONALISATION: hook vòng đời công cụ (owner, 09/12/2026)
+        // The user's preTool hooks run before anything else does: one that
+        // exits non-zero refuses the call and its own words are the tool's
+        // answer, so nothing is written, asked or run behind a refusal.
+        let cancelled: @Sendable () -> Bool = {
+            do {
+                try cancellation?.throwIfCancelled()
+                return false
+            } catch {
+                return true
+            }
+        }
+        let before = await hooks.fire(
+            .preTool,
+            tool: toolName,
+            toolInput: arguments.canonicalJSON,
+            projectRoot: root.path,
+            workingDirectory: workingDirectory,
+            cancelled: cancelled,
+        )
+        if before.blocked {
+            return text(before.notes.joined(separator: "\n\n"))
+        }
         // A grant for an extension's tool holds for the version it was
         // given for: an upgrade mid-session asks again.
         let bound: String? = if case let .toolExtension(tool) = tool {
@@ -272,49 +302,72 @@ actor ToolRunner {
         }
         try cancellation?.throwIfCancelled()
 
+        var result: AgentToolResult
         if let mcp {
-            return try await mcp(arguments)
+            result = try await mcp(arguments)
+        } else if case let .toolExtension(tool) = tool {
+            result = try await runExtension(tool, arguments: arguments, cancellation: cancellation)
+        } else {
+            guard case let .local(name) = tool else { throw ToolDeniedError(message: "unknown tool") }
+            var context = HostCallContext(
+                sessionID: sessionID,
+                project: project,
+                toolCallID: toolCallID,
+                approval: evidence,
+            )
+            do {
+                result = try await execute(
+                    name,
+                    arguments: arguments,
+                    facts: facts,
+                    context: context,
+                    cancellation: cancellation,
+                )
+            } catch let refusal as HostRefusedPresetError {
+                // The host's preset rule is the one that counts: where it does
+                // not count this call, the user decides, as for any command no
+                // preset covers, and the call goes again with that approval.
+                // Nothing is remembered: the host's answer depends on the
+                // repository (a `.git` made, a `.gitmodules` removed), so the
+                // next call is sent as a preset again and the host decides.
+                guard case .preset = evidence, let command = facts.command else { throw refusal }
+                context.approval = try await ask(hostRefusal, .command(command))
+                try cancellation?.throwIfCancelled()
+                result = try await execute(
+                    name,
+                    arguments: arguments,
+                    facts: facts,
+                    context: context,
+                    cancellation: cancellation,
+                )
+            }
+            // It really ran, and without an error: the step of the plan that
+            // says so may now cite it as evidence, and nothing else may.
+            await plan?.noteRan(name)
         }
-        if case let .toolExtension(tool) = tool {
-            return try await runExtension(tool, arguments: arguments, cancellation: cancellation)
-        }
-        guard case let .local(name) = tool else { throw ToolDeniedError(message: "unknown tool") }
-        var context = HostCallContext(
-            sessionID: sessionID,
-            project: project,
-            toolCallID: toolCallID,
-            approval: evidence,
+        // FORK-PERSONALISATION: hook vòng đời công cụ (owner, 09/12/2026)
+        // The postTool hooks run once the tool has finished, and what they
+        // say goes beside the result the model reads.
+        let after = await hooks.fire(
+            .postTool,
+            tool: toolName,
+            toolInput: arguments.canonicalJSON,
+            projectRoot: root.path,
+            workingDirectory: workingDirectory,
+            cancelled: cancelled,
         )
-        let result: AgentToolResult
-        do {
-            result = try await execute(
-                name,
-                arguments: arguments,
-                facts: facts,
-                context: context,
-                cancellation: cancellation,
-            )
-        } catch let refusal as HostRefusedPresetError {
-            // The host's preset rule is the one that counts: where it does
-            // not count this call, the user decides, as for any command no
-            // preset covers, and the call goes again with that approval.
-            // Nothing is remembered: the host's answer depends on the
-            // repository (a `.git` made, a `.gitmodules` removed), so the
-            // next call is sent as a preset again and the host decides.
-            guard case .preset = evidence, let command = facts.command else { throw refusal }
-            context.approval = try await ask(hostRefusal, .command(command))
-            try cancellation?.throwIfCancelled()
-            result = try await execute(
-                name,
-                arguments: arguments,
-                facts: facts,
-                context: context,
-                cancellation: cancellation,
-            )
+        return withHookNotes(result, before.notes + after.notes)
+    }
+
+    /// The tool's result with each hook's words after it: what a `preTool`
+    /// hook printed before the call, and what a `postTool` hook printed
+    /// after it.
+    private func withHookNotes(_ result: AgentToolResult, _ notes: [String]) -> AgentToolResult {
+        guard !notes.isEmpty else { return result }
+        var result = result
+        for note in notes {
+            result.content.append(.text(TextContent(text: note)))
         }
-        // It really ran, and without an error: the step of the plan that
-        // says so may now cite it as evidence, and nothing else may.
-        await plan?.noteRan(name)
         return result
     }
 
@@ -413,6 +466,20 @@ actor ToolRunner {
         let files = ProjectFileTools(root: root, backups: FileBackups(
             directory: FileBackups.directory(for: project.name),
         ))
+        // FORK-PERSONALISATION: hook vòng đời công cụ (owner, 09/12/2026)
+        // `Settings/` holds the hooks file, and no tool call may write the
+        // rules that judge it. The file tools refuse it here, with its own
+        // words, before anything is resolved or kept as a backup; only the
+        // user edits it.
+        let writes: Set<AgentToolName> = [.fileWrite, .fileCreate, .fileEdit, .fileRevert]
+        if writes.contains(name),
+           let path = arguments.argString("path"),
+           hooks.protects(path, projectRoot: root.path)
+        {
+            throw ToolDeniedError(
+                message: "refused: \(path) is in Apelin's Settings folder, where the tool hooks are configured. Only the user changes that folder; an agent call never writes a hook that could then approve it.",
+            )
+        }
         switch name {
         case .memoryList, .memorySave, .memoryDelete:
             guard let memory else { throw ToolDeniedError(message: "Memory storage is unavailable.") }

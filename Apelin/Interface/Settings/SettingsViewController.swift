@@ -19,6 +19,7 @@ final class SettingsViewController: TableController {
     private enum Row: Hashable {
         case modelProviders
         case permissionMode
+        case hooks
         case memories
         case skills
         case commands
@@ -54,6 +55,7 @@ final class SettingsViewController: TableController {
             (section, rows(in: section).map { row in
                 let detail: String? = switch row {
                 case .permissionMode: AgentPermissions.title(for: AgentPermissions.mode)
+                case .hooks: hooksSummary
                 case .memories: memorySummary
                 default: nil
                 }
@@ -64,6 +66,14 @@ final class SettingsViewController: TableController {
 
     private var memorySummary: String?
     private var loader: Task<Void, Never>?
+
+    // FORK-PERSONALISATION: hook vòng đời công cụ (owner, 09/12/2026)
+    /// Whether the tool hooks run, and how many of the file's hooks are on.
+    private var hooksSummary: String {
+        guard AgentHooks.isEnabled else { return String(localized: "Off") }
+        let summary = AgentHooks.summary()
+        return "\(summary.enabled) / \(summary.total)"
+    }
 
     init() {
         super.init(style: .insetGrouped)
@@ -103,7 +113,7 @@ final class SettingsViewController: TableController {
 
     private func rows(in section: Section) -> [Row] {
         switch section {
-        case .agent: [.modelProviders, .permissionMode, .memories, .skills, .commands, .configuration]
+        case .agent: [.modelProviders, .permissionMode, .hooks, .memories, .skills, .commands, .configuration]
         case .environment: [.toolchain, .sdks, .templates]
         case .git: [.git]
         case .services: [.services, .gateway, .computers]
@@ -156,6 +166,8 @@ final class SettingsViewController: TableController {
             content.text = String(localized: "Model Providers")
         case .permissionMode:
             content.text = String(localized: "Permission Mode")
+        case .hooks:
+            content.text = String(localized: "Tool Hooks")
         case .memories:
             content.text = String(localized: "Memories")
         case .skills:
@@ -215,6 +227,7 @@ final class SettingsViewController: TableController {
         switch row {
         case .modelProviders: page = ModelProvidersController()
         case .permissionMode: page = PermissionModeController()
+        case .hooks: page = HooksSettingsController()
         case .memories: page = MemoriesController()
         case .skills: page = SkillsController()
         case .commands: page = CommandsController()

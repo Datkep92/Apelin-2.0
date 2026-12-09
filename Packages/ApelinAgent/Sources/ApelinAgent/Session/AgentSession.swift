@@ -195,6 +195,8 @@ public actor AgentSession {
             record: { _ = try await log.append($0) },
             plan: plan,
             imageGeneration: imageGeneration,
+            // FORK-PERSONALISATION: hook vòng đời công cụ (owner, 09/12/2026)
+            hooks: ToolHooks(dataRoot: configuration.dataRoot, installRoot: configuration.installRoot),
         )
         let (mcpManager, mcpTools) = await MCPBridge.connect(configuration.mcpServers)
         let toolExtensions = ToolExtensionOffer.read(
