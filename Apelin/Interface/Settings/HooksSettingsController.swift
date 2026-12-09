@@ -6,7 +6,7 @@ import UIKit
 /// conversation that is already running.
 final class HooksSettingsController: TableController {
     private enum Section: Hashable {
-        case switch
+        case toggle
         case file
     }
 
@@ -32,7 +32,7 @@ final class HooksSettingsController: TableController {
     private func updateRows() {
         dataSource.footerTitle = { section in
             switch section {
-            case .switch:
+            case .toggle:
                 String(localized: "Runs the hooks in the file below before and after a tool call. A preTool hook that exits non-zero blocks the call and its output is the tool’s answer. The agent’s own file tools never write this folder: only you change a hook.")
             case .file:
                 String(localized: "Each hook is an object with event (preTool or postTool), tool (a tool name, or * for every tool), command (a shell command), timeoutSeconds (10 unless given, at most 60) and enabled. With no file, no hook runs.")
@@ -40,7 +40,7 @@ final class HooksSettingsController: TableController {
         }
         let summary = AgentHooks.summary()
         dataSource.update([
-            (.switch, [Row(id: .enabled, detail: nil, on: AgentHooks.isEnabled)]),
+            (.toggle, [Row(id: .enabled, detail: nil, on: AgentHooks.isEnabled)]),
             (.file, [
                 Row(id: .path, detail: AgentHooks.file.path, on: false),
                 Row(id: .count, detail: "\(summary.enabled) / \(summary.total)", on: false),
