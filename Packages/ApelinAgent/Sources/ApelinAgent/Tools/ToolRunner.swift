@@ -44,6 +44,11 @@ actor ToolRunner {
     /// The user's own pre/post commands around every call (`ToolHooks`),
     /// read from the file on each one, so a change reaches this session.
     let hooks: ToolHooks
+    // FORK-PERSONALISATION: công cụ điều khiển trang web trong chat (owner, 10/12/2026)
+    /// The mailbox the app and this worker trade a request for the chat's web
+    /// page over (`apelin_page`). Built from the process's data folder, so it
+    /// is the app's own `web-panel/`; a test passes its own folder.
+    let webPanel: WebPageTool.Mailbox
     // FORK-PERSONALISATION: việc nền cho lệnh dài (owner, 2026-12-10)
     /// The commands this session handed to the background (`shell_run` and
     /// `code_run` with `background: true`), read back with
@@ -111,6 +116,8 @@ actor ToolRunner {
         imageGeneration: ImageGeneration = ImageGeneration(credential: nil),
         // FORK-PERSONALISATION: hook vòng đời công cụ (owner, 09/12/2026)
         hooks: ToolHooks = .none,
+        // FORK-PERSONALISATION: công cụ điều khiển trang web trong chat (owner, 10/12/2026)
+        webPanel: WebPageTool.Mailbox = .current,
     ) {
         self.sessionID = sessionID
         self.project = project
@@ -133,6 +140,8 @@ actor ToolRunner {
         self.javaScript = javaScript
         self.imageGeneration = imageGeneration
         self.hooks = hooks
+        // FORK-PERSONALISATION: công cụ điều khiển trang web trong chat (owner, 10/12/2026)
+        self.webPanel = webPanel
         toolExtensions = ToolExtensionSessions(backend: backend)
     }
 
@@ -1111,6 +1120,27 @@ actor ToolRunner {
         // one thing to check afterwards.
         case .browser:
             return try await runBrowser(BrowserTool.invocation(from: arguments), context: context)
+
+        // FORK-PERSONALISATION: công cụ điều khiển trang web trong chat (owner, 10/12/2026)
+        // No host request: the page is the app's own, and the two trade one
+        // file pair on disk. The worker writes the request atomically, waits
+        // for the app's answer under this call's timeout, and answers the
+        // model what the app said.
+        case .page:
+            let invocation = try Self.pageInvocation(arguments)
+            let request = WebPageTool.Request(
+                id: UUID().uuidString,
+                session: sessionID,
+                // A conversation's chat is its session; the worker knows no
+                // other id. The app matches the call on this.
+                chat: sessionID,
+                invocation: invocation,
+            )
+            let mailbox = webPanel
+            let response = try await Self.untilCancelled(cancellation) {
+                try await mailbox.send(request, timeoutMilliseconds: invocation.timeoutMilliseconds)
+            }
+            return try text(WebPageTool.report(response))
 
         case .gitStatus:
             return try await json(backend.gitStatus(GitStatusToolRequest(context: context)))

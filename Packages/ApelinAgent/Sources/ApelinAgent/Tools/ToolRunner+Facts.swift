@@ -61,6 +61,14 @@ extension ToolRunner {
         // which, exactly as the host is asked for it.
         case .browser:
             facts.screenControl = try BrowserTool.invocation(from: arguments).screenControl
+        // FORK-PERSONALISATION: công cụ điều khiển trang web trong chat (owner, 10/12/2026)
+        // What the call does on the page Apelin shows in the chat, as the
+        // card names it: the page use is parsed here too, so a call that has
+        // not said enough is refused before anyone is asked.
+        case .page:
+            let invocation = try Self.pageInvocation(arguments)
+            facts.screenControl = invocation.screenControl
+            facts.pageAction = invocation.approvalPhrase
         case .projectBuild:
             if let script = ProjectBuildSystem.externalScript(in: root) {
                 facts.externalBuild = ExternalBuildApproval(

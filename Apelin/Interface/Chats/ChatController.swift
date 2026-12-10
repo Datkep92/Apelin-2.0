@@ -55,6 +55,15 @@ final class ChatController: UIViewController {
     /// nothing leaves the list alone.
     private var todoHeight: CGFloat = 0
     private var todoCardHeightConstraint: Constraint?
+    // FORK-PERSONALISATION: khối web trong màn chat (owner, 10/12/2026)
+    /// The web block, above the plan bar and under the to-do card: the page an
+    /// agent opened in this chat, with Stop and Close. One view holding one
+    /// `WKWebView`, drawn by `ChatWebBlockCard` and driven by `WebPanelMailbox`.
+    private let webCard = ChatWebBlockCard()
+    /// The height the web block is being given, so a refresh that changed
+    /// nothing leaves the list alone.
+    private var webHeight: CGFloat = 0
+    private var webCardHeightConstraint: Constraint?
     private weak var tracePage: TraceController?
     /// Builds the rows again once a running turn has gone quiet.
     private let quietWatch = ChatQuietWatch()
@@ -283,6 +292,26 @@ final class ChatController: UIViewController {
             planBarHeightConstraint = make.height.equalTo(0).constraint
         }
 
+        // FORK-PERSONALISATION: khối web trong màn chat (owner, 10/12/2026)
+        // The web block goes in before the to-do card: that card hangs off
+        // this one's top, and a constraint needs both views in the tree.
+        webCard.onHeightChange = { [weak self] in
+            guard let self else { return }
+            setWebHeight(webCard.preferredHeight)
+        }
+        webCard.onClose = { WebPanelMailbox.shared.hideFromReader() }
+        webCard.isHidden = true
+        view.addSubview(webCard)
+        webCard.snp.makeConstraints { make in
+            make.leading.trailing.equalToSuperview()
+            // directly on the plan bar, under the to-do card
+            make.bottom.equalTo(planBar.snp.top)
+            webCardHeightConstraint = make.height.equalTo(0).constraint
+        }
+        WebPanelMailbox.shared.configure(runtime: runtime, card: webCard)
+        WebPanelMailbox.shared.onStateChange = { [weak self] in self?.showWeb() }
+        WebPanelMailbox.shared.start()
+
         todoCard.onHeightChange = { [weak self] in
             guard let self else { return }
             setTodoHeight(todoCard.preferredHeight)
@@ -291,8 +320,8 @@ final class ChatController: UIViewController {
         view.addSubview(todoCard)
         todoCard.snp.makeConstraints { make in
             make.leading.trailing.equalToSuperview()
-            // directly on the plan bar, so the two stack above the composer
-            make.bottom.equalTo(planBar.snp.top)
+            // directly on the web block, so the cards stack above the composer
+            make.bottom.equalTo(webCard.snp.top)
             todoCardHeightConstraint = make.height.equalTo(0).constraint
         }
 
@@ -679,6 +708,7 @@ final class ChatController: UIViewController {
             titleView.setTitle(summary.displayTitle, animated: view.window != nil)
             showPlan()
             showTodo()
+            showWeb()
             let transcript = runtime.transcript(chat.id)
             updateMessages(transcript.messages)
             composer.modelBar.setContext(transcript.contextUsage)
@@ -921,6 +951,22 @@ final class ChatController: UIViewController {
         setTodoHeight(todoCard.preferredHeight)
     }
 
+    // FORK-PERSONALISATION: khối web trong màn chat (owner, 10/12/2026)
+    /// Draws the chat's web block under the to-do card and above the plan bar:
+    /// nothing while this chat has none or its block is hidden, otherwise the
+    /// page the agent opened in it. The block is never rebuilt here, so the
+    /// page under the reader stays.
+    private func showWeb() {
+        WebPanelMailbox.shared.shownChat = chat?.id
+        guard let chat else {
+            webCard.show(nil)
+            setWebHeight(0)
+            return
+        }
+        webCard.show(runtime.webPanel(for: chat.id))
+        setWebHeight(webCard.preferredHeight)
+    }
+
     /// The whole of one step: its title, where it stands, and what the
     /// session recorded for it — which the bar's line has to trim.
     private func showPlanStep(_ step: AgentPlanStep, number: Int) {
@@ -971,11 +1017,30 @@ final class ChatController: UIViewController {
         }
     }
 
+    // FORK-PERSONALISATION: khối web trong màn chat (owner, 10/12/2026)
+    /// The room the web block is given, above the plan bar. Like the to-do
+    /// card it has no compact badge, so it is simply hidden at no height.
+    private func setWebHeight(_ height: CGFloat) {
+        let shouldHide = height == 0
+        let heightChanged = height != webHeight
+        webHeight = height
+        if webCard.isHidden != shouldHide { webCard.isHidden = shouldHide }
+        webCardHeightConstraint?.update(offset: height)
+        // the block takes its room from the list, which keeps the message the
+        // reader was on where it was
+        updateMessageListInsets()
+        if heightChanged {
+            UIView.animate(withDuration: 0.24, delay: 0, usingSpringWithDamping: 1, initialSpringVelocity: 0, options: [.beginFromCurrentState, .curveEaseInOut]) {
+                self.view.layoutIfNeeded()
+            }
+        }
+    }
+
     /// The list scrolls clear of the composer, and of the keyboard under it.
     private func updateMessageListInsets() {
-        // the plan bar sits on the composer and the to-do card on the plan
-        // bar, so what covers the list is both
-        let covered = max(view.bounds.height - composerBackground.frame.minY + planHeight + todoHeight, 0)
+        // the plan bar sits on the composer, the web block on the plan bar and
+        // the to-do card on the web block, so what covers the list is all three
+        let covered = max(view.bounds.height - composerBackground.frame.minY + planHeight + todoHeight + webHeight, 0)
         let bottom = max(covered - view.safeAreaInsets.bottom, 0)
         if messageList.contentInset.bottom != bottom + 16 {
             // a reader at the latest message, or following a turn, stays there

@@ -82,6 +82,14 @@ public enum AgentToolName: String, Sendable, Hashable, Codable, CaseIterable {
     /// one action on the screen, shaped so a page's words and its controls
     /// fit a conversation (`BrowserTool`).
     case browser = "apelin_browser"
+    // FORK-PERSONALISATION: công cụ điều khiển trang web Apelin hiện trong chat (owner, 10/12/2026)
+    /// Drives the web page Apelin itself shows inside this chat, by its DOM
+    /// rather than by the screen's accessibility tree: one call opens, reads,
+    /// finds, clicks, types, presses a key, scrolls, waits, evaluates,
+    /// checks or closes (`WebPageTool`). The page is the one the app draws in
+    /// the conversation, so it is not the browser this process drives; the
+    /// two talk through a mailbox on disk. Each call is one consent.
+    case page = "apelin_page"
     case memoryList = "apelin_memory_list"
     case memorySave = "apelin_memory_save"
     case memoryDelete = "apelin_memory_delete"

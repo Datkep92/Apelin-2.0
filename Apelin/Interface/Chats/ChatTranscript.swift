@@ -643,6 +643,8 @@ struct ChatTranscript {
         case .screenReadTree: return String(localized: "Inspect the screen")
         case .screenInteract: return String(localized: "Interact with the screen")
         case .browser: return String(localized: "Use the browser")
+        // FORK-PERSONALISATION: công cụ điều khiển trang web trong chat (owner, 10/12/2026)
+        case .page: return String(localized: "Web page")
         case .logRead: return String(localized: "Read logs")
         case .crashList, .crashRead: return String(localized: "Read crash reports")
         case .crashSymbolicate: return String(localized: "Symbolicate a crash")

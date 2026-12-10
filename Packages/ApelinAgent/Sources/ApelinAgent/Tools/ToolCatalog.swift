@@ -110,6 +110,10 @@ public extension AgentToolName {
         // anyone's to install who adds the user's package repository.
         case .shellRun, .codeRun, .projectBuild, .packageInstall, .packageRemove, .deviceRespring, .screenInteract,
              .browser, .gitPush,
+             // FORK-PERSONALISATION: công cụ điều khiển trang web trong chat (owner, 10/12/2026)
+             // It acts on the page Apelin shows in the chat, which is the
+             // user's to see: a system tool, asking as the browser does.
+             .page,
              .gitSetAuthor, .gitSaveCredential, .gitRemoveCredential, .gitCreateRepository, .gitCreateIssue,
              .toolchainSetup, .sdkImport, .toolchainSelfTest, .skillSave, .skillRemove, .feedbackSend, .projectDelete,
              .packagePublish, .feedbackEdit:
@@ -178,6 +182,10 @@ public extension AgentToolName {
         // action on it.
         case .browser:
             "Drive a browser as a page rather than as a tree: open an address, read the page's words and its controls, find text, click a control, type, press a key, scroll, and check the page for an error. One call does one thing: action open hands url to the system, which opens it in whatever app claims it, Safari for a web page; read answers the page's address, its text and its controls, each with an id to act on; find needs match and answers what the page holds that contains that text; click needs element_id and taps the element it names; type needs text and fills the field in focus; key presses one key, such as return; scroll needs x and y from the page and moves it about distance points; check answers the page's own error text, a page that shows nothing, and whether it holds expect. Element ids come from an earlier read or find, such as text:Sign in or an accessibility identifier; tap without one only when nothing on the page matches. scope all reads the whole screen instead of the browser's page. While <system-state> says Ask Before Using the Screen is on, ask first, in Strict and Relaxed: tell the user what you will open, read or do on the screen and why, and call this only after they reply with explicit consent; a request to do a task is not consent. Apelin's approval card then asks as well."
+        // FORK-PERSONALISATION: công cụ điều khiển trang web trong chat (owner, 10/12/2026)
+        // One call, one thing, on the page Apelin itself draws in the chat.
+        case .page:
+            "Drive the web page Apelin shows inside this chat, by its page rather than by the screen: it is the page the user sees in the conversation. One call does one thing. action open shows url or html; read answers the page's words and its elements, each with a number a later click names; find answers the elements whose text contains match; click clicks element, the number an earlier read answered; type fills the field in focus with text; key presses one key; scroll moves the page about distance from the point x, y; wait waits for the page; eval runs script in it; check answers whether it holds expect, and what is wrong with it; close takes the page down. An element number comes from an earlier read: once the page navigates, the numbers are stale, so read again rather than click one that may no longer be there, and never say a click happened without reading after it. The page only runs while Apelin is in front, so a call made while Apelin is in the background runs out and says to ask the user to open Apelin. A page that is too long is cut short and the answer says truncated; an iframe of another origin cannot be reached and the note says so. While <system-state> says Ask Before Using the Screen is on, ask first, in Strict and Relaxed: tell the user what you will open, read or do on the page and why, and call this only after they reply with explicit consent; a request to do a task is not consent. In Full mode nothing asks."
         case .memoryList: "Read saved user preferences and facts for all chats and this project (or the project named, or every project), with their current revision."
         case .memorySave: "Create or update a concise durable memory, in this project or the one named. Read apelin_memory_list first and supply its revision; never overwrite a user's correction or recreate a deleted memory from older context."
         case .memoryDelete: "Delete a memory that is outdated or that the user asks to forget, in this project or the one named. Read apelin_memory_list first and supply its revision."
@@ -810,6 +818,30 @@ public extension AgentToolName {
                 "y": Schema.number("scroll: y of that point."),
                 "distance": Schema.number("scroll: how far the page moves, in points, \(Int(BrowserTool.minimumScrollDistance)) to \(Int(BrowserTool.maximumScrollDistance)); default \(Int(BrowserTool.defaultScrollDistance))."),
                 "expect": Schema.string("check: text the page should hold; its absence is a problem the answer names."),
+            ], required: ["action"])
+
+        // FORK-PERSONALISATION: công cụ điều khiển trang web trong chat (owner, 10/12/2026)
+        // One call, one thing, on the page Apelin itself draws in the chat.
+        case .page:
+            Schema.object([
+                "action": .object([
+                    "type": "string",
+                    "enum": .array(WebPageTool.Action.allCases.map { .string($0.rawValue) }),
+                    "description": "What to do: open shows url or html in the page; read answers the page's words and its elements, each with a number; find answers the elements whose text contains match; click clicks the element with that number; type fills the field in focus with text; key presses one key; scroll moves the page about distance from the point x, y; wait waits for the page; eval runs script in it; check answers whether it holds expect; close takes the page down.",
+                ]),
+                "url": Schema.string("open: the http or https address to show in the page."),
+                "html": Schema.string("open: an HTML document to show, instead of an address."),
+                "match": Schema.string("read: keep only the elements whose text contains this. find: the text to look for."),
+                "element": Schema.integer("click: the number a read answered for the element to click. A number from before the page changed is stale: read again."),
+                "text": Schema.string("type: what to type into the field in focus."),
+                "key": Schema.string("key: the one key to press."),
+                "x": Schema.number("scroll: x of the point to scroll from."),
+                "y": Schema.number("scroll: y of that point."),
+                "distance": Schema.number("scroll: how far the page moves, in points; default \(Int(WebPageTool.defaultScrollDistance))."),
+                "script": Schema.string("eval: the JavaScript to run in the page."),
+                "expect": Schema.string("check: text the page should hold; its absence is a problem the answer names."),
+                "timeout_ms": Schema.integer("How long to wait for Apelin to answer, in milliseconds, 1 to \(WebPageTool.maximumTimeoutMilliseconds). Default \(WebPageTool.defaultTimeoutMilliseconds): the page only runs while Apelin is in front."),
+                "max": Schema.integer("read: how many elements to answer at most."),
             ], required: ["action"])
         }
     }

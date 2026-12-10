@@ -137,4 +137,12 @@ extension ToolRunner {
             limit: arguments.argInt("max_elements"),
         )
     }
+
+    // FORK-PERSONALISATION: công cụ điều khiển trang web trong chat (owner, 10/12/2026)
+    /// `apelin_page`: one call, parsed, as the gate's facts and the run's
+    /// branch both read it. The one entry point the runner uses, so the card
+    /// and the run never disagree about what a call is.
+    static func pageInvocation(_ arguments: JSONValue) throws -> WebPageTool.Invocation {
+        try WebPageTool.invocation(from: arguments)
+    }
 }

@@ -82,6 +82,12 @@ final class ChatRuntime {
     /// `plans` is: the session has it, and its `todo` events are the record,
     /// so the app keeps no second copy that could be older.
     private(set) var todos: [UUID: AgentTodoList] = [:]
+    // FORK-PERSONALISATION: khối web trong màn chat (owner, 10/12/2026)
+    /// The web block each conversation holds: the page an agent opened in it
+    /// and whether the block is showing. Kept here rather than in the saved
+    /// conversation, as `plans`/`todos` are, so a chat drawn again shows its
+    /// block where it was without the app keeping a second copy of the page.
+    private(set) var webPanels: [UUID: WebPanelState] = [:]
     private var opening: [UUID: Task<AgentOpenResponse, Error>] = [:]
     private var attachmentCache: [String: ComposerAttachment] = [:]
     private var transcripts = ChatTranscriptCache()
@@ -465,6 +471,8 @@ final class ChatRuntime {
         savedAt[id] = nil
         records.removeValue(forKey: id)
         transcripts.remove(id)
+        // FORK-PERSONALISATION: khối web trong màn chat (owner, 10/12/2026)
+        webPanels.removeValue(forKey: id)
     }
 
     /// The conversation's rows, brought up to date only when its events, the
@@ -766,6 +774,20 @@ final class ChatRuntime {
     /// the to-do card draws.
     func todo(for id: UUID) -> AgentTodoList? {
         todos[id]
+    }
+
+    // FORK-PERSONALISATION: khối web trong màn chat (owner, 10/12/2026)
+    /// The web block a conversation holds, or nil while it has none: what the
+    /// web card draws.
+    func webPanel(for id: UUID) -> WebPanelState? {
+        webPanels[id]
+    }
+
+    /// Records what a conversation's web block now is: which page it holds and
+    /// whether it is showing.
+    func setWebPanel(_ state: WebPanelState, for id: UUID) {
+        webPanels[id] = state
+        changed(id, urgent: false)
     }
 
     /// Reads the to-do list out of the conversation's events: what a

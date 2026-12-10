@@ -132,6 +132,11 @@ public struct InvocationFacts: Sendable, Hashable {
     /// that runs icli (or another of `ScreenConsent.programs`): what it does
     /// on the screen, as the host is asked for it.
     public var screenControl: ScreenControlApproval?
+    // FORK-PERSONALISATION: công cụ điều khiển trang web trong chat (owner, 10/12/2026)
+    /// For apelin_page: what a use of the chat's web page does, in words, so
+    /// the card names the page Apelin draws rather than the screen a browser
+    /// is driven on. nil for every other tool.
+    public var pageAction: String?
 
     public init(
         tool: Tool,
@@ -310,6 +315,18 @@ public struct ApprovalPolicy: Sendable, Hashable {
         switch facts.tool {
         case .local(.screenReadTree), .local(.screenInteract), .local(.browser):
             break
+        // FORK-PERSONALISATION: công cụ điều khiển trang web trong chat (owner, 10/12/2026)
+        // apelin_page drives the page Apelin draws in the chat, which is the
+        // user's to see: it asks each time in Strict and Relaxed, the card
+        // naming the page rather than the screen a browser is driven on. The
+        // host spends nothing for it — the page is the app's own — so the
+        // detail beside the reason is only what the card is built from.
+        case .local(.page):
+            let what = facts.pageAction ?? "Uses the web page this chat shows"
+            return .ask(
+                reason: "\(what) — the web page Apelin shows inside this chat, driven by its own page. \(Self.screenNote)",
+                detail: .screenControl(facts.screenControl ?? .readTree(targetID: nil)),
+            )
         case .local(.shellRun), .local(.codeRun):
             guard facts.command?.screenProgram != nil else { return nil }
         default:
@@ -622,7 +639,11 @@ public struct ApprovalPolicy: Sendable, Hashable {
             }
             return .ask(reason: "This action is not in your approved presets. Review it before running.", detail: .none)
 
-        case .deviceRespring, .screenInteract, .browser:
+        case .deviceRespring, .screenInteract, .browser,
+             // FORK-PERSONALISATION: công cụ điều khiển trang web trong chat (owner, 10/12/2026)
+             // When Ask Before Using the Screen is off (no screen card above),
+             // it still changes the page the user sees: a system tool.
+             .page:
             if presets.systemTools.contains(tool) {
                 return .allow(.preset(tool.rawValue))
             }
