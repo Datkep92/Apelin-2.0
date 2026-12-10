@@ -584,6 +584,7 @@ do {
 
 // MARK: - An agent and Apelin's own screen
 
+// FORK-PERSONALISATION: full-reaches-apelin, the harness side (owner, 2026-12-10)
 do {
     let registry = TaskRegistry(directory: scratch.appendingPathComponent("uiaction-tasks"))
     await registry.load()
@@ -624,7 +625,7 @@ do {
     let fullPlain = try await forwarded(UIActionRequest(targetID: "wiki.qaq.apelin", action: tap), from: .worker(.agent, instance: "uiaction-full"))
         .decode(UIActionRequest.self)
     check(fullPlain.refusedBundleIDs == nil, "and adds none to an action sent without one")
-    let fullBody = try await forwarded(WireRequest(operation: .uiAction, payload: Data("{}".utf8)), from: .worker(.agent, instance: "uiaction-full"))
+    let fullBody = try await AgentUIActionRules.scoped(WireRequest(operation: .uiAction, payload: Data("{}".utf8)), caller: .worker(.agent, instance: "uiaction-full"))
     check(!String(decoding: fullBody.payload, as: UTF8.self).contains("refusedBundleIDs"), "Full mode passes an unreadable action straight through")
     let app = try await forwarded(UIActionRequest(action: tap), from: .app)
     let appAction = try app.decode(UIActionRequest.self)
