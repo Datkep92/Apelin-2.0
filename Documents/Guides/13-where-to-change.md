@@ -43,6 +43,7 @@ Kiểm: `Scripts/quick-check.sh --full`, bài kiểm mới trong
   `Search`, `Feedback`, `TestRunner`, `Root`, `Components`, `DesignTokens`).
 - Chữ hiện ra màn hình: `Apelin/Resources/Localizable.xcstrings` — viết khoá bằng
   `String.LocalizationValue` đúng câu tiếng Anh, không dùng `NSLocalizedString`.
+  Mỗi câu cần bản tiếng Việt; app chỉ ship Anh + Việt (Sếp chốt 10/12/2026).
   Widget có kho riêng: `Widgets/Extension/Resources/Localizable.xcstrings`.
 - Nút chỉ có hình thì phải có `accessibilityLabel` (cổng `check-accessibility.py`).
 

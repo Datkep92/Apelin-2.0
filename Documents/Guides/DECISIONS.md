@@ -1832,17 +1832,18 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   Apelin Apelind Shared Widgets Workers Packages`. Never `--delete-orphans`: the
   project has several targets now. The widget extension is a bundle of its own
   and keeps its own, `Widgets/Extension/Resources/Localizable.xcstrings`, the
-  same way; the gates run over both. Apelin ships the thirteen languages the
-  sibling apps ship (owner, 2026-10-22): English, Arabic, German, Spanish,
-  French, Italian, Japanese, Korean, Portuguese (Brazil), Russian,
-  Vietnamese and Chinese (Simplified and Traditional, Taiwan usage), all
-  in the project's `knownRegions`. A key goes in with all twelve
-  translations, and so does a key of `Apelin/Resources/<language>.lproj/
+  same way; the gates run over both. Apelin ships English and Vietnamese only
+  (owner, 2026-12-10): the twelve sibling languages — Arabic, German, Spanish,
+  French, Italian, Japanese, Korean, Portuguese (Brazil), Russian, Chinese
+  (Simplified and Traditional) — were dropped that day, with their `.lproj`
+  folders and their catalogue entries, and a device set to any of them now
+  shows English. A key goes in with its Vietnamese translation,
+  and so does a key of `Apelin/Resources/vi.lproj/
   InfoPlist.strings` (the camera prompt and the three document type
   names): `make check` runs `Scripts/check-translations.py`, which refuses
-  a key missing one. Use the words the siblings already use for the same
-  English string — Fila, Irisin, Xrash, iGhostVT and Inspector ship the
-  same languages. xcodebuild never merges a new key into a catalog (only
+  a key missing one. The Vietnamese words for a shared English string come
+  from the siblings — Fila, Irisin, Xrash, iGhostVT and Inspector.
+  xcodebuild never merges a new key into a catalog (only
   the IDE does), so a string added outside Xcode is in no catalog and shows
   in English everywhere: `make build` runs `Scripts/check-catalog-keys.py`
   over the app's and the widget's `.stringsdata`, which refuses a key the

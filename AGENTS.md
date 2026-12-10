@@ -331,7 +331,11 @@ Quy tắc ngắn của fork:
   the packager greps every binary for the repository root and fails on a hit.
 - **User-facing text is a `String.LocalizationValue` spelled out in English**,
   resolved against `Localizable.xcstrings`. No `NSLocalizedString`, no
-  `SHOUTING_KEY` identifiers; `make check` greps for both. Pick one catalogue
+  `SHOUTING_KEY` identifiers; `make check` greps for both. Apelin ships
+  **English and Vietnamese only** (owner, 2026-12-10;
+  `FORK-PERSONALISATION: two-languages`, upstream carries thirteen): a key
+  needs its Vietnamese translation, and `Scripts/check-translations.py` refuses
+  one that has none. Pick one catalogue
   discipline and keep it: compiler `.stringsdata` with no `extractionState`,
   or unseen keys kept as `manual` and pruned by hand.
 - **No key Xcode marked stale survives a build.** `make check` runs

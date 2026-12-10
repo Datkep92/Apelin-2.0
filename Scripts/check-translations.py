@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
+# FORK-PERSONALISATION: two-languages — Apelin ships English and Vietnamese
+# only (owner, 2026-12-10); upstream carries thirteen.
 """Fail the build when a string is missing a shipped language.
 
-Apelin ships the languages its sibling apps ship (owner, 2026-10-22):
-English and the twelve below. A key added in English only renders the
-English text on a Japanese or Arabic device and never warns, so every key
+Apelin ships English and Vietnamese only (owner, 2026-12-10: the twelve
+sibling languages were dropped, so a key no longer needs Arabic, German,
+Spanish, French, Italian, Japanese, Korean, Portuguese (Brazil), Russian,
+Chinese Simplified or Chinese Traditional). A key added in English only
+renders the English text on a Vietnamese device and never warns, so every key
 a catalog asks to translate needs a translated unit, or plural variations,
-in each of them. Keys marked `shouldTranslate: false` are skipped.
+in Vietnamese. Keys marked `shouldTranslate: false` are skipped.
 
 The InfoPlist.strings beside the app's resources (`<language>.lproj`) are
 checked too: each language's file names the same keys as English's.
@@ -20,7 +24,7 @@ import os
 import subprocess
 import sys
 
-LANGUAGES = ["ar", "de", "es", "fr", "it", "ja", "ko", "pt-BR", "ru", "vi", "zh-Hans", "zh-Hant"]
+LANGUAGES = ["vi"]
 
 
 def translated(localization):
@@ -94,7 +98,7 @@ def main(roots):
     if problems:
         print(f"error: every string needs {', '.join(LANGUAGES)} besides English", file=sys.stderr)
         return 65
-    print(f"ok: {len(LANGUAGES)} languages in {len(catalogs)} string catalog(s) and InfoPlist.strings")
+    print(f"ok: {', '.join(LANGUAGES)} in {len(catalogs)} string catalog(s) and InfoPlist.strings")
     return 0
 
 

@@ -85,8 +85,8 @@ a call without it answers what to install rather than failing at the load.
 or `all`. Reads an `.xcstrings` catalogue and prints, per missing key, its
 English text so the gap can be filled without opening the file. Reports the
 count of keys checked, missing and suspect, and says when the file is not a
-catalogue at all. Vietnamese only, by the owner's decision: the other twelve
-languages are not checked.
+catalogue at all. Vietnamese only, by the owner's decision: English is the key
+itself, so there is no other language to check.
 
 ### binary_strings — text inside anything
 
