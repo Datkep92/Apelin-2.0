@@ -147,7 +147,7 @@ struct SkillToolGrantTests {
 
         func explore(skill: String) async throws {
             _ = try await runner.run(.local(.explore), toolCallID: UUID().uuidString,
-                                     arguments: ["task": "Find the hook.", "skill": skill], cancellation: nil, mcp: nil)
+                                     arguments: ["task": "Find the hook.", "skill": .string(skill)], cancellation: nil, mcp: nil)
         }
 
         await #expect(throws: ToolDeniedError.self) { try await explore(skill: "granting") }
