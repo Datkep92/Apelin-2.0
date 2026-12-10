@@ -1,7 +1,0 @@
-"NSFaceIDUsageDescription" = "Подтвердите, что это вы, прежде чем агент выполнит команду от имени root.";
-"NSCameraUsageDescription" = "Делайте фото, чтобы прикреплять их к чату.";
-"NSPhotoLibraryAddUsageDescription" = "Сохраняйте созданные карточки в Фото.";
-"Apelin Toolchain" = "Набор инструментов Apelin";
-"Apelin SDK" = "Apelin SDK";
-"Apelin Project" = "Проект Apelin";
-"NSLocalNetworkUsageDescription" = "Компьютер в той же сети Wi-Fi находится и сопрягается здесь.";
