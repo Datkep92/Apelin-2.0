@@ -109,7 +109,7 @@ struct ShellRunBackgroundTests {
         defer { harness.home.remove() }
         let (result, asked) = try await harness.run(.shellRun, ["argv": ["make"]])
         #expect(asked.isEmpty)
-        #expect(result.text.contains("\"stdout\" : \"ok\""), result.text)
+        #expect(result.text.contains("\"stdout\" : \"ok\""), Comment(rawValue: result.text))
         let sent = await harness.backend.runCodeRequests
         #expect(sent.count == 1)
     }
@@ -122,14 +122,14 @@ struct ShellRunBackgroundTests {
         defer { harness.home.remove() }
         let (started, asked) = try await harness.run(.shellRun, ["argv": ["make"], "background": true])
         #expect(asked.isEmpty)
-        #expect(started.text.contains("bg1"), started.text)
+        #expect(started.text.contains("bg1"), Comment(rawValue: started.text))
 
         let (listed, _) = try await harness.run(.backgroundResult, [:])
-        #expect(listed.text.contains("bg1"), listed.text)
+        #expect(listed.text.contains("bg1"), Comment(rawValue: listed.text))
 
         let (answer, _) = try await harness.run(.backgroundResult, ["job_id": "bg1", "wait_seconds": 5])
-        #expect(answer.text.contains("\"state\" : \"finished\""), answer.text)
-        #expect(answer.text.contains("\"stdout\" : \"ok\""), answer.text)
+        #expect(answer.text.contains("\"state\" : \"finished\""), Comment(rawValue: answer.text))
+        #expect(answer.text.contains("\"stdout\" : \"ok\""), Comment(rawValue: answer.text))
 
         let sent = await harness.backend.runCodeRequests
         #expect(sent.count == 1)
@@ -143,9 +143,9 @@ struct ShellRunBackgroundTests {
         let harness = try DigestApprovalTests.Harness(mode: .relaxed)
         defer { harness.home.remove() }
         let (none, _) = try await harness.run(.backgroundResult, [:])
-        #expect(none.text.contains("no background job"), none.text)
+        #expect(none.text.contains("no background job"), Comment(rawValue: none.text))
         let (missing, _) = try await harness.run(.backgroundResult, ["job_id": "bg9"])
-        #expect(missing.text.contains("No background job bg9"), missing.text)
+        #expect(missing.text.contains("No background job bg9"), Comment(rawValue: missing.text))
     }
 }
 
