@@ -62,6 +62,15 @@ actor ToolRunner {
     func setSubAgent(_ host: SubAgent.Host?) {
         subAgent = host
     }
+    // FORK-PERSONALISATION: kỹ năng cấp công cụ cho trợ lý phụ (owner, 2026-12-10)
+    /// This session's MCP tools, as `agentTools(mcp:)` is given them: what a
+    /// skill's `tools:` line may name for the read-only helper. The session
+    /// wires them once it has them, beside the helper's host.
+    private var sessionMCPTools: [AgentTool] = []
+
+    func setSessionMCPTools(_ tools: [AgentTool]) {
+        sessionMCPTools = tools
+    }
     /// The agent tool extensions' sessions, opened as their tools are called.
     let toolExtensions: ToolExtensionSessions
     private var notices = UserNotices()
@@ -581,17 +590,48 @@ actor ToolRunner {
                     let names = SkillCatalog.load(userDirectory: skills).skills.map(\.name).sorted()
                     throw ToolArgumentError("No skill named \(asked). Skills: \(names.joined(separator: ", ")).")
                 }
-                brief = SubAgent.SkillBrief(name: document.name, instructions: document.body)
+                brief = SubAgent.SkillBrief(name: document.name, instructions: document.body, tools: document.tools)
             }
             let steps = min(SubAgent.maximumStepsLimit, max(1, arguments.argInt("max_steps") ?? SubAgent.maximumStepsDefault))
-            let tools = SubAgent.tools(SubAgent.allowedToolNames) { name, toolArguments in
-                try await self.execute(
-                    name,
-                    arguments: toolArguments,
-                    facts: InvocationFacts(tool: .local(name)),
-                    context: context,
-                    cancellation: cancellation,
-                )
+            // FORK-PERSONALISATION: kỹ năng cấp công cụ cho trợ lý phụ (owner, 2026-12-10)
+            // A skill may name the tools its helper holds (`tools:` in its
+            // frontmatter); a skill without that line keeps every read tool.
+            // The helper is never given more than a reading: a name it may not
+            // hold — a write, a shell, an install, a screen or a conversation
+            // tool — is refused with its own name and the rest of the list
+            // still runs. When nothing is left, the helper is not run at all.
+            let grant = SubAgent.Grant.resolve(brief?.tools, mcp: Set(sessionMCPTools.map(\.name)))
+            let refusal = grant.refused.isEmpty ? nil : SubAgent.refusalMessage(grant.refused)
+            if grant.isEmpty, let refusal {
+                throw ToolArgumentError(refusal)
+            }
+            let tools = SubAgent.tools(grant.held, mcp: sessionMCPTools) { held, toolArguments in
+                switch held {
+                case let .read(name):
+                    return try await self.execute(
+                        name,
+                        arguments: toolArguments,
+                        facts: InvocationFacts(tool: .local(name)),
+                        context: context,
+                        cancellation: cancellation,
+                    )
+                case let .mcp(name):
+                    // An MCP tool runs exactly as this session runs its own
+                    // tools: through the gate and the approval card, with the
+                    // `reason` the schema added taken off first.
+                    guard let offered = sessionMCPTools.first(where: { $0.name == name }) else {
+                        throw ToolDeniedError(message: "\(name) is no longer offered in this session.")
+                    }
+                    let inner = offered.execute
+                    return try await self.run(
+                        .mcp(name),
+                        toolCallID: context.toolCallID,
+                        arguments: ToolReason.removing(from: toolArguments),
+                        cancellation: cancellation,
+                    ) { args in
+                        try await inner(context.toolCallID, args, cancellation, nil)
+                    }
+                }
             }
             let outcome = try await SubAgent.run(
                 task: task,
@@ -602,7 +642,11 @@ actor ToolRunner {
                 host: subAgent,
                 cancellation: cancellation,
             )
-            return text(outcome.text)
+            // A name the skill asked for and the helper may not hold is said
+            // here too, so the model can tell the user instead of quietly
+            // running a skill with a tool missing from it.
+            guard let refusal else { return text(outcome.text) }
+            return text("note, not from the helper: \(refusal)\n\n" + outcome.text)
 
         case .memoryList, .memorySave, .memoryDelete:
             guard let memory else { throw ToolDeniedError(message: "Memory storage is unavailable.") }

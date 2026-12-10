@@ -290,6 +290,11 @@ public actor AgentSession {
         await runner.setSubAgent(SubAgent.Host(makeAgent: { [weak self] instructions, tools, maxTurns in
             await self?.makeExploreAgent(instructions: instructions, tools: tools, maxTurns: maxTurns)
         }))
+        // FORK-PERSONALISATION: kỹ năng cấp công cụ cho trợ lý phụ (owner, 2026-12-10)
+        // The session's MCP tools are what a skill's `tools:` line may name:
+        // the runner holds them, so apelin_explore offers only the ones a
+        // skill declares, under their own `mcp__<server>__<tool>` names.
+        await runner.setSessionMCPTools(mcpTools)
         // FORK-PERSONALISATION: hook vòng đời công cụ (owner, 09/12/2026)
         // The session is open: its `sessionStart` hooks run now.
         await fireLifecycleHook(.sessionStart)

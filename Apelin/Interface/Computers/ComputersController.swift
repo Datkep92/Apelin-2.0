@@ -5,18 +5,21 @@ import UIKit
 final class ComputersController: TableController {
     private enum Section: Int, CaseIterable {
         case saved
+        case inbound
         case nearby
     }
 
     private enum Row {
         case computer(SavedComputer)
         case found(ComputerDiscovery.Found)
+        case inbound(String)
         case hint
     }
 
     private let link = ComputerLink.shared
     private var saved: [SavedComputer] = []
     private var nearby: [ComputerDiscovery.Found] = []
+    private var inbound: [String] = []
 
     init() {
         super.init(style: .insetGrouped)
@@ -45,6 +48,7 @@ final class ComputersController: TableController {
     private func reload() {
         saved = link.saved
         nearby = link.discovered.filter { found in !saved.contains { $0.id == found.id } }
+        inbound = link.inbound
         tableView.reloadData()
     }
 
@@ -52,6 +56,8 @@ final class ComputersController: TableController {
         switch section {
         case .saved:
             return saved.isEmpty ? [] : saved.map { .computer($0) }
+        case .inbound:
+            return inbound.isEmpty ? [] : inbound.reversed().map { .inbound($0) }
         case .nearby:
             return nearby.isEmpty && saved.isEmpty ? [.hint] : nearby.map { .found($0) }
         }
@@ -73,6 +79,7 @@ final class ComputersController: TableController {
     override func tableView(_: UITableView, titleForHeaderInSection section: Int) -> String? {
         switch self.section(at: section) {
         case .saved: return String(localized: "Computers")
+        case .inbound: return String(localized: "From the Computer")
         case .nearby: return String(localized: "Nearby")
         }
     }
@@ -109,6 +116,10 @@ final class ComputersController: TableController {
             detail = found.address
             accessory = .none
             selectable = true
+        case let .inbound(line):
+            content.text = line
+            accessory = .disclosureIndicator
+            selectable = true
         case .hint:
             content.text = String(localized: "No computers found. Open the helper on your computer and keep its window running.")
             selectable = false
@@ -135,9 +146,22 @@ final class ComputersController: TableController {
             }
         case let .found(found):
             askForCode(for: found)
+        case let .inbound(line):
+            showInbound(line)
         case .hint:
             break
         }
+    }
+
+    /// Nội dung đầy đủ của một việc máy tính gửi sang, khi chạm vào hàng.
+    private func showInbound(_ line: String) {
+        let alert = UIAlertController(
+            title: String(localized: "From the Computer"),
+            message: line,
+            preferredStyle: .alert,
+        )
+        alert.addAction(UIAlertAction(title: String(localized: "Done"), style: .default))
+        present(alert, animated: true)
     }
 
     /// Máy đang không nối: chọn đánh thức máy, giữ máy không ngủ, hay mở ô lệnh.

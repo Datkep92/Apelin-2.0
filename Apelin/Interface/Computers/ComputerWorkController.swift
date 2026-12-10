@@ -8,6 +8,7 @@ final class ComputerWorkController: UIViewController, UITextFieldDelegate {
     private let output = UITextView()
     private let field = UITextField()
     private let runButton = UIButton(type: .system)
+    private let cancelButton = UIButton(type: .system)
     private var running = false
 
     init(name: String) {
@@ -46,6 +47,13 @@ final class ComputerWorkController: UIViewController, UITextFieldDelegate {
         runButton.accessibilityLabel = String(localized: "Run")
         runButton.addTarget(self, action: #selector(runTyped), for: .touchUpInside)
 
+        cancelButton.setTitle(String(localized: "Cancel"), for: .normal)
+        cancelButton.titleLabel?.font = .preferredFont(forTextStyle: .headline)
+        cancelButton.tintColor = .systemRed
+        cancelButton.accessibilityLabel = String(localized: "Cancel")
+        cancelButton.isHidden = true
+        cancelButton.addTarget(self, action: #selector(cancelRun), for: .touchUpInside)
+
         navigationItem.rightBarButtonItem = UIBarButtonItem(
             image: UIImage(systemName: "folder"),
             menu: UIMenu(children: [
@@ -57,11 +65,14 @@ final class ComputerWorkController: UIViewController, UITextFieldDelegate {
                     guard let self, let command = self.field.text, !command.isEmpty else { return }
                     self.run(command, long: true)
                 },
+                UIAction(title: String(localized: "Computer Info"), image: UIImage(systemName: "info.circle")) { [weak self] _ in
+                    self?.showInfo()
+                },
             ]),
         )
         navigationItem.rightBarButtonItem?.accessibilityLabel = String(localized: "Actions")
 
-        let bar = UIStackView(arrangedSubviews: [field, runButton])
+        let bar = UIStackView(arrangedSubviews: [field, cancelButton, runButton])
         bar.axis = .horizontal
         bar.spacing = 8
         bar.translatesAutoresizingMaskIntoConstraints = false
@@ -100,6 +111,8 @@ final class ComputerWorkController: UIViewController, UITextFieldDelegate {
     private func run(_ command: String, long: Bool) {
         guard !running else { return }
         running = true
+        cancelButton.isHidden = !long
+        cancelButton.isEnabled = true
         append("\n$ " + command + "\n")
         let stream: (String) -> Void = { [weak self] text in
             self?.append(text)
@@ -114,7 +127,32 @@ final class ComputerWorkController: UIViewController, UITextFieldDelegate {
                 append("\n" + error.readableMessage + "\n")
             }
             running = false
+            cancelButton.isHidden = true
         }
+    }
+
+    /// Hỏi máy tính tên máy và hệ điều hành (`ver`), hiện ngay vào phần kết quả.
+    private func showInfo() {
+        guard !running else { return }
+        running = true
+        append("\n" + name + "\n")
+        let stream: (String) -> Void = { [weak self] text in
+            self?.append(text)
+        }
+        Task { @MainActor in
+            do {
+                _ = try await link.run("ver", output: stream)
+            } catch {
+                append("\n" + error.readableMessage + "\n")
+            }
+            running = false
+        }
+    }
+
+    @objc private func cancelRun() {
+        link.cancelJob()
+        cancelButton.isEnabled = false
+        append("\n" + String(localized: "Cancel") + "…\n")
     }
 
     private func append(_ text: String) {

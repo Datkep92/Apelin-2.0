@@ -86,14 +86,24 @@ actor ComputerChannel {
     }
 
     func run(_ op: String, command: String, timeout: Int, onOutput: @escaping (String) -> Void) async throws -> Int {
+        try await run(op, id: UUID().uuidString, command: command, timeout: timeout, onOutput: onOutput)
+    }
+
+    /// Như trên, nhưng mang id do bên gọi chọn — để sau đó huỷ được bằng `cancel`.
+    func run(_ op: String, id: String, command: String, timeout: Int, onOutput: @escaping (String) -> Void) async throws -> Int {
         let answer = try await request(
-            ["t": "req", "id": UUID().uuidString, "op": op, "cmd": command, "timeout": timeout],
+            ["t": "req", "id": id, "op": op, "cmd": command, "timeout": timeout],
             onOutput: onOutput,
         )
         guard answer["ok"] as? Bool == true else {
             throw ComputerError.refused(answer["error"] as? String ?? "")
         }
         return answer["code"] as? Int ?? 0
+    }
+
+    /// Huỷ việc đang chạy trên máy tính: gửi khung `cancel` cùng id yêu cầu.
+    func cancel(_ id: String) throws {
+        try sendFrame(["t": "cancel", "id": id])
     }
 
     func list(_ path: String) async throws -> [RemoteEntry] {

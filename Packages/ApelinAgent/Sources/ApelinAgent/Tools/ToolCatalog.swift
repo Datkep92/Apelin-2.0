@@ -617,7 +617,7 @@ public extension AgentToolName {
                     "description": "Folders or files (relative to the project root) the helper should stay inside. Optional; omit to let it search the whole project.",
                 ]),
                 "max_steps": Schema.integer("How many steps the helper may take before it must answer, 1 to \(SubAgent.maximumStepsLimit). Default \(SubAgent.maximumStepsDefault)."),
-                "skill": Schema.string("A skill's name from apelin_skill_list: with it the skill's instructions are loaded into the helper's own prompt and the helper works under them, without the body entering this conversation. Use it for a skill whose frontmatter declares `context: fork` — for which apelin_skill_read answers only a pointer here — and for any other skill you want read in the helper's context rather than this one."),
+                "skill": Schema.string("A skill's name from apelin_skill_list: with it the skill's instructions are loaded into the helper's own prompt and the helper works under them, without the body entering this conversation. Use it for a skill whose frontmatter declares `context: fork` — for which apelin_skill_read answers only a pointer here — and for any other skill you want read in the helper's context rather than this one. A skill whose frontmatter declares `tools:` hands the helper exactly those tools, a read tool or one of this session's MCP tools; the helper is never given more than a reading, and a name it may not hold is refused by name, in the answer."),
             ], required: ["task"])
         case .shellRun:
             Schema.object([

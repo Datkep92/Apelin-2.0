@@ -44,6 +44,12 @@ public struct SkillDocument: Sendable, Hashable {
     /// frontmatter).
     // FORK-PERSONALISATION: kỹ năng chạy trong ngữ cảnh tách (`context: fork`) (owner, 2026-12-10)
     public var context: SkillContext
+    /// The tools a file skill's `tools:` frontmatter names for the read-only
+    /// helper `apelin_explore` runs: read tools, or MCP tools named
+    /// `mcp__<server>__<tool>`. nil — no such line — keeps the helper's own
+    /// eight read tools, exactly as a skill without the line behaved before.
+    // FORK-PERSONALISATION: kỹ năng cấp công cụ cho trợ lý phụ (owner, 2026-12-10)
+    public var tools: [String]?
 
     public init(
         name: String,
@@ -56,6 +62,7 @@ public struct SkillDocument: Sendable, Hashable {
         audience: SkillAudience = .everyProject,
         isEnabled: Bool = true,
         context: SkillContext = .inline,
+        tools: [String]? = nil,
     ) {
         self.name = name
         self.description = description
@@ -67,6 +74,7 @@ public struct SkillDocument: Sendable, Hashable {
         self.audience = audience
         self.isEnabled = isEnabled
         self.context = context
+        self.tools = tools
     }
 }
 
@@ -131,6 +139,8 @@ public enum SkillCatalog {
                 location: location(of: skill.path, in: userRoot),
                 isEnabled: !disabled.contains(skill.name),
                 context: context(ofSkillFileAt: skill.path),
+                // FORK-PERSONALISATION: kỹ năng cấp công cụ cho trợ lý phụ (owner, 2026-12-10)
+                tools: tools(ofSkillFileAt: skill.path),
             ))
         }
         return (skills, diagnostics)
@@ -168,34 +178,85 @@ public enum SkillCatalog {
     }
 
     static func context(inFrontmatterOf content: String) -> SkillContext {
+        guard let value = values(of: "context", inFrontmatterOf: content).first else { return .inline }
+        return SkillContext(rawValue: value.lowercased()) ?? .inline
+    }
+
+    // FORK-PERSONALISATION: kỹ năng cấp công cụ cho trợ lý phụ (owner, 2026-12-10)
+    /// A file skill's `tools:` frontmatter, read from its `SKILL.md`.
+    static func tools(ofSkillFileAt path: String) -> [String]? {
+        guard let raw = try? String(contentsOfFile: path, encoding: .utf8) else { return nil }
+        return tools(inFrontmatterOf: raw)
+    }
+
+    /// A file skill's `tools:` frontmatter, read the way `context:` is: the
+    /// tools its read-only helper may hold — one, or several — as
+    /// `tools: file_grep` or `tools: [file_grep, mcp__notes__search]`, each
+    /// named as the agent calls it (the code's own spelling, `fileGrep`, reads
+    /// the same). nil — the line missing, or no name in it — keeps the
+    /// helper's own eight read tools, exactly as a file with no such line
+    /// behaved before. A name is taken as it is written; which of them the
+    /// helper may really hold is `SubAgent.Grant`'s to decide, never this
+    /// reader's.
+    static func tools(inFrontmatterOf content: String) -> [String]? {
+        guard let raw = values(of: "tools", inFrontmatterOf: content).first else { return nil }
+        var body = raw
+        if body.hasPrefix("[") { body = String(body.dropFirst()) }
+        if body.hasSuffix("]") { body = String(body.dropLast()) }
+        let names = body.split(separator: ",").compactMap { item -> String? in
+            let name = unquoted(item.trimmingCharacters(in: .whitespaces))
+            return name.isEmpty ? nil : name
+        }
+        return names.isEmpty ? nil : names
+    }
+
+    /// Every value a `key:` line carries in a skill file's frontmatter, a
+    /// surrounding pair of quotes dropped. A file with no frontmatter answers
+    /// none. The one place `context:` and `tools:` are read from.
+    private static func values(of key: String, inFrontmatterOf content: String) -> [String] {
+        guard let lines = frontmatter(of: content) else { return [] }
+        var values: [String] = []
+        for rawLine in lines {
+            let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty || trimmed.hasPrefix("#") { continue }
+            guard let colon = rawLine.firstIndex(of: ":") else { continue }
+            guard String(rawLine[..<colon]).trimmingCharacters(in: .whitespaces) == key else { continue }
+            let value = String(rawLine[rawLine.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
+            values.append(unquoted(value))
+        }
+        return values
+    }
+
+    /// The lines between a skill file's first `---` pair, or none when it has
+    /// no frontmatter: kwwk reads that block as flat `key: value` pairs, and
+    /// so does the catalogue.
+    private static func frontmatter(of content: String) -> [String]? {
         let normalized = content
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
-        guard normalized.hasPrefix("---") else { return .inline }
+        guard normalized.hasPrefix("---") else { return nil }
         let afterFence = normalized.index(normalized.startIndex, offsetBy: 3)
         guard let closing = normalized.range(of: "\n---", range: afterFence ..< normalized.endIndex) else {
-            return .inline
+            return nil
         }
         var start = afterFence
         if start < closing.lowerBound, normalized[start] == "\n" {
             start = normalized.index(after: start)
         }
-        for rawLine in normalized[start ..< closing.lowerBound].split(separator: "\n", omittingEmptySubsequences: false) {
-            let line = String(rawLine)
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.isEmpty || trimmed.hasPrefix("#") { continue }
-            guard let colon = line.firstIndex(of: ":") else { continue }
-            let key = String(line[..<colon]).trimmingCharacters(in: .whitespaces)
-            guard key == "context" else { continue }
-            var value = String(line[line.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
-            if value.count >= 2, (value.hasPrefix("\"") && value.hasSuffix("\""))
-                || (value.hasPrefix("'") && value.hasSuffix("'"))
-            {
-                value = String(value.dropFirst().dropLast())
-            }
-            return SkillContext(rawValue: value.lowercased()) ?? .inline
+        return normalized[start ..< closing.lowerBound]
+            .split(separator: "\n", omittingEmptySubsequences: false)
+            .map(String.init)
+    }
+
+    /// A frontmatter value without a surrounding pair of quotes, if it carries
+    /// one: `context: "fork"` and `context: fork` read the same.
+    private static func unquoted(_ value: String) -> String {
+        guard value.count >= 2, (value.hasPrefix("\"") && value.hasSuffix("\""))
+            || (value.hasPrefix("'") && value.hasSuffix("'"))
+        else {
+            return value
         }
-        return .inline
+        return String(value.dropFirst().dropLast())
     }
 
     /// The skills section of the prompt, listing only the skills that are

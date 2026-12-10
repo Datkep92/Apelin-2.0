@@ -40,6 +40,9 @@ final class ComputerLink {
     /// Việc máy tính nhờ app làm, mới nhất ở cuối.
     private(set) var inbound: [String] = []
 
+    /// Id khung yêu cầu của việc dài đang chạy, để giao diện huỷ được.
+    private(set) var runningJob: String?
+
     var onChange: (() -> Void)?
     var onInbound: ((String) -> Void)?
 
@@ -162,7 +165,16 @@ final class ComputerLink {
     }
 
     func runLongJob(_ command: String, output: @escaping (String) -> Void) async throws -> Int {
-        try await channel.run("job", command: command, timeout: 24 * 3600, onOutput: output)
+        let id = UUID().uuidString
+        runningJob = id
+        defer { if runningJob == id { runningJob = nil } }
+        return try await channel.run("job", id: id, command: command, timeout: 24 * 3600, onOutput: output)
+    }
+
+    /// Huỷ việc dài đang chạy. Máy tính trả lời cùng id, nên `runLongJob` kết thúc.
+    func cancelJob() {
+        guard let id = runningJob else { return }
+        Task { try? await channel.cancel(id) }
     }
 
     func list(_ path: String) async throws -> [RemoteEntry] {
