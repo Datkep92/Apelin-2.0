@@ -2,11 +2,14 @@ import AlertController
 import ApelinProtocol
 import UIKit
 
+// FORK-PERSONALISATION: đặt tên riêng cho từng khoá (owner, 2026-12-10)
+
 /// Settings ▸ Model Providers ▸ one configuration: the keys saved at its Base
 /// URL, and the way to add another. Everything here belongs to that one
-/// address — its keys share the enabled models — so a new key needs only its
-/// secret typed in. The name and the address are the group's, not a key's, so
-/// renaming or removing them reaches every key at once.
+/// address — its keys share the enabled models — and a key may carry a name of
+/// its own to be told from its siblings. The name and the address the group
+/// shows are the group's, not a key's, so renaming or removing them reaches
+/// every key at once.
 final class ConfigurationKeysController: TableController {
     private enum Section: Hashable {
         case keys
@@ -247,21 +250,72 @@ final class ConfigurationKeysController: TableController {
         guard let id = AgentProfileID.make(for: configuration.provider),
               let listed = accounts.first(where: { $0.provider == configuration.provider })
         else { return }
-        let account = configuration.newAccount(
-            id: id,
-            method: listed.method,
-            alternativeMethods: listed.alternativeMethods,
-        )
-        let page = ProviderLoginController(
-            account: account,
-            seedValues: [AgentSignInField.baseURL.rawValue: configuration.baseURL],
-        )
-        page.onFinish = { [weak self] in
-            self?.onChanged()
-            self?.refresh()
+        askForKeyName { [weak self] name in
+            guard let self else { return }
+            let account = configuration.newAccount(
+                id: id,
+                method: listed.method,
+                alternativeMethods: listed.alternativeMethods,
+            )
+            let page = ProviderLoginController(
+                account: account,
+                preferredProfileName: name,
+                seedValues: [AgentSignInField.baseURL.rawValue: configuration.baseURL],
+            )
+            page.onFinish = { [weak self] in
+                self?.onChanged()
+                self?.refresh()
+            }
+            page.isModalInPresentation = true
+            presentPageAsFormSheet(page)
         }
-        page.isModalInPresentation = true
-        presentPageAsFormSheet(page)
+    }
+
+    /// The name of the key about to be added, asked before its secret.
+    ///
+    /// Two keys at one address sign in the same way, so the name is what tells
+    /// them apart here and in the model picker. The field starts with the name
+    /// the group shows and is kept with the key's own credential, which
+    /// `AgentAccount.name` reads back. Left as it is, the key carries no name
+    /// of its own and shows the group's, exactly as every key did before; a key
+    /// saved without one can be named later from its page.
+    private func askForKeyName(_ use: @escaping (String?) -> Void) {
+        let currentTitle = configuration.title(keys: keys)
+        let alert = UIAlertController(
+            title: String(localized: "Name This Key"),
+            message: String(
+                localized: "Name this key so it can be told from the others saved at this address. Clearing the name keeps the configuration’s name.",
+            ),
+            preferredStyle: .alert,
+        )
+        alert.addTextField { field in
+            field.text = currentTitle
+            field.placeholder = String(localized: "Name")
+            field.autocapitalizationType = .words
+        }
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: String(localized: "Continue"), style: .default) { [alert, weak self] _ in
+            guard let self else { return }
+            let typed = alert.textFields?.first?.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            // Empty means "no name of its own"; a name over the length the
+            // field accepts is refused rather than silently cut.
+            guard typed.isEmpty || (typed.count <= 120 && !typed.contains(where: \.isNewline))
+            else {
+                presentNotice(title: "Invalid Name", message: "Up to 120 characters.")
+                return
+            }
+            let name = typed.isEmpty || typed == currentTitle ? nil : typed
+            // Without a record of its own the group takes its name from the
+            // first key saved under it (`ModelConfiguration.title(keys:)`), so
+            // a key named here would rename the group it was added to. The
+            // group's own name is written down first, as `+ Configuration`
+            // writes it.
+            if name != nil, PendingConfigurations.name(for: configuration.storageID) == nil {
+                PendingConfigurations.save(currentTitle, baseURL: configuration.baseURL, for: configuration.storageID)
+            }
+            use(name)
+        })
+        present(alert, animated: true)
     }
 
     /// Editing a key already signed in reuses the secret the sign-in page

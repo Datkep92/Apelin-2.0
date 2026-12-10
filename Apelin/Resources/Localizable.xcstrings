@@ -1,6 +1,172 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Name This Key": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name This Key"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سمِّ هذا المفتاح"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diesen Schlüssel benennen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ponle nombre a esta clave"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nommer cette clé"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Assegna un nome a questa chiave"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キーに名前を付ける"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "키 이름 지정"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nomeie esta chave"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Имя для ключа"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đặt tên cho khoá"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "给密钥命名"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "給密鑰命名"
+          }
+        }
+      }
+    },
+    "Name this key so it can be told from the others saved at this address. Clearing the name keeps the configuration’s name.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name this key so it can be told from the others saved at this address. Clearing the name keeps the configuration’s name."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سمِّ هذا المفتاح لتمييزه عن غيره المحفوظ على هذا العنوان. مسح الاسم يُبقي اسم الإعداد."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Benenne diesen Schlüssel, damit er von den anderen an dieser Adresse zu unterscheiden ist. Ein geleerter Name behält den Namen der Konfiguration."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ponle nombre a esta clave para distinguirla de las otras guardadas en esta dirección. Si borras el nombre, se mantiene el de la configuración."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nommez cette clé pour la distinguer des autres enregistrées à cette adresse. Effacer le nom conserve celui de la configuration."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dai un nome a questa chiave per distinguerla dalle altre salvate a questo indirizzo. Cancellando il nome resta quello della configurazione."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このアドレスに保存された他のキーと区別できるよう、キーに名前を付けます。名前を消すと構成の名前が使われます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 주소에 저장된 다른 키와 구별되도록 키 이름을 지정하십시오. 이름을 지우면 구성의 이름이 유지됩니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dê um nome a esta chave para diferenciá-la das outras salvas neste endereço. Apagar o nome mantém o da configuração."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дайте этому ключу имя, чтобы отличать его от других, сохранённых по этому адресу. Если очистить имя, останется имя конфигурации."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đặt tên cho khoá này để phân biệt với các khoá khác cùng địa chỉ. Xoá tên thì giữ tên của cấu hình."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "给这个密钥起个名字，以便与同一地址上保存的其他密钥区分开。清空名字则沿用配置的名称。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "給這個密鑰起個名字，以便與同一地址上保存的其他密鑰區分開。清空名字則沿用配置的名稱。"
+          }
+        }
+      }
+    },
     "Name the Server": {
       "extractionState": "manual",
       "localizations": {
