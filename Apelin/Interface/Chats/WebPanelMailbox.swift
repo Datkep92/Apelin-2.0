@@ -86,7 +86,7 @@ final class WebPanelMailbox {
     private func restartWatch() {
         source?.cancel()
         source = nil
-        let descriptor = open(folder.path, O_EVTONLY | O_NOFOLLOW | O_CLOEXEC)
+        let descriptor = Darwin.open(folder.path, O_EVTONLY | O_NOFOLLOW | O_CLOEXEC)
         guard descriptor >= 0 else { return }
         let source = DispatchSource.makeFileSystemObjectSource(
             fileDescriptor: descriptor,
@@ -94,7 +94,7 @@ final class WebPanelMailbox {
             queue: .main,
         )
         source.setEventHandler { [weak self] in self?.schedule() }
-        source.setCancelHandler { close(descriptor) }
+        source.setCancelHandler { Darwin.close(descriptor) }
         self.source = source
         source.resume()
     }

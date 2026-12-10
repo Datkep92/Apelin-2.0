@@ -377,7 +377,7 @@ final class ChatWebBlockCard: UIView {
             throw WebPanelError.javascript("The page answered something this block cannot read.")
         }
         let everything = Self.elements(in: object)
-        let cap = max(1, max)
+        let cap = Swift.max(1, max)
         let shown = Array(everything.prefix(cap))
         return WebPanelPage(
             url: object["url"] as? String ?? "",
@@ -400,7 +400,7 @@ final class ChatWebBlockCard: UIView {
             )
             return haystack.contains(needle)
         }
-        return Array(found.prefix(max(1, max)))
+        return Array(found.prefix(Swift.max(1, max)))
     }
 
     /// Taps the element numbered `element`, then answers where the page is.
