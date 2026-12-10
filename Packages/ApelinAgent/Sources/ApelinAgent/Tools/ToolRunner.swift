@@ -50,6 +50,12 @@ actor ToolRunner {
     func setImageCredential(_ credential: ImageGeneration.Credential?) {
         imageGeneration.credential = credential
     }
+    // FORK-PERSONALISATION: trợ lý phụ đọc hộ apelin_explore (owner, 2026-12-10)
+    /// Wires the read-only helper once the session's own agent exists, since
+    /// the helper reuses its model and stream wiring.
+    func setSubAgent(_ host: SubAgent.Host?) {
+        subAgent = host
+    }
     /// The agent tool extensions' sessions, opened as their tools are called.
     let toolExtensions: ToolExtensionSessions
     private var notices = UserNotices()
@@ -61,6 +67,11 @@ actor ToolRunner {
     /// The session's to-do list, written by `todo_update`: the work that
     /// outlives the turn, kept apart from the plan above.
     let todos: SessionTodo?
+    // FORK-PERSONALISATION: trợ lý phụ đọc hộ apelin_explore (owner, 2026-12-10)
+    /// The read-only helper (`apelin_explore`): how a nested agent is built
+    /// with this session's model. The session wires it after the agent exists;
+    /// nil where it cannot be started.
+    var subAgent: SubAgent.Host?
 
     init(
         sessionID: String,
@@ -76,6 +87,8 @@ actor ToolRunner {
         record: (@Sendable (AgentSessionEvent) async throws -> Void)? = nil,
         plan: SessionPlan? = nil,
         todos: SessionTodo? = nil,
+        // FORK-PERSONALISATION: trợ lý phụ đọc hộ apelin_explore (owner, 2026-12-10)
+        subAgent: SubAgent.Host? = nil,
         webFetch: WebFetch = .shared,
         httpRequest: HTTPRequest = .shared,
         webSearch: WebSearch = .shared,
@@ -97,6 +110,8 @@ actor ToolRunner {
         self.record = record
         self.plan = plan
         self.todos = todos
+        // FORK-PERSONALISATION: trợ lý phụ đọc hộ apelin_explore (owner, 2026-12-10)
+        self.subAgent = subAgent
         self.webFetch = webFetch
         self.httpRequest = httpRequest
         self.webSearch = webSearch
@@ -524,6 +539,41 @@ actor ToolRunner {
             )
         }
         switch name {
+        // FORK-PERSONALISATION: trợ lý phụ đọc hộ apelin_explore (owner, 2026-12-10)
+        case .explore:
+            // A nested, read-only loop: a second agent with its own small
+            // message list and its own prompt, offered only the read tools.
+            // Its calls run at the `execute` level, under the reading preset,
+            // so nothing it reads reaches this session's plan or event log;
+            // only the block it answers comes back through the tool result.
+            guard let subAgent else {
+                throw ToolDeniedError(message: "apelin_explore is unavailable in this session.")
+            }
+            let task = try arguments.requireString("task").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !task.isEmpty else {
+                throw ToolArgumentError("task is empty: say what the helper should read and answer")
+            }
+            let paths = arguments.argStrings("paths") ?? []
+            let steps = min(SubAgent.maximumStepsLimit, max(1, arguments.argInt("max_steps") ?? SubAgent.maximumStepsDefault))
+            let tools = SubAgent.tools(SubAgent.allowedToolNames) { name, toolArguments in
+                try await self.execute(
+                    name,
+                    arguments: toolArguments,
+                    facts: InvocationFacts(tool: .local(name)),
+                    context: context,
+                    cancellation: cancellation,
+                )
+            }
+            let outcome = try await SubAgent.run(
+                task: task,
+                paths: paths,
+                tools: tools,
+                maxSteps: steps,
+                host: subAgent,
+                cancellation: cancellation,
+            )
+            return text(outcome.text)
+
         case .memoryList, .memorySave, .memoryDelete:
             guard let memory else { throw ToolDeniedError(message: "Memory storage is unavailable.") }
             do {

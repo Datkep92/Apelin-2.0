@@ -27,6 +27,9 @@ class ComposerView: ComposerSectionView {
     let controlPanel = ComposerControlPanel()
     let modelBar = ComposerModelBar()
     private var currentDraft = ComposerDraft()
+    // FORK-PERSONALISATION: hoàn tác/làm lại ô soạn tin (owner, 2026-12-10)
+    /// The box's undo and redo, one timeline per conversation.
+    private let history = ComposerHistory()
 
     let shadowContainer = UIView()
     private var glassEffectView: UIVisualEffectView?
@@ -119,6 +122,7 @@ class ComposerView: ComposerSectionView {
             currentDraft.attachments.removeAll { $0.id == id }
             attachmentsBar.show(currentDraft.attachments)
             publishNewEditorStatus()
+            recordHistory()
         }
         attachmentsBar.onPreview = { [weak self] item in self?.delegate?.onComposerPreviewAttachment(item) }
 
@@ -301,6 +305,8 @@ class ComposerView: ComposerSectionView {
         inputEditor.endEditing(true)
         setNeedsLayout()
         publishNewEditorStatus()
+        history.enter(currentDraft.id, state: historySnapshot())
+        refreshHistoryButtons()
     }
 
     /// Shows another conversation's draft. The delegate is not told: the
@@ -313,6 +319,10 @@ class ComposerView: ComposerSectionView {
         inputEditor.hasAttachments = !draft.attachments.isEmpty
         controlPanel.close()
         inputEditor.set(text: draft.text)
+        // The conversation's own timeline: what it can undo now, and nothing
+        // of the conversation just left.
+        history.enter(draft.id, state: historySnapshot())
+        refreshHistoryButtons()
     }
 
     /// The keyboard up on the text, as a tap on it would bring it; not
@@ -327,6 +337,50 @@ class ComposerView: ComposerSectionView {
         attachmentsBar.show(currentDraft.attachments)
         inputEditor.hasAttachments = true
         publishNewEditorStatus()
+        recordHistory()
+    }
+
+    // FORK-PERSONALISATION: hoàn tác/làm lại ô soạn tin (owner, 2026-12-10)
+
+    /// The box now, as the undo timeline records it.
+    private func historySnapshot() -> ComposerHistory.Snapshot {
+        ComposerHistory.Snapshot(text: inputEditor.textView.text ?? "", attachments: currentDraft.attachments)
+    }
+
+    /// This change, on the conversation's timeline. Text and attachments
+    /// both: a keystroke, a paste, a removed file.
+    private func recordHistory() {
+        history.record(currentDraft.id, state: historySnapshot())
+        refreshHistoryButtons()
+    }
+
+    private func refreshHistoryButtons() {
+        inputEditor.updateHistoryButtons(canUndo: history.canUndo, canRedo: history.canRedo)
+    }
+
+    /// One step back: the text and the attachments as they stood. From the
+    /// icon on the band, and from ⌘Z.
+    func performUndo() {
+        guard let state = history.undo() else { return }
+        applyHistory(state)
+    }
+
+    /// One step forward again, after an undo. From the icon, and from ⇧⌘Z.
+    func performRedo() {
+        guard let state = history.redo() else { return }
+        applyHistory(state)
+    }
+
+    /// Puts the box back to a step of the timeline — text and attachments
+    /// together — and lets the conversation save it as the new draft.
+    private func applyHistory(_ state: ComposerHistory.Snapshot) {
+        currentDraft.attachments = state.attachments
+        attachmentsBar.show(state.attachments)
+        inputEditor.hasAttachments = !state.attachments.isEmpty
+        inputEditor.set(text: state.text)
+        // placeholder, slash suggestions and the saved draft keep up
+        onComposerInputTextChanged(text: state.text)
+        refreshHistoryButtons()
     }
 
     func submitValues() {
@@ -399,6 +453,16 @@ extension ComposerView: ComposerInputView.Delegate {
         if text.isEmpty {
             controlPanel.close()
         }
+        recordHistory()
+    }
+
+    // FORK-PERSONALISATION: hoàn tác/làm lại ô soạn tin (owner, 2026-12-10)
+    func onComposerInputUndoTapped() {
+        performUndo()
+    }
+
+    func onComposerInputRedoTapped() {
+        performRedo()
     }
 
     private func updateCommandSuggestions(for text: String) {
@@ -478,5 +542,8 @@ extension ComposerView: UITableViewDataSource, UITableViewDelegate {
         let pos = inputEditor.textView.endOfDocument
         inputEditor.textView.selectedTextRange = inputEditor.textView.textRange(from: pos, to: pos)
         publishNewEditorStatus()
+        // FORK-PERSONALISATION: hoàn tác/làm lại ô soạn tin (owner, 2026-12-10)
+        // A command put in from the list is undoable too.
+        recordHistory()
     }
 }

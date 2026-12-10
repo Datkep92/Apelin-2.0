@@ -88,6 +88,17 @@ extension ToolRunner {
             let removal = try await removalToAsk(arguments)
             facts.installationID = removal.installationID
             facts.removedPackage = removal.listed
+        // FORK-PERSONALISATION: trợ lý phụ đọc hộ apelin_explore (owner, 2026-12-10)
+        case .explore:
+            // An empty task would ask the helper nothing useful; and the
+            // paths it is told to stay inside are checked as the read tools'
+            // paths are, before anyone is asked.
+            let task = try arguments.requireString("task").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !task.isEmpty else {
+                throw ToolArgumentError("task is empty: say what the read-only helper should read and answer")
+            }
+            let checks = (arguments.argStrings("paths") ?? []).map { path in check { _ = try root.resolveExisting(path) } }
+            if let outside = checks.first(where: { $0 != .inside }) { facts.pathCheck = outside }
         case .webFetch:
             // An address that would never be fetched is refused before
             // anyone is asked about it.

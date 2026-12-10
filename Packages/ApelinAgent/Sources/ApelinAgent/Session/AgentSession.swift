@@ -3,7 +3,6 @@ import ApelinProtocol
 import Foundation
 import KWWKAgent
 import KWWKAI
-import KWWKMCP
 
 /// One agent session: the core of an `apelin-agent` process.
 ///
@@ -22,7 +21,7 @@ public actor AgentSession {
     private let agent: Agent
     private let gate: ApprovalGate
     private let runner: ToolRunner
-    private let mcpManager: MCPManager?
+    private let mcp: MCPConnection
     private let mcpTools: [AgentTool]
     /// The agent tool extensions whose tools the agent has now.
     private var toolExtensions: ToolExtensionOffer
@@ -212,7 +211,8 @@ public actor AgentSession {
             // FORK-PERSONALISATION: hook vòng đời công cụ (owner, 09/12/2026)
             hooks: ToolHooks(dataRoot: configuration.dataRoot, installRoot: configuration.installRoot),
         )
-        let (mcpManager, mcpTools) = await MCPBridge.connect(configuration.mcpServers)
+        let mcp = await MCPBridge.connect(configuration.mcpServers)
+        let mcpTools = mcp.tools
         let toolExtensions = ToolExtensionOffer.read(
             installRoot: configuration.installRoot,
             policy: configuration.toolExtensionPolicy,
@@ -270,7 +270,7 @@ public actor AgentSession {
         self.runner = runner
         self.plan = plan
         self.todos = todos
-        self.mcpManager = mcpManager
+        self.mcp = mcp
         self.mcpTools = mcpTools
         self.toolExtensions = toolExtensions
         // read in the log's opening pass, so the log is not read again
@@ -283,6 +283,13 @@ public actor AgentSession {
             await self?.handle(event)
         }
         unsubscribe = subscription
+        // FORK-PERSONALISATION: trợ lý phụ đọc hộ apelin_explore (owner, 2026-12-10)
+        // The read-only helper reuses this session's model and stream wiring:
+        // the session builds the nested agent when a call asks for one. Set
+        // after the agent exists, since it reads the agent's current model.
+        await runner.setSubAgent(SubAgent.Host(makeAgent: { [weak self] instructions, tools, maxTurns in
+            await self?.makeExploreAgent(instructions: instructions, tools: tools, maxTurns: maxTurns)
+        }))
         // FORK-PERSONALISATION: hook vòng đời công cụ (owner, 09/12/2026)
         // The session is open: its `sessionStart` hooks run now.
         await fireLifecycleHook(.sessionStart)
@@ -360,6 +367,35 @@ public actor AgentSession {
     }
 
     // MARK: - Control
+
+    // FORK-PERSONALISATION: trợ lý phụ đọc hộ apelin_explore (owner, 2026-12-10)
+    /// The nested agent `apelin_explore` runs on: its own message list and its
+    /// own minimal prompt (never this session's system prompt), this session's
+    /// current model, the same stream and credential wiring, and no compaction
+    /// or idle timers. `maxTurns` bounds the steps it may take.
+    private func makeExploreAgent(instructions: String, tools: [AgentTool], maxTurns: Int) -> Agent {
+        let model = agent.state.model
+        return Agent(options: AgentOptions(
+            initialState: AgentInitialState(
+                systemPrompt: instructions,
+                model: model,
+                thinkingLevel: .off,
+                tools: tools,
+                messages: [],
+            ),
+            streamFn: NetworkRecovery.stream(path: configuration.network, inner: { model, context, options in
+                var context = context
+                AgentSession.normalizeReasoningContext(for: model, in: &context)
+                return try await KWWKAI.stream(model: model, context: context, options: options)
+            }) {},
+            toolExecution: .sequential,
+            sessionId: "explore-" + UUID().uuidString,
+            cwd: workspace.path,
+            maxTurns: maxTurns,
+            autoCompact: nil,
+            authResolver: agent.authResolver,
+        ))
+    }
 
     /// Each prompt carries the app's current setting, including an existing
     /// session. The model reads it in the next message's `<system-state>`;
@@ -1100,7 +1136,7 @@ public actor AgentSession {
         await waitForIdle()
         unsubscribe?()
         unsubscribe = nil
-        await mcpManager?.shutdown()
+        await mcp.shutdown()
         await runner.closeToolExtensions()
         // FORK-PERSONALISATION: hook vòng đời công cụ (owner, 09/12/2026)
         // The session is closing: its `sessionEnd` hooks run now.

@@ -85,7 +85,12 @@ public extension AgentToolName {
              .packageList, .packageConfirmLoaded, .logRead, .crashList, .crashRead, .crashSymbolicate,
              .screenCapture, .screenReadTree, .memoryList, .skillList, .skillRead, .projectCheckDistribution,
              .templateList, .projectList, .gitStatus, .gitDiff, .gitReadSettings,
-             .conversationList, .conversationRead, .toolchainList, .sdkList, .webFetch, .httpRequest, .webSearch, .generateImage, .runJavaScript, .feedbackRead:
+             .conversationList, .conversationRead, .toolchainList, .sdkList, .webFetch, .httpRequest, .webSearch, .generateImage, .runJavaScript, .feedbackRead,
+             // FORK-PERSONALISATION: trợ lý phụ đọc hộ apelin_explore (owner, 2026-12-10)
+             // It reads the project as the read tools do and changes nothing,
+             // so it takes the read preset and asks for no card; it is not a
+             // sensitive read, since it opens no screen and reaches no page.
+             .explore:
             .readOnly
         // A push publishes commits with the user's credential; the author and
         // the credentials are the device's, for every project. A toolchain
@@ -138,6 +143,8 @@ public extension AgentToolName {
         case .fileList: "List a project folder, or by absolute path a folder of Apelin's development extensions or the registered SDKs."
         case .fileGrep: "Search project files with a regular expression, or by absolute path those of Apelin's development extensions or the registered SDKs."
         case .fileFind: "Find project files whose names match a glob, or by absolute path those of Apelin's development extensions or the registered SDKs."
+        // FORK-PERSONALISATION: trợ lý phụ đọc hộ apelin_explore (owner, 2026-12-10)
+        case .explore: "Hand a heavy reading task to a read-only helper that runs in its own small context and returns one short block — a summary and a few evidence lines (`path:line — what is there`) — instead of the text it read. Use it when answering would mean pulling a lot of a project, an SDK or the repository's history into this conversation, and reading it here would crowd the chat out. The helper has only the read tools (file_read, file_list, file_grep, file_find, apelin_sdk_read_header, apelin_sdk_analyze_framework, git_status, git_diff): it never runs a command, never changes a file, and nothing it reads is written to this session's plan or log — only its answer comes back. Give it `task` (what to find out and answer), optionally `paths` (the folders or files to stay inside) and `max_steps` (at most \(SubAgent.maximumStepsLimit) steps, default \(SubAgent.maximumStepsDefault)). The answer is cut at \(SubAgent.maximumResultBytes / 1024) KB; over that it says so in `truncated`. Its answer is a reading, not proof: check anything it points at with the tool named there before you rely on it."
         case .fileShow: "Show project files to the user in this conversation: images in an album, other files (a PDF, a log, a text file) as cards, each opening in Quick Look. Use it when the user wants to see a file; a path or a file: link in your reply opens nothing. Each file is copied as it is now, at most \(FileShow.maximumFiles) at a time and \(AgentSession.maximumAttachmentBytes >> 20) MB each. You are told what was shown, not what the files contain."
         case .fileRevert: "Restore a project file to a copy a write kept: the step back from a change that broke something. Without backup, the newest copy of that file; file_backups lists them. The file as it is now is copied first, so a revert is itself a step back, and the result names the file's sha256."
         case .fileBackups: "List the copies kept of one project file, newest first: what file_revert would reach. A copy is kept each time file_write or file_edit replaces the file, the newest \(FileBackups.limit) across the project, beside the project never inside it."
@@ -593,6 +600,17 @@ public extension AgentToolName {
                 "path": Schema.string("Folder to search, relative to the project root, or an absolute path inside the development extensions or SDKs folder # Environment names."),
                 "max_results": Schema.integer("Maximum paths. Default 200."),
             ], required: ["pattern"])
+        // FORK-PERSONALISATION: trợ lý phụ đọc hộ apelin_explore (owner, 2026-12-10)
+        case .explore:
+            Schema.object([
+                "task": Schema.string("What the helper should find out and answer, in plain words, in the user's language. It reads and answers once; it cannot write, run anything or ask about a path outside paths."),
+                "paths": .object([
+                    "type": "array",
+                    "items": .object(["type": "string"]),
+                    "description": "Folders or files (relative to the project root) the helper should stay inside. Optional; omit to let it search the whole project.",
+                ]),
+                "max_steps": Schema.integer("How many steps the helper may take before it must answer, 1 to \(SubAgent.maximumStepsLimit). Default \(SubAgent.maximumStepsDefault)."),
+            ], required: ["task"])
         case .shellRun:
             Schema.object([
                 "argv": .object([

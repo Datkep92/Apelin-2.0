@@ -20,6 +20,9 @@ class ComposerInputView: ComposerSectionView {
     let placeholderLabel = UILabel()
     let moreButton = ComposerIconButton(iconName: "ComposerMore", label: String(localized: "More"))
     let sendButton = ComposerIconButton(iconName: "ComposerSend", label: String(localized: "Send"))
+    // FORK-PERSONALISATION: hoàn tác/làm lại ô soạn tin (owner, 2026-12-10)
+    let undoButton = ComposerIconButton(symbolName: "arrow.uturn.backward", label: String(localized: "Undo"))
+    let redoButton = ComposerIconButton(symbolName: "arrow.uturn.forward", label: String(localized: "Redo"))
 
     let inset: UIEdgeInsets = .init(top: 10, left: 10, bottom: 10, right: 10)
     let iconSpacing: CGFloat = 10
@@ -51,6 +54,21 @@ class ComposerInputView: ComposerSectionView {
     func showPanelState(_ open: Bool) {
         moreButton.change(iconName: open ? "ComposerClose" : "ComposerMore")
         moreButton.accessibilityLabel = open ? String(localized: "Close") : String(localized: "More")
+    }
+
+    // FORK-PERSONALISATION: hoàn tác/làm lại ô soạn tin (owner, 2026-12-10)
+    /// Whether there is a step to undo or redo in this conversation: the two
+    /// icons show only while they can do something.
+    private(set) var canUndo = false
+    private(set) var canRedo = false
+
+    /// What the conversation's timeline holds now. Redraws the band when the
+    /// undo or redo icon comes or goes, and does nothing when neither did.
+    func updateHistoryButtons(canUndo: Bool, canRedo: Bool) {
+        guard self.canUndo != canUndo || self.canRedo != canRedo else { return }
+        self.canUndo = canUndo
+        self.canRedo = canRedo
+        switchToRequiredStatus()
     }
 
     deinit {
@@ -107,6 +125,13 @@ class ComposerInputView: ComposerSectionView {
         textView.onImagePasted = { [weak self] image in
             self?.delegate?.onComposerInputPastingImage(image: image)
         }
+        // FORK-PERSONALISATION: hoàn tác/làm lại ô soạn tin (owner, 2026-12-10)
+        textView.onUndo = { [weak self] in
+            self?.delegate?.onComposerInputUndoTapped()
+        }
+        textView.onRedo = { [weak self] in
+            self?.delegate?.onComposerInputRedoTapped()
+        }
         elementClipper.addSubview(textView)
         let placeholder = String(localized: "Ask anything")
         placeholderLabel.text = placeholder
@@ -124,6 +149,16 @@ class ComposerInputView: ComposerSectionView {
             self?.delegate?.onComposerInputSubmitButtonTapped()
         }
         elementClipper.addSubview(sendButton)
+
+        // FORK-PERSONALISATION: hoàn tác/làm lại ô soạn tin (owner, 2026-12-10)
+        undoButton.tapAction = { [weak self] in
+            self?.delegate?.onComposerInputUndoTapped()
+        }
+        redoButton.tapAction = { [weak self] in
+            self?.delegate?.onComposerInputRedoTapped()
+        }
+        elementClipper.addSubview(undoButton)
+        elementClipper.addSubview(redoButton)
 
         // the icons and the rest of the band share a height of 30;
         // the band is max(30, textHeight) plus the insets
@@ -155,7 +190,9 @@ class ComposerInputView: ComposerSectionView {
         }
         // laid out left to right; right to left the camera is on the right
         // and More and Send on the left, as the placeholder reads
-        elementClipper.mirrorForLayoutDirection([cameraButton, textView, placeholderLabel, moreButton, sendButton])
+        elementClipper.mirrorForLayoutDirection(
+            [cameraButton, textView, placeholderLabel, moreButton, sendButton, undoButton, redoButton],
+        )
 
         updatePlaceholderAlpha()
     }

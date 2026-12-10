@@ -18,6 +18,13 @@ public enum AgentToolName: String, Sendable, Hashable, Codable, CaseIterable {
     case fileGrep = "file_grep"
     case fileFind = "file_find"
     case fileShow = "file_show"
+    // FORK-PERSONALISATION: trợ lý phụ đọc hộ apelin_explore (owner, 2026-12-10)
+    /// A read-only helper for a heavy reading task: a second, nested agent
+    /// with its own message list and a minimal prompt of its own, offered
+    /// only the read tools, which reads and answers one short block with
+    /// evidence. Nothing it does is written to this session's plan or log,
+    /// and it never runs a command or changes a file.
+    case explore = "apelin_explore"
      /// The copies `file_write`, `file_edit` and `file_create` keep of what
      /// they replace: one write's rollback, and the list of what a file's
      /// rollback would reach.

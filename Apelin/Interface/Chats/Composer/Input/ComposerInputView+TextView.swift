@@ -19,16 +19,30 @@ extension ComposerInputView {
         }
 
         override var keyCommands: [UIKeyCommand]? {
-            [
+            // FORK-PERSONALISATION: hoàn tác/làm lại ô soạn tin (owner, 2026-12-10)
+            // ⌘Z and ⇧⌘Z take the box back and forward over text and
+            // attachments together, so they are the composer's own, not the
+            // text view's built-in undo of the text alone.
+            let undo = UIKeyCommand(input: "z", modifierFlags: .command, action: #selector(undoPressed))
+            let redo = UIKeyCommand(
+                input: "z", modifierFlags: [.command, .shift], action: #selector(redoPressed),
+            )
+            undo.wantsPriorityOverSystemBehavior = true
+            redo.wantsPriorityOverSystemBehavior = true
+            return [
                 UIKeyCommand(input: "\r", modifierFlags: .alternate, action: #selector(insertNewLine)),
                 UIKeyCommand(input: "\r", modifierFlags: [], action: #selector(returnPressed)),
                 UIKeyCommand(input: "\r", modifierFlags: .command, action: #selector(commandReturnPressed)),
+                undo,
+                redo,
             ]
         }
 
         var onReturnKeyPressed: () -> Void = {}
         var onCommandReturnKeyPressed: () -> Void = {}
         var onImagePasted: (UIImage) -> Void = { _ in }
+        var onUndo: () -> Void = {}
+        var onRedo: () -> Void = {}
 
         override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
             if action == #selector(paste(_:)) {
@@ -68,6 +82,15 @@ extension ComposerInputView {
 
         @objc private func commandReturnPressed() {
             onCommandReturnKeyPressed()
+        }
+
+        // FORK-PERSONALISATION: hoàn tác/làm lại ô soạn tin (owner, 2026-12-10)
+        @objc private func undoPressed() {
+            onUndo()
+        }
+
+        @objc private func redoPressed() {
+            onRedo()
         }
     }
 }

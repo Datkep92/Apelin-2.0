@@ -1,12 +1,21 @@
+import ApelinCore
 import UIKit
 
-/// The words a reader types on the chat page, looked for inside every
-/// conversation the runtime knows — in every project, not only the one open.
-/// The sidebar's search finds conversation names; this one finds what was
-/// said, and names where it was said.
+// FORK-PERSONALISATION: tìm toàn văn trong lịch sử các phiên đã lưu (owner, 2026-12-10)
+/// The words a reader types on the chat page, looked for in every session the
+/// device has saved — `~/Documents/wiki.qaq.apelin/sessions/` — in every
+/// project, whether or not the app still shows the session a row.
+///
+/// `SessionHistorySearch` reads the store off the main thread and hands one
+/// result over as it finds it, so a long history does not hold the whole list
+/// back to its last session, and a reading still running stops the moment the
+/// reader types on. Picking a result opens its session, taking a session the
+/// app has no row for in first (`ChatLinkTarget`).
 final class ChatContentSearchController: UITableViewController {
     private struct Result {
-        let summary: ChatSummary
+        let session: SessionHistorySearch.Session
+        let title: String
+        let project: String?
         let line: String
     }
 
@@ -17,6 +26,16 @@ final class ChatContentSearchController: UITableViewController {
     private var query = ""
     private var results: [Result] = []
     private var scan: Task<Void, Never>?
+    /// The reading reached its cap: what the list holds is the newest of more.
+    private var isCapped = false
+    /// A reading is under way: the page says so rather than looking empty
+    /// while the store is walked.
+    private var isScanning = false
+    /// A pick is being resolved: a second tap while it is must not open two.
+    private var isResolving = false
+    /// The app's own name for a session it holds a row for, by session id:
+    /// the name the reader gave, over the log's own title.
+    private var titles: [String: String] = [:]
 
     private lazy var searchController: UISearchController = {
         let controller = UISearchController(searchResultsController: nil)
@@ -55,7 +74,7 @@ final class ChatContentSearchController: UITableViewController {
         definesPresentationContext = true
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "hit")
         tableView.rowHeight = UITableView.automaticDimension
-        tableView.estimatedRowHeight = 64
+        tableView.estimatedRowHeight = 72
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -63,33 +82,58 @@ final class ChatContentSearchController: UITableViewController {
         searchController.searchBar.becomeFirstResponder()
     }
 
-    /// Reads one conversation at a time, so a finding joins the list as soon
-    /// as it is known rather than after every project's history is read. As in
-    /// the sidebar, the read waits for a pause and starts at two characters.
+    /// Reads the saved sessions, newest log first, and lets each one that holds
+    /// the words join the list as it is found: waiting for all of them would
+    /// hold a search back by every project's whole history. As in the sidebar,
+    /// the read waits for a pause and starts at two characters.
     private func search(for text: String) {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         query = words
         scan?.cancel()
         results = []
+        isCapped = false
+        titles = Self.titles(from: runtime)
+        isScanning = words.count >= 2
         refresh()
-        guard words.count >= 2 else { return }
-        let summaries = runtime.summaries.sorted { $0.lastInteraction > $1.lastInteraction }
+        guard isScanning else { return }
+        let root = DataFolder.app.sessions
+        let cap = SessionHistorySearch.resultCap
         scan = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 250_000_000)
-            guard let self, !Task.isCancelled else { return }
-            for summary in summaries {
-                guard !Task.isCancelled, self.query == words else { return }
-                guard let hit = await self.runtime.contentHit(words, in: summary.id) else { continue }
-                guard !Task.isCancelled, self.query == words else { return }
-                self.results.append(Result(summary: summary, line: hit.line))
-                self.refresh()
+            for await hit in SessionHistorySearch.stream(words, root: root, cap: cap) {
+                guard let self, !Task.isCancelled, self.query == words else { return }
+                self.append(hit)
             }
+            guard let self, !Task.isCancelled, self.query == words else { return }
+            self.isScanning = false
+            self.isCapped = self.results.count >= cap
+            self.refresh()
         }
     }
 
+    private func append(_ hit: SessionHistorySearch.Hit) {
+        let named = titles[hit.session.id] ?? (hit.title.isEmpty ? String(localized: "New Chat") : hit.title)
+        results.append(
+            Result(session: hit.session, title: named, project: hit.projectName, line: hit.line),
+        )
+        refresh()
+    }
+
     private func refresh() {
+        if !query.isEmpty, results.isEmpty {
+            emptyLabel.text = isScanning ? String(localized: "Searching…") : String(localized: "No Results")
+        }
         tableView.backgroundView = (query.isEmpty || !results.isEmpty) ? nil : emptyLabel
         tableView.reloadData()
+    }
+
+    /// The name the app shows for each session it holds a row for.
+    private static func titles(from runtime: ChatRuntime) -> [String: String] {
+        var map: [String: String] = [:]
+        for record in runtime.records.values {
+            guard let id = record.sessionID else { continue }
+            map[id] = record.summary.displayTitle
+        }
+        return map
     }
 }
 
@@ -109,27 +153,48 @@ extension ChatContentSearchController {
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "hit", for: indexPath)
         let result = results[indexPath.row]
+        let when = result.session.date.formatted(date: .abbreviated, time: .shortened)
         var content = UIListContentConfiguration.subtitleCell()
-        content.text = result.summary.displayTitle
+        content.text = result.title
         content.textProperties.numberOfLines = 1
-        content.secondaryText = [result.summary.projectName, result.line]
-            .compactMap { $0 }.joined(separator: " · ")
-        content.secondaryTextProperties.numberOfLines = 2
+        content.secondaryText = ([when, result.project].compactMap { $0 }.joined(separator: " · ")
+            + "\n" + result.line)
+        content.secondaryTextProperties.numberOfLines = 3
         cell.contentConfiguration = content
         // The cell labels itself: the subviews must not be read one by one.
         cell.isAccessibilityElement = true
-        cell.accessibilityLabel = [result.summary.displayTitle, result.summary.projectName]
+        cell.accessibilityLabel = result.title
+        cell.accessibilityValue = [when, result.project, result.line]
             .compactMap { $0 }.joined(separator: ", ")
-        cell.accessibilityValue = result.line
         return cell
+    }
+
+    override func tableView(_ tableView: UITableView, titleForFooterInSection _: Int) -> String? {
+        // Only when the reading stopped at its cap, so the reader knows the
+        // list is the newest of more rather than all of them.
+        isCapped ? String(localized: "Only the newest matches are shown.") : nil
     }
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        let summary = results[indexPath.row].summary
-        // Get out of the way first, so opening the conversation does not
-        // leave this page between the reader and the chat they picked.
-        navigationController?.popViewController(animated: false)
-        onPick?(summary)
+        guard !isResolving else { return }
+        isResolving = true
+        let id = results[indexPath.row].session.id
+        Task { [weak self] in
+            guard let self else { return }
+            defer { self.isResolving = false }
+            // A session the app has no row for is taken in first, in its own
+            // project; one that cannot be opened is said so and nothing moves.
+            guard let destination = await ChatLinkTarget.resolve(.conversation(id), in: runtime),
+                  case let .chat(summary) = destination
+            else {
+                ChatLinkTarget.reportUnresolved(.conversation(id))
+                return
+            }
+            // Get out of the way first, so opening the conversation does not
+            // leave this page between the reader and the chat they picked.
+            navigationController?.popViewController(animated: false)
+            onPick?(summary)
+        }
     }
 }

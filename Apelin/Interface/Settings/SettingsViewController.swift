@@ -19,6 +19,8 @@ final class SettingsViewController: TableController {
     private enum Row: Hashable {
         case modelProviders
         case permissionMode
+        // FORK-PERSONALISATION: hồ sơ cấu hình (owner, 2026-12-10)
+        case profiles
         case hooks
         case memories
         case skills
@@ -55,6 +57,8 @@ final class SettingsViewController: TableController {
             (section, rows(in: section).map { row in
                 let detail: String? = switch row {
                 case .permissionMode: AgentPermissions.title(for: AgentPermissions.mode)
+                // FORK-PERSONALISATION: hồ sơ cấu hình (owner, 2026-12-10)
+                case .profiles: AgentProfiles.selected?.displayName
                 case .hooks: hooksSummary
                 case .memories: memorySummary
                 default: nil
@@ -113,7 +117,7 @@ final class SettingsViewController: TableController {
 
     private func rows(in section: Section) -> [Row] {
         switch section {
-        case .agent: [.modelProviders, .permissionMode, .hooks, .memories, .skills, .commands, .configuration]
+        case .agent: [.modelProviders, .permissionMode, .profiles, .hooks, .memories, .skills, .commands, .configuration]
         case .environment: [.toolchain, .sdks, .templates]
         case .git: [.git]
         case .services: [.services, .gateway, .computers]
@@ -166,6 +170,8 @@ final class SettingsViewController: TableController {
             content.text = String(localized: "Model Providers")
         case .permissionMode:
             content.text = String(localized: "Permission Mode")
+        case .profiles:
+            content.text = String(localized: "Configuration Profiles")
         case .hooks:
             content.text = String(localized: "Tool Hooks")
         case .memories:
@@ -227,6 +233,7 @@ final class SettingsViewController: TableController {
         switch row {
         case .modelProviders: page = ModelProvidersController()
         case .permissionMode: page = PermissionModeController()
+        case .profiles: page = AgentProfilesController()
         case .hooks: page = HooksSettingsController()
         case .memories: page = MemoriesController()
         case .skills: page = SkillsController()

@@ -14,5 +14,8 @@ extension ComposerInputView {
         func onComposerInputTextChanged(text: String)
         func onComposerInputPastingLargeTextAsDocument(content: String)
         func onComposerInputPastingImage(image: UIImage)
+        // FORK-PERSONALISATION: hoàn tác/làm lại ô soạn tin (owner, 2026-12-10)
+        func onComposerInputUndoTapped()
+        func onComposerInputRedoTapped()
     }
 }

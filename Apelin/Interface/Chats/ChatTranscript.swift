@@ -688,6 +688,8 @@ struct ChatTranscript {
         case .feedbackSend: return String(localized: "Send feedback")
         case .feedbackRead: return String(localized: "Read a feedback issue")
         case .feedbackEdit: return String(localized: "Edit a feedback issue")
+        // FORK-PERSONALISATION: trợ lý phụ đọc hộ apelin_explore (owner, 2026-12-10)
+        case .explore: return String(localized: "Search files")
         case .toolchainList: return String(localized: "List toolchains")
         case .sdkList: return String(localized: "List SDKs")
         case .toolchainSetup: return String(localized: "Set up a toolchain")

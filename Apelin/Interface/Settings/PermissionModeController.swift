@@ -157,6 +157,8 @@ final class PermissionModeController: TableController {
 
     private func save(_ mode: ApprovalMode) {
         AgentPermissions.mode = mode
+        // A profile's own arrangement no longer stands; the selection goes.
+        AgentProfiles.clearSelectionIfDiverged()
         updateRows()
     }
 
@@ -168,11 +170,13 @@ final class PermissionModeController: TableController {
     // FORK-PERSONALISATION: chế độ tự nhận sửa tệp và chỉ bàn (owner, 09/12/2026)
     @objc private func autoAcceptFileEditsChanged(_ toggle: UISwitch) {
         AgentPermissions.autoAcceptFileEdits = toggle.isOn
+        AgentProfiles.clearSelectionIfDiverged()
         updateRows()
     }
 
     @objc private func proposeOnlyChanged(_ toggle: UISwitch) {
         AgentPermissions.proposeOnly = toggle.isOn
+        AgentProfiles.clearSelectionIfDiverged()
         updateRows()
     }
 }

@@ -610,6 +610,8 @@ public struct ApprovalPolicy: Sendable, Hashable {
              .screenCapture, .screenReadTree, .memoryList, .skillList, .skillRead, .projectCheckDistribution,
              .templateList, .projectList, .gitStatus, .gitDiff, .gitReadSettings,
              .conversationList, .conversationRead, .toolchainList, .sdkList, .webFetch, .httpRequest, .webSearch, .runJavaScript, .feedbackRead,
+             // FORK-PERSONALISATION: trợ lý phụ đọc hộ apelin_explore (owner, 2026-12-10)
+             .explore,
              .generateImage:
             if presets.readTools.contains(tool) {
                 return .allow(.preset(tool.rawValue))

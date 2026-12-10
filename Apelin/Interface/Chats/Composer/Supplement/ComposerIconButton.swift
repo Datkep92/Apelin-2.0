@@ -36,6 +36,15 @@ class ComposerIconButton: UIButton {
         accessibilityLabel = label
     }
 
+    // FORK-PERSONALISATION: hoàn tác/làm lại ô soạn tin (owner, 2026-12-10)
+    /// An icon from the system's own set, for the undo and redo buttons,
+    /// which have no art of their own in the catalogue.
+    required convenience init(symbolName: String, label: String) {
+        self.init()
+        iconView.image = UIImage(systemName: symbolName)?.withRenderingMode(.alwaysTemplate)
+        accessibilityLabel = label
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         iconView.frame = bounds.insetBy(dx: 2, dy: 2)
