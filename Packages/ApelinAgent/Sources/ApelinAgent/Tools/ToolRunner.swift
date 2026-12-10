@@ -600,12 +600,13 @@ actor ToolRunner {
             // hold — a write, a shell, an install, a screen or a conversation
             // tool — is refused with its own name and the rest of the list
             // still runs. When nothing is left, the helper is not run at all.
-            let grant = SubAgent.Grant.resolve(brief?.tools, mcp: Set(sessionMCPTools.map(\.name)))
+            let offeredMCPTools = sessionMCPTools
+            let grant = SubAgent.Grant.resolve(brief?.tools, mcp: Set(offeredMCPTools.map(\.name)))
             let refusal = grant.refused.isEmpty ? nil : SubAgent.refusalMessage(grant.refused)
             if grant.isEmpty, let refusal {
                 throw ToolArgumentError(refusal)
             }
-            let tools = SubAgent.tools(grant.held, mcp: sessionMCPTools) { held, toolArguments in
+            let tools = SubAgent.tools(grant.held, mcp: offeredMCPTools) { held, toolArguments in
                 switch held {
                 case let .read(name):
                     return try await self.execute(
@@ -619,7 +620,7 @@ actor ToolRunner {
                     // An MCP tool runs exactly as this session runs its own
                     // tools: through the gate and the approval card, with the
                     // `reason` the schema added taken off first.
-                    guard let offered = sessionMCPTools.first(where: { $0.name == name }) else {
+                    guard let offered = offeredMCPTools.first(where: { $0.name == name }) else {
                         throw ToolDeniedError(message: "\(name) is no longer offered in this session.")
                     }
                     let inner = offered.execute
