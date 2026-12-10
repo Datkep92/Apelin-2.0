@@ -84,6 +84,24 @@ enum SubAgent {
         var truncated: Bool
     }
 
+    // FORK-PERSONALISATION: kỹ năng chạy trong ngữ cảnh tách (`context: fork`) (owner, 2026-12-10)
+    /// A skill the helper must follow, named by a caller's `skill` argument:
+    /// its instructions are appended to the helper's own prompt, so the body
+    /// is read only into the helper's context, never this conversation's.
+    struct SkillBrief: Sendable {
+        var name: String
+        var instructions: String
+    }
+
+    /// The helper's own prompt with a skill appended, or the plain prompt when
+    /// no skill was named.
+    static func composedInstructions(following skill: SkillBrief?) -> String {
+        guard let skill else { return instructions }
+        return instructions
+            + "\n\n# Skill to follow: \(skill.name)\n\n"
+            + skill.instructions
+    }
+
     private struct Answer: Encodable {
         var summary: String
         var evidence: [String]
@@ -124,12 +142,13 @@ enum SubAgent {
     static func run(
         task: String,
         paths: [String],
+        skill: SkillBrief? = nil,
         tools: [AgentTool],
         maxSteps: Int,
         host: Host,
         cancellation: CancellationHandle?,
     ) async throws -> Outcome {
-        guard let agent = await host.makeAgent(instructions, tools, maxSteps) else {
+        guard let agent = await host.makeAgent(composedInstructions(following: skill), tools, maxSteps) else {
             throw ToolDeniedError(message: "The read-only helper could not be started.")
         }
         let registration = cancellation?.onCancel { _ in agent.abort() }

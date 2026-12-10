@@ -211,7 +211,7 @@ public actor AgentSession {
             // FORK-PERSONALISATION: hook vòng đời công cụ (owner, 09/12/2026)
             hooks: ToolHooks(dataRoot: configuration.dataRoot, installRoot: configuration.installRoot),
         )
-        let mcp = await MCPBridge.connect(configuration.mcpServers)
+        let mcp = await MCPBridge.connect(configuration.mcpServers, dataRoot: configuration.dataRoot)
         let mcpTools = mcp.tools
         let toolExtensions = ToolExtensionOffer.read(
             installRoot: configuration.installRoot,
@@ -1138,6 +1138,10 @@ public actor AgentSession {
         unsubscribe = nil
         await mcp.shutdown()
         await runner.closeToolExtensions()
+        // FORK-PERSONALISATION: việc nền cho lệnh dài (owner, 2026-12-10)
+        // A command still running in the background goes with the session,
+        // so it is not left to finish into nothing.
+        await runner.closeBackgroundJobs()
         // FORK-PERSONALISATION: hook vòng đời công cụ (owner, 09/12/2026)
         // The session is closing: its `sessionEnd` hooks run now.
         await fireLifecycleHook(.sessionEnd)

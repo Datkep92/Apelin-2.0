@@ -103,11 +103,19 @@ struct MCPConnection {
 enum MCPBridge {
     static func connect(
         _ servers: [MCPServerConfiguration],
+        dataRoot: ApelinDataRoot? = nil,
         timeout: TimeInterval = 15,
     ) async -> MCPConnection {
-        guard !servers.isEmpty else { return MCPConnection() }
+        // FORK-PERSONALISATION: máy chủ MCP khai báo trong Cài đặt (owner, 2026-12-10)
+        // The servers the reader declared on the Settings page, read as the
+        // session opens, beside any the caller passes.
+        var configured = servers
+        if let dataRoot {
+            configured += MCPServerFile.read(at: MCPServerFile.url(for: dataRoot))
+        }
+        guard !configured.isEmpty else { return MCPConnection() }
         var connection = MCPConnection()
-        let http = servers.compactMap(\.kwwkConfig)
+        let http = configured.compactMap(\.kwwkConfig)
         if !http.isEmpty {
             let manager = MCPManager(
                 configs: http,
@@ -119,7 +127,7 @@ enum MCPBridge {
             connection.manager = manager
             connection.tools = await manager.tools().map(\.tool)
         }
-        let stdio = servers.filter { $0.command != nil }
+        let stdio = configured.filter { $0.command != nil }
         if !stdio.isEmpty {
             let coordinator = MCPStdioCoordinator(limits: MCPStdioLimits(startupTimeout: timeout))
             connection.stdio = coordinator

@@ -22,6 +22,8 @@ final class SettingsViewController: TableController {
         // FORK-PERSONALISATION: hồ sơ cấu hình (owner, 2026-12-10)
         case profiles
         case hooks
+        // FORK-PERSONALISATION: máy chủ MCP khai báo trong Cài đặt (owner, 2026-12-10)
+        case mcpServers
         case memories
         case skills
         case commands
@@ -60,6 +62,7 @@ final class SettingsViewController: TableController {
                 // FORK-PERSONALISATION: hồ sơ cấu hình (owner, 2026-12-10)
                 case .profiles: AgentProfiles.selected?.displayName
                 case .hooks: hooksSummary
+                case .mcpServers: mcpSummary
                 case .memories: memorySummary
                 default: nil
                 }
@@ -76,6 +79,14 @@ final class SettingsViewController: TableController {
     private var hooksSummary: String {
         guard AgentHooks.isEnabled else { return String(localized: "Off") }
         let summary = AgentHooks.summary()
+        return "\(summary.enabled) / \(summary.total)"
+    }
+
+    // FORK-PERSONALISATION: máy chủ MCP khai báo trong Cài đặt (owner, 2026-12-10)
+    /// How many MCP servers are declared, and how many of those are on.
+    private var mcpSummary: String? {
+        let summary = MCPServers.summary()
+        guard summary.total > 0 else { return nil }
         return "\(summary.enabled) / \(summary.total)"
     }
 
@@ -117,7 +128,7 @@ final class SettingsViewController: TableController {
 
     private func rows(in section: Section) -> [Row] {
         switch section {
-        case .agent: [.modelProviders, .permissionMode, .profiles, .hooks, .memories, .skills, .commands, .configuration]
+        case .agent: [.modelProviders, .permissionMode, .profiles, .hooks, .mcpServers, .memories, .skills, .commands, .configuration]
         case .environment: [.toolchain, .sdks, .templates]
         case .git: [.git]
         case .services: [.services, .gateway, .computers]
@@ -174,6 +185,8 @@ final class SettingsViewController: TableController {
             content.text = String(localized: "Configuration Profiles")
         case .hooks:
             content.text = String(localized: "Tool Hooks")
+        case .mcpServers:
+            content.text = String(localized: "MCP Servers")
         case .memories:
             content.text = String(localized: "Memories")
         case .skills:
@@ -235,6 +248,7 @@ final class SettingsViewController: TableController {
         case .permissionMode: page = PermissionModeController()
         case .profiles: page = AgentProfilesController()
         case .hooks: page = HooksSettingsController()
+        case .mcpServers: page = MCPServersController()
         case .memories: page = MemoriesController()
         case .skills: page = SkillsController()
         case .commands: page = CommandsController()

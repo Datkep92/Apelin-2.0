@@ -1,0 +1,217 @@
+// FORK-PERSONALISATION: việc nền cho lệnh dài (owner, 2026-12-10)
+import enum ApelinProtocol.AgentToolName
+import Foundation
+
+/// The commands one session handed to the background: `shell_run` and
+/// `code_run` with `background: true` start here instead of holding the turn,
+/// and `apelin_background_result` reads a job's answer later.
+///
+/// A job is the same host call the foreground one makes
+/// (`AgentHostBackend.runCode`), off the turn's critical path. Its answer
+/// waits here until it is collected, so a finished job never blocks the turn
+/// and a forgotten one is dropped rather than kept. The registry lives in the
+/// worker's process for as long as the session does: closing the session
+/// cancels every job still running (`cancelAll`), and the host kills a
+/// command's process group when the session is stopped (`AgentRunCode.stop`),
+/// so no command is left an orphan.
+actor BackgroundJobs {
+    /// How many run at once in one conversation. The device is a phone with a
+    /// few cores, and a handful of compilers at once is what it takes; a job
+    /// over the limit is refused with the limit named, which the model
+    /// answers by collecting a finished one first.
+    static let maximumRunning = 4
+    /// How many finished jobs' answers are kept before the oldest goes.
+    static let maximumKept = 16
+    /// How long a finished job's answer waits to be collected.
+    static let retention: TimeInterval = 60 * 60
+
+    /// What a job answered, or why it did not run.
+    struct Outcome: Sendable {
+        var exitCode: Int32
+        var stdout: String
+        var stderr: String
+        var truncated: Bool
+        /// Non-nil when the call produced no ordinary answer: the host
+        /// refused a preset (the user must be asked), the turn was stopped,
+        /// or the transport failed.
+        var failure: String?
+
+        /// The host's answer, as the foreground tool would show it.
+        static func answer(_ response: RunCodeResponse) -> Outcome {
+            Outcome(
+                exitCode: response.exitCode,
+                stdout: response.stdout,
+                stderr: response.stderr,
+                truncated: response.truncated,
+                failure: nil,
+            )
+        }
+
+        /// A job that never produced an answer, with the reason.
+        static func failed(_ reason: String) -> Outcome {
+            Outcome(exitCode: -1, stdout: "", stderr: "", truncated: false, failure: reason)
+        }
+    }
+
+    /// One job: what was handed over, when it started, and its answer once it
+    /// has one. `outcome` is nil while it runs.
+    struct Job: Sendable {
+        var id: String
+        var tool: AgentToolName
+        var label: String
+        var started: Date
+        var finished: Date?
+        var outcome: Outcome?
+
+        var running: Bool { outcome == nil }
+    }
+
+    /// Too many jobs already run: the caller names the limit to the model.
+    struct TooManyRunning: Error {
+        var limit: Int
+    }
+
+    private var jobs: [String: Job] = [:]
+    /// The ids in the order they were started, so a listing reads oldest
+    /// first and a pruning drops the oldest finished one.
+    private var order: [String] = []
+    /// The running job of each id; it goes when the job finishes.
+    private var tasks: [String: Task<Void, Never>] = [:]
+    private var counter = 0
+
+    /// How many jobs run now.
+    var runningCount: Int { tasks.count }
+
+    /// Hands `run` to the background and answers its job at once. `run` is
+    /// the same host call the foreground tool makes; what it throws becomes
+    /// the job's own answer, never this call's.
+    func start(
+        tool: AgentToolName,
+        label: String,
+        run: @escaping @Sendable () async throws -> RunCodeResponse,
+    ) throws -> Job {
+        guard tasks.count < Self.maximumRunning else { throw TooManyRunning(limit: Self.maximumRunning) }
+        counter += 1
+        let id = "bg\(counter)"
+        let job = Job(id: id, tool: tool, label: label, started: Date(), finished: nil, outcome: nil)
+        jobs[id] = job
+        order.append(id)
+        // Detached: the host call must not run on this actor's executor, or
+        // it would hold the runner while it waits.
+        tasks[id] = Task.detached { [weak self] in
+            let outcome: Outcome
+            do {
+                outcome = .answer(try await run())
+            } catch is CancellationError {
+                outcome = .failed("the session closed or the run was stopped before this job finished")
+            } catch let refusal as HostRefusedPresetError {
+                outcome = .failed(
+                    "\(refusal.message) Start it again without background, so the user is asked and it can run in the foreground.",
+                )
+            } catch {
+                outcome = .failed(error.localizedDescription)
+            }
+            await self?.finish(id: id, outcome: outcome)
+        }
+        return job
+    }
+
+    private func finish(id: String, outcome: Outcome) {
+        tasks[id] = nil
+        guard var job = jobs[id] else { return }
+        job.outcome = outcome
+        job.finished = Date()
+        jobs[id] = job
+        prune()
+    }
+
+    /// Every job, in the order it was started.
+    func all() -> [Job] {
+        order.compactMap { jobs[$0] }
+    }
+
+    /// One job as it stands. A finished one is handed over and forgotten, so
+    /// its answer is read once; a running one is kept. Nil for an id this
+    /// session never started, or one already collected.
+    func collect(_ id: String) -> Job? {
+        guard let job = jobs[id] else { return nil }
+        if !job.running { forget(id) }
+        return job
+    }
+
+    /// Waits up to `seconds` for the job to finish, then answers it as it
+    /// stands without forgetting it, so the wait and the read are separate.
+    func waitFor(
+        _ id: String,
+        seconds: Int,
+        cancelled: @escaping @Sendable () -> Bool,
+    ) async -> Job? {
+        for _ in 0 ..< max(0, seconds) * 5 {
+            guard let job = jobs[id], job.running else { break }
+            if cancelled() { break }
+            try? await Task.sleep(nanoseconds: 200_000_000)
+        }
+        return jobs[id]
+    }
+
+    /// The session is closing or its run was stopped: every job still running
+    /// is cancelled and marked failed, so none is left behind.
+    func cancelAll() {
+        for (id, task) in tasks {
+            task.cancel()
+            guard var job = jobs[id], job.running else { continue }
+            job.outcome = .failed("the session closed or the run was stopped before this job finished")
+            job.finished = Date()
+            jobs[id] = job
+        }
+        tasks.removeAll()
+        prune()
+    }
+
+    private func forget(_ id: String) {
+        jobs[id] = nil
+        order.removeAll { $0 == id }
+        tasks[id] = nil
+    }
+
+    /// Drops finished jobs past their retention or over the kept limit,
+    /// oldest first; a running job is never dropped.
+    private func prune() {
+        let now = Date()
+        for id in order {
+            guard let job = jobs[id], let finished = job.finished,
+                  now.timeIntervalSince(finished) > Self.retention
+            else { continue }
+            jobs[id] = nil
+            order.removeAll { $0 == id }
+        }
+        var excess = order.filter { jobs[$0]?.running == false }.count - Self.maximumKept
+        while excess > 0, let id = order.first(where: { jobs[$0]?.running == false }) {
+            jobs[id] = nil
+            order.removeAll { $0 == id }
+            excess -= 1
+        }
+    }
+}
+
+/// One background job as `apelin_background_result` answers it.
+struct BackgroundJobReport: Encodable {
+    var jobID: String
+    var state: String
+    var tool: String
+    var label: String
+    var elapsedMilliseconds: Int
+    var exitCode: Int32? = nil
+    var stdout: String? = nil
+    var stderr: String? = nil
+    var truncated: Bool? = nil
+    /// Why a job did not produce an ordinary answer: the host refused it, the
+    /// turn was stopped, or the transport failed.
+    var reason: String? = nil
+}
+
+/// The list `apelin_background_result` answers when it names no job.
+struct BackgroundJobListing: Encodable {
+    var running: Int
+    var jobs: [BackgroundJobReport]
+}

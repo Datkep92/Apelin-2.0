@@ -627,6 +627,8 @@ struct ChatTranscript {
         case .fileBackups: return String(localized: "List saved copies")
         case .shellRun: return String(localized: "Run a command")
         case .codeRun: return String(localized: "Run code")
+        // FORK-PERSONALISATION: việc nền cho lệnh dài (owner, 2026-12-10)
+        case .backgroundResult: return String(localized: "Check background jobs")
         case .planUpdate: return String(localized: "Update the plan")
         // FORK-PERSONALISATION: công cụ todo_update, danh sách việc còn lại (owner, 2026-12-10)
         case .todoUpdate: return String(localized: "Update the to-do list")

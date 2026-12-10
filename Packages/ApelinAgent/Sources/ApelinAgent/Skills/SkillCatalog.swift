@@ -2,6 +2,19 @@ import ApelinProtocol
 import Foundation
 import KWWKAgent
 
+// FORK-PERSONALISATION: kỹ năng chạy trong ngữ cảnh tách (`context: fork`) (owner, 2026-12-10)
+/// Where a skill's instructions are read. `inline` is the ordinary skill: a
+/// task that matches it calls `apelin_skill_read` and the body comes back
+/// into this conversation. `fork` is a skill whose frontmatter declares
+/// `context: fork`: its body is never loaded here — `apelin_skill_read`
+/// answers a one-line pointer instead, and the work is handed to the
+/// read-only helper with `apelin_explore`'s `skill` argument, which reads the
+/// body only into the helper's own small context.
+public enum SkillContext: String, Sendable, Hashable {
+    case inline
+    case fork
+}
+
 /// A skill as the session uses it.
 public struct SkillDocument: Sendable, Hashable {
     public var name: String
@@ -26,6 +39,11 @@ public struct SkillDocument: Sendable, Hashable {
     /// but `apelin_skill_read` still serves it by name.
     // FORK-PERSONALISATION: a skill can be switched off per device (owner, 2026-12-09)
     public var isEnabled: Bool
+    /// Where the skill's body is read: in this conversation, or in the
+    /// read-only helper's own context (`context: fork` in a file skill's
+    /// frontmatter).
+    // FORK-PERSONALISATION: kỹ năng chạy trong ngữ cảnh tách (`context: fork`) (owner, 2026-12-10)
+    public var context: SkillContext
 
     public init(
         name: String,
@@ -37,6 +55,7 @@ public struct SkillDocument: Sendable, Hashable {
         location: String? = nil,
         audience: SkillAudience = .everyProject,
         isEnabled: Bool = true,
+        context: SkillContext = .inline,
     ) {
         self.name = name
         self.description = description
@@ -47,6 +66,7 @@ public struct SkillDocument: Sendable, Hashable {
         self.location = location
         self.audience = audience
         self.isEnabled = isEnabled
+        self.context = context
     }
 }
 
@@ -110,6 +130,7 @@ public enum SkillCatalog {
                 directory: file.lastPathComponent == "SKILL.md" && folder != userRoot ? folder : nil,
                 location: location(of: skill.path, in: userRoot),
                 isEnabled: !disabled.contains(skill.name),
+                context: context(ofSkillFileAt: skill.path),
             ))
         }
         return (skills, diagnostics)
@@ -124,6 +145,57 @@ public enum SkillCatalog {
         let prefix = root.hasSuffix("/") ? root : root + "/"
         guard removed.path.hasPrefix(prefix) else { return nil }
         return String(removed.path.dropFirst(prefix.count))
+    }
+
+    // FORK-PERSONALISATION: kỹ năng chạy trong ngữ cảnh tách (`context: fork`) (owner, 2026-12-10)
+    /// The skill a name names, as `apelin_explore` resolves it from its
+    /// `skill` argument: a skill's own name, or an old name a built-in
+    /// answers to (`BuiltInSkills.legacyNames`). nil when neither does.
+    static func document(named name: String, userDirectory: URL) -> SkillDocument? {
+        let skills = load(userDirectory: userDirectory).skills
+        let resolved = skills.contains { $0.name == name } ? name : BuiltInSkills.legacyNames[name] ?? name
+        return skills.first { $0.name == resolved }
+    }
+
+    /// A file skill's `context:` frontmatter, read the way kwwk reads that
+    /// file: flat `key: value` pairs between the first `---` lines. Only
+    /// `fork` is meaningful; anything else — the line missing, a value kwwk
+    /// does not know, or the key outside the frontmatter — keeps the skill
+    /// inline, exactly as a skill with no such line behaved before.
+    static func context(ofSkillFileAt path: String) -> SkillContext {
+        guard let raw = try? String(contentsOfFile: path, encoding: .utf8) else { return .inline }
+        return context(inFrontmatterOf: raw)
+    }
+
+    static func context(inFrontmatterOf content: String) -> SkillContext {
+        let normalized = content
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        guard normalized.hasPrefix("---") else { return .inline }
+        let afterFence = normalized.index(normalized.startIndex, offsetBy: 3)
+        guard let closing = normalized.range(of: "\n---", range: afterFence ..< normalized.endIndex) else {
+            return .inline
+        }
+        var start = afterFence
+        if start < closing.lowerBound, normalized[start] == "\n" {
+            start = normalized.index(after: start)
+        }
+        for rawLine in normalized[start ..< closing.lowerBound].split(separator: "\n", omittingEmptySubsequences: false) {
+            let line = String(rawLine)
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty || trimmed.hasPrefix("#") { continue }
+            guard let colon = line.firstIndex(of: ":") else { continue }
+            let key = String(line[..<colon]).trimmingCharacters(in: .whitespaces)
+            guard key == "context" else { continue }
+            var value = String(line[line.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
+            if value.count >= 2, (value.hasPrefix("\"") && value.hasSuffix("\""))
+                || (value.hasPrefix("'") && value.hasSuffix("'"))
+            {
+                value = String(value.dropFirst().dropLast())
+            }
+            return SkillContext(rawValue: value.lowercased()) ?? .inline
+        }
+        return .inline
     }
 
     /// The skills section of the prompt, listing only the skills that are

@@ -44,6 +44,12 @@ actor ToolRunner {
     /// The user's own pre/post commands around every call (`ToolHooks`),
     /// read from the file on each one, so a change reaches this session.
     let hooks: ToolHooks
+    // FORK-PERSONALISATION: việc nền cho lệnh dài (owner, 2026-12-10)
+    /// The commands this session handed to the background (`shell_run` and
+    /// `code_run` with `background: true`), read back with
+    /// `apelin_background_result`. It lives with the session's runner, so
+    /// closing the session cancels what is still running.
+    let background = BackgroundJobs()
 
     /// A model change between runs also changes which saved sign-in the image
     /// tool sends with its request; it must not keep the previous one's key.
@@ -180,6 +186,13 @@ actor ToolRunner {
     /// The session closes: the extensions it started go with it.
     func closeToolExtensions() async {
         await toolExtensions.closeAll()
+    }
+
+    // FORK-PERSONALISATION: việc nền cho lệnh dài (owner, 2026-12-10)
+    /// The session closes: the commands it has still running in the
+    /// background go with it, so none is left to finish into nothing.
+    func closeBackgroundJobs() async {
+        await background.cancelAll()
     }
 
     static let maxImageBytes = 4 * 1024 * 1024
@@ -554,6 +567,22 @@ actor ToolRunner {
                 throw ToolArgumentError("task is empty: say what the helper should read and answer")
             }
             let paths = arguments.argStrings("paths") ?? []
+            // FORK-PERSONALISATION: kỹ năng chạy trong ngữ cảnh tách (`context: fork`) (owner, 2026-12-10)
+            // A named skill is resolved here and handed to the helper as its
+            // brief: its body goes into the helper's own prompt, never this
+            // session's, so a `context: fork` skill is followed without its
+            // instructions entering the main conversation.
+            var brief: SubAgent.SkillBrief?
+            if let asked = arguments.argNonEmptyString("skill") {
+                guard let skills else {
+                    throw ToolDeniedError(message: "apelin_explore cannot read a skill in this session.")
+                }
+                guard let document = SkillCatalog.document(named: asked, userDirectory: skills) else {
+                    let names = SkillCatalog.load(userDirectory: skills).skills.map(\.name).sorted()
+                    throw ToolArgumentError("No skill named \(asked). Skills: \(names.joined(separator: ", ")).")
+                }
+                brief = SubAgent.SkillBrief(name: document.name, instructions: document.body)
+            }
             let steps = min(SubAgent.maximumStepsLimit, max(1, arguments.argInt("max_steps") ?? SubAgent.maximumStepsDefault))
             let tools = SubAgent.tools(SubAgent.allowedToolNames) { name, toolArguments in
                 try await self.execute(
@@ -567,6 +596,7 @@ actor ToolRunner {
             let outcome = try await SubAgent.run(
                 task: task,
                 paths: paths,
+                skill: brief,
                 tools: tools,
                 maxSteps: steps,
                 host: subAgent,
@@ -811,6 +841,16 @@ actor ToolRunner {
                 throw ToolArgumentError("shell_run needs argv, command or script")
             }
             let timeout = min(1800, max(1, arguments.argInt("timeout_seconds") ?? 120))
+            // FORK-PERSONALISATION: việc nền cho lệnh dài (owner, 2026-12-10)
+            if arguments.argBool("background") == true {
+                return await startBackground(
+                    name,
+                    invocation: invocation,
+                    facts: facts,
+                    context: context,
+                    timeoutSeconds: timeout,
+                )
+            }
             return try await json(backend.runCode(RunCodeRequest(
                 context: context,
                 invocation: invocation,
@@ -825,6 +865,16 @@ actor ToolRunner {
             }
             let range = RunCodeSpec.timeoutRange
             let timeout = min(range.upperBound, max(range.lowerBound, arguments.argInt("timeout_seconds") ?? 120))
+            // FORK-PERSONALISATION: việc nền cho lệnh dài (owner, 2026-12-10)
+            if arguments.argBool("background") == true {
+                return await startBackground(
+                    name,
+                    invocation: invocation,
+                    facts: facts,
+                    context: context,
+                    timeoutSeconds: timeout,
+                )
+            }
             return try await json(backend.runCode(RunCodeRequest(
                 context: context,
                 invocation: invocation,
@@ -832,6 +882,10 @@ actor ToolRunner {
                 timeoutSeconds: timeout,
                 asRoot: facts.runsAsRoot,
             )))
+
+        // FORK-PERSONALISATION: việc nền cho lệnh dài (owner, 2026-12-10)
+        case .backgroundResult:
+            return try await backgroundResult(arguments: arguments, cancellation: cancellation)
 
         case .projectBuild:
             // A workspace has no build description: its build runs its own
@@ -1271,6 +1325,135 @@ actor ToolRunner {
             sdk: checked.sdk,
             changed: edit.changed,
             warnings: checked.diagnostics.filter { $0.severity == "warning" }.map(\.message),
+        )
+    }
+
+    // FORK-PERSONALISATION: việc nền cho lệnh dài (owner, 2026-12-10)
+    /// Hands a `shell_run` or `code_run` call to the background and answers at
+    /// once with its job id, so the turn goes on without waiting for it.
+    private func startBackground(
+        _ name: AgentToolName,
+        invocation: RunCodeInvocation,
+        facts: InvocationFacts,
+        context: HostCallContext,
+        timeoutSeconds: Int,
+    ) async -> AgentToolResult {
+        let backend = backend
+        let workingDirectory = facts.workingDirectory
+        let asRoot = facts.runsAsRoot
+        let label = Self.backgroundLabel(invocation)
+        do {
+            let job = try await background.start(tool: name, label: label, run: {
+                try await backend.runCode(RunCodeRequest(
+                    context: context,
+                    invocation: invocation,
+                    workingDirectory: workingDirectory,
+                    timeoutSeconds: timeoutSeconds,
+                    asRoot: asRoot,
+                ))
+            })
+            return text(
+                "Started \(job.id) in the background: \(label). It runs as mobile in the project and this turn goes on without it."
+                    + " Read its answer with apelin_background_result (job_id \"\(job.id)\"), waiting with wait_seconds if you want to;"
+                    + " apelin_background_result with no job_id lists the jobs this conversation started."
+                    + " At most \(BackgroundJobs.maximumRunning) run at once.",
+            )
+        } catch let tooMany as BackgroundJobs.TooManyRunning {
+            return text(
+                "refused: \(tooMany.limit) background jobs are already running in this conversation."
+                    + " Read one with apelin_background_result (job_id, wait_seconds) to let it finish, then start this again.",
+            )
+        } catch {
+            return text("the background job could not start: \(error.localizedDescription)")
+        }
+    }
+
+    /// A short name for a background job, from what it runs: the executable
+    /// or the interpreter named.
+    static func backgroundLabel(_ invocation: RunCodeInvocation) -> String {
+        switch invocation {
+        case let .argv(argv): argv.first ?? "a command"
+        case let .shell(text): Self.firstLine(text)
+        case let .script(interpreter, _): "\(interpreter) -c"
+        }
+    }
+
+    private static func firstLine(_ text: String) -> String {
+        let line = text.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
+            .first.map(String.init) ?? text
+        return line.count > 80 ? String(line.prefix(80)) + "…" : line
+    }
+
+    /// `apelin_background_result`: one job's answer, waiting for it when
+    /// asked, or the list of the jobs this conversation started.
+    private func backgroundResult(
+        arguments: JSONValue,
+        cancellation: CancellationHandle?,
+    ) async throws -> AgentToolResult {
+        guard let id = arguments.argNonEmptyString("job_id") else {
+            let jobs = await background.all()
+            guard !jobs.isEmpty else {
+                return text(
+                    "This conversation has no background job. Start one with shell_run or code_run and `background: true`;"
+                        + " it answers at once with a job id you read here.",
+                )
+            }
+            return try json(BackgroundJobListing(running: await background.runningCount, jobs: jobs.map(Self.report)))
+        }
+        let wait = min(120, max(0, arguments.argInt("wait_seconds") ?? 0))
+        if wait > 0 {
+            let cancelled: @Sendable () -> Bool = {
+                do {
+                    try cancellation?.throwIfCancelled()
+                    return false
+                } catch {
+                    return true
+                }
+            }
+            _ = await background.waitFor(id, seconds: wait, cancelled: cancelled)
+        }
+        guard let job = await background.collect(id) else {
+            return text(
+                "No background job \(id) in this conversation: either the id is wrong, or its answer was already collected."
+                    + " Call apelin_background_result with no job_id to list the jobs.",
+            )
+        }
+        return try json(Self.report(job))
+    }
+
+    /// One job as the model reads it: running, finished with its answer, or
+    /// failed with the reason.
+    static func report(_ job: BackgroundJobs.Job) -> BackgroundJobReport {
+        let elapsed = Int(Date().timeIntervalSince(job.started) * 1000)
+        guard let outcome = job.outcome else {
+            return BackgroundJobReport(
+                jobID: job.id,
+                state: "running",
+                tool: job.tool.rawValue,
+                label: job.label,
+                elapsedMilliseconds: elapsed,
+            )
+        }
+        guard outcome.failure == nil else {
+            return BackgroundJobReport(
+                jobID: job.id,
+                state: "failed",
+                tool: job.tool.rawValue,
+                label: job.label,
+                elapsedMilliseconds: elapsed,
+                reason: outcome.failure,
+            )
+        }
+        return BackgroundJobReport(
+            jobID: job.id,
+            state: "finished",
+            tool: job.tool.rawValue,
+            label: job.label,
+            elapsedMilliseconds: elapsed,
+            exitCode: outcome.exitCode,
+            stdout: outcome.stdout,
+            stderr: outcome.stderr,
+            truncated: outcome.truncated,
         )
     }
 

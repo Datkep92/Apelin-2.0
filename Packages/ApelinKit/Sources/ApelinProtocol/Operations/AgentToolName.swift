@@ -37,6 +37,15 @@ public enum AgentToolName: String, Sendable, Hashable, Codable, CaseIterable {
     /// the user's approval in Confirm — never a preset, never for the
     /// session.
     case codeRun = "code_run"
+    // FORK-PERSONALISATION: việc nền cho lệnh dài (owner, 2026-12-10)
+    /// The work a long command was handed to instead of holding the turn:
+    /// `shell_run` and `code_run` take `background: true`, answer at once
+    /// with a job id, and go on their own, so a build or a long check does
+    /// not sit in the way of the next step. This tool reads one job's answer
+    /// later — waiting for it when asked — or lists the jobs the
+    /// conversation started. It runs nothing itself and changes nothing, so
+    /// collecting a result asks no one.
+    case backgroundResult = "apelin_background_result"
     /// The plan the assistant is carrying out: it writes the whole list of
     /// steps with where each one stands, and the user sees it in the
     /// conversation's plan bar. It is the assistant's own note in the

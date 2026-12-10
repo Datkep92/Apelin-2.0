@@ -610,6 +610,10 @@ public struct ApprovalPolicy: Sendable, Hashable {
              .screenCapture, .screenReadTree, .memoryList, .skillList, .skillRead, .projectCheckDistribution,
              .templateList, .projectList, .gitStatus, .gitDiff, .gitReadSettings,
              .conversationList, .conversationRead, .toolchainList, .sdkList, .webFetch, .httpRequest, .webSearch, .runJavaScript, .feedbackRead,
+             // FORK-PERSONALISATION: việc nền cho lệnh dài (owner, 2026-12-10)
+             // It reads a job this session started and changes nothing, so it
+             // is allowed by the read preset like any other read tool.
+             .backgroundResult,
              // FORK-PERSONALISATION: trợ lý phụ đọc hộ apelin_explore (owner, 2026-12-10)
              .explore,
              .generateImage:

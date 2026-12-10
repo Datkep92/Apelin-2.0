@@ -9,6 +9,14 @@ struct SkillReader {
     static let maxFileBytes = 256 * 1024
     static let maxListedFiles = 100
 
+    // FORK-PERSONALISATION: kỹ năng chạy trong ngữ cảnh tách (`context: fork`) (owner, 2026-12-10)
+    /// What `apelin_skill_read` answers for a skill whose frontmatter declares
+    /// `context: fork`: a one-line pointer to the read-only helper, never the
+    /// body, so the skill's instructions stay out of this conversation.
+    static func forkPointer(_ name: String) -> String {
+        "“\(name)” is a fork skill: its instructions are not read into this conversation. Call apelin_explore with skill \"\(name)\" and the task, and the read-only helper follows it in its own context."
+    }
+
     let userDirectory: URL
 
     func read(_ arguments: JSONValue) throws -> String {
@@ -17,6 +25,13 @@ struct SkillReader {
         let name = skills.contains { $0.name == asked } ? asked : BuiltInSkills.legacyNames[asked] ?? asked
         guard let skill = skills.first(where: { $0.name == name }) else {
             throw ToolArgumentError("No skill named \(name). Skills: \(skills.map(\.name).joined(separator: ", ")).")
+        }
+        // FORK-PERSONALISATION: kỹ năng chạy trong ngữ cảnh tách (`context: fork`) (owner, 2026-12-10)
+        // A fork skill's body is never read into this conversation: the
+        // caller is pointed at the read-only helper, which reads it in its
+        // own context. Asking for one of the folder's files is still served.
+        if skill.context == .fork, arguments.argNonEmptyString("file") == nil {
+            return Self.forkPointer(skill.name)
         }
         if let file = arguments.argNonEmptyString("file") {
             if let contents = skill.files[file] {
