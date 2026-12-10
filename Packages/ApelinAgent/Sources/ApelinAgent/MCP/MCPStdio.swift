@@ -402,11 +402,11 @@ actor MCPStdioServer {
                 posix_spawn(&pid, executable, &actions, &attributes, argv, envp)
             }
         }
-        close(input[0])
-        close(output[1])
+        Darwin.close(input[0])
+        Darwin.close(output[1])
         guard status == 0, pid > 0 else {
-            close(input[1])
-            close(output[0])
+            Darwin.close(input[1])
+            Darwin.close(output[0])
             throw MCPStdioError("\(name)'s MCP server could not be started: \(executable)")
         }
         return Child(pid: pid, input: input[1], output: output[0])
@@ -432,16 +432,16 @@ actor MCPStdioServer {
         var status: Int32 = 0
         for _ in 0 ..< 10 {
             if waitpid(child.pid, &status, WNOHANG) == child.pid {
-                close(child.input)
-                close(child.output)
+                Darwin.close(child.input)
+                Darwin.close(child.output)
                 return
             }
             usleep(20_000)
         }
         kill(child.pid, SIGKILL)
         _ = waitpid(child.pid, &status, 0)
-        close(child.input)
-        close(child.output)
+        Darwin.close(child.input)
+        Darwin.close(child.output)
     }
 
     /// The path to run: `command` itself when it names one, otherwise the
