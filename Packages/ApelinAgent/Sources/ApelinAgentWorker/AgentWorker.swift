@@ -393,6 +393,8 @@ actor WorkerState {
                         configuration: open.profileID,
                         model: open.model,
                     ),
+                    // FORK-PERSONALISATION: gửi ngay mở phiên con (owner, 12/12/2026)
+                    openedFrom: open.openedFrom,
                 ),
                 backend: ChannelHostBackend(
                     service: context.host,

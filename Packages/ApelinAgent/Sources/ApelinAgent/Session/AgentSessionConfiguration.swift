@@ -41,6 +41,12 @@ public struct AgentSessionConfiguration: Sendable {
     /// The choice the app opened with, which a prompt of its own replaces and
     /// which a failure reports back to it (`AgentSessionEvent.modelFailed`).
     public var runChoice: AgentRunChoice
+    // FORK-PERSONALISATION: gửi ngay mở phiên con (owner, 12/12/2026)
+    /// The conversation the app opened this one from with Send Now, which was
+    /// in the middle of a turn then: each message's `<system-state>` says so,
+    /// with the link and how to work beside that turn. Nil for a conversation
+    /// the reader started.
+    public var openedFrom: AgentOpenedFrom?
 
     public init(
         id: String = UUID().uuidString,
@@ -59,6 +65,8 @@ public struct AgentSessionConfiguration: Sendable {
         hostRestarted: Bool = false,
         toolExtensionPolicy: ToolManifestPolicy = ToolManifestPolicy(),
         runChoice: AgentRunChoice = AgentRunChoice(provider: .githubCopilot),
+        // FORK-PERSONALISATION: gửi ngay mở phiên con (owner, 12/12/2026)
+        openedFrom: AgentOpenedFrom? = nil,
     ) {
         self.id = id
         self.project = project
@@ -76,5 +84,6 @@ public struct AgentSessionConfiguration: Sendable {
         self.hostRestarted = hostRestarted
         self.toolExtensionPolicy = toolExtensionPolicy
         self.runChoice = runChoice
+        self.openedFrom = openedFrom
     }
 }

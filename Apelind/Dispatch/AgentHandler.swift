@@ -354,6 +354,17 @@ enum AgentHandler: DomainHandler {
         }
         // A session the app opens again keeps the opener it had, after a
         // restart too.
+        // FORK-PERSONALISATION: gửi ngay mở phiên con (owner, 12/12/2026)
+        // The app's Send Now starts a conversation beside one that is in the
+        // middle of a turn, and names that one as its opener: it is kept as an
+        // agent-opened child's is, so the sidebar nests it under it and a later
+        // launch repairs the tree. Only a session this open created takes one.
+        let appOpener = opener == nil && open.sessionID == nil ? open.openedFrom : nil
+        // How deep that one sits, when it is itself a conversation an agent
+        // opened or one Send Now made: this one goes one deeper, so Send Now
+        // from a child makes a grandchild rather than another child.
+        let appOpenerDepth = appOpener
+            .flatMap { AgentSessionLineage.load(session: $0.sessionID, state: host.stateDirectory)?.depth }
         await AgentSessionTable.shared.add(
             AgentSessionTable.Entry(
                 sessionID: sessionID,
@@ -366,11 +377,23 @@ enum AgentHandler: DomainHandler {
                 autoAcceptFileEdits: open.autoAcceptFileEdits == true,
                 title: title ?? existing?.title,
                 createdAt: Date(),
-                parentSessionID: opener?.sessionID ?? existing?.parentSessionID ?? saved?.parentSessionID,
-                depth: opener.map { $0.depth + 1 } ?? existing?.depth ?? saved?.depth ?? 0,
+                parentSessionID: opener?.sessionID ?? appOpener?.sessionID
+                    ?? existing?.parentSessionID ?? saved?.parentSessionID,
+                depth: opener.map { $0.depth + 1 }
+                    ?? (appOpener != nil
+                        ? (appOpenerDepth.map { $0 + 1 } ?? 1)
+                        : (existing?.depth ?? saved?.depth ?? 0)),
             ),
             releasingReservation: opener != nil,
         )
+        if let appOpener {
+            let depth = appOpenerDepth.map { $0 + 1 } ?? 1
+            AgentSessionLineage.save(
+                AgentSessionLineage.Record(parentSessionID: appOpener.sessionID, depth: depth),
+                session: sessionID,
+                state: host.stateDirectory,
+            )
+        }
         if let opener, let prompt = open.prompt {
             await host.registry.append(
                 opener.task.taskID,

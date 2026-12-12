@@ -252,6 +252,26 @@ public struct AgentModelTuning: Codable, Sendable, Equatable {
     }
 }
 
+// FORK-PERSONALISATION: gửi ngay mở phiên con (owner, 12/12/2026)
+/// The conversation a new one was opened from: the app's Send Now, which takes
+/// a message out of a conversation in the middle of a turn and starts another
+/// one beside it in the same project, leaving that turn to run on untouched.
+/// The new conversation is told in its system-state block where it came from,
+/// so the reader's own words cross over whole. Nil for a conversation the
+/// reader started; an agent's open never carries one (its lineage is the
+/// host's to record).
+public struct AgentOpenedFrom: Codable, Sendable, Equatable {
+    /// The conversation's session ID: apelin://conversation/<id> opens it.
+    public var sessionID: String
+    /// Its name as the app showed it when the new conversation started.
+    public var title: String?
+
+    public init(sessionID: String, title: String? = nil) {
+        self.sessionID = sessionID
+        self.title = title
+    }
+}
+
 public struct AgentOpenRequest: OperationRequest {
     public typealias Response = AgentOpenResponse
     public static let operation = AppOperation.agentOpen
@@ -299,6 +319,12 @@ public struct AgentOpenRequest: OperationRequest {
     /// the host keeps it as the session's title and puts it on
     /// `conversationOpened`.
     public var title: String?
+    // FORK-PERSONALISATION: gửi ngay mở phiên con (owner, 12/12/2026)
+    /// The conversation the app opened this one from, when it started it
+    /// beside a turn that was still running: the new conversation's
+    /// `<system-state>` block says so, and the host records it as its opener
+    /// for the sidebar's tree. Nil for a conversation the reader started.
+    public var openedFrom: AgentOpenedFrom?
     /// Written by the host, never the caller's (it drops what a caller
     /// sends): the app is continuing a conversation no message has reached
     /// since this session host started, so the device may have rebooted and
@@ -325,6 +351,7 @@ public struct AgentOpenRequest: OperationRequest {
         prompt: String? = nil,
         closeWhenFinished: Bool? = nil,
         title: String? = nil,
+        openedFrom: AgentOpenedFrom? = nil,
         hostRestarted: Bool? = nil,
     ) {
         self.projectID = projectID
@@ -344,6 +371,7 @@ public struct AgentOpenRequest: OperationRequest {
         self.prompt = prompt
         self.closeWhenFinished = closeWhenFinished
         self.title = title
+        self.openedFrom = openedFrom
         self.hostRestarted = hostRestarted
     }
 }

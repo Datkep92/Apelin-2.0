@@ -94,6 +94,18 @@ enum SystemState {
     /// How many preferred languages are named.
     static let maximumLanguages = 3
 
+    // FORK-PERSONALISATION: gửi ngay mở phiên con (owner, 12/12/2026)
+    /// The conversation a new one was opened from, when the app started it
+    /// beside a turn that was still running. The reader's words crossed over
+    /// whole, so where they came from and how to live beside that turn are
+    /// said here instead of in the message.
+    struct OpenedFrom: Sendable, Equatable {
+        /// What the conversation was called, when it had a name.
+        var title: String?
+        /// `apelin://conversation/<session ID>`: the link that opens it.
+        var link: String
+    }
+
     struct Facts {
         // FORK-PERSONALISATION: Full asks nothing, the screen's included (owner, 2026-12-09)
         var languages: [String]
@@ -103,6 +115,10 @@ enum SystemState {
         var mode: ApprovalMode
         /// Ask Before Using the Screen, the app's setting beside the mode.
         var asksBeforeScreen = true
+        // FORK-PERSONALISATION: gửi ngay mở phiên con (owner, 12/12/2026)
+        /// The conversation this one was opened from; nil for one the reader
+        /// started, or one whose opener the app did not name.
+        var openedFrom: OpenedFrom?
         // FORK-PERSONALISATION: chế độ tự nhận sửa tệp và chỉ bàn (owner, 09/12/2026)
         /// Propose-only, the app's setting beside the mode: the session
         /// reads and talks and changes nothing, whatever the mode says.
@@ -132,6 +148,8 @@ enum SystemState {
         _ source: SystemStateSource,
         mode: ApprovalMode,
         asksBeforeScreen: Bool = true,
+        // FORK-PERSONALISATION: gửi ngay mở phiên con (owner, 12/12/2026)
+        openedFrom: OpenedFrom? = nil,
         proposeOnly: Bool = false,
         changes: [String] = [],
         hostRestarted: Bool = false,
@@ -146,6 +164,7 @@ enum SystemState {
             timeZone: source.timeZone(),
             mode: mode,
             asksBeforeScreen: asksBeforeScreen,
+            openedFrom: openedFrom,
             proposeOnly: proposeOnly,
             changes: changes,
             hostRestarted: hostRestarted,
@@ -178,6 +197,17 @@ enum SystemState {
             "- Approval mode: \(modeName(facts.mode)).",
             "- Ask Before Using the Screen: \(facts.asksBeforeScreen && facts.mode != .full ? "on" : "off").",
         ]
+        // FORK-PERSONALISATION: gửi ngay mở phiên con (owner, 12/12/2026)
+        // Where this conversation came from, when the app started it beside a
+        // turn that was running: the reader's words crossed over as typed, so
+        // where they came from and how to live beside that turn are said here.
+        if let openedFrom = facts.openedFrom {
+            let title = openedFrom.title ?? ""
+            let named = title.isEmpty ? "another conversation" : "the conversation “\(title)”"
+            lines.append(
+                "- Opened from \(named) (\(openedFrom.link)), which was in the middle of a turn of its own when this one started. If that turn is still running and this work touches it, read that conversation, leave the files it is changing alone, and tell it what you found by message; if it is not running any more, or the work is unrelated, work on your own and say what you did when you are done."
+            )
+        }
         // FORK-PERSONALISATION: chế độ tự nhận sửa tệp và chỉ bàn (owner, 09/12/2026)
         // Named on its own line, whatever the mode: it overrides every mode,
         // so the model must not infer it from the approval mode alone.

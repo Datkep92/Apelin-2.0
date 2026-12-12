@@ -546,6 +546,10 @@ public actor AgentSession {
             configuration.systemState,
             mode: runner.approvalMode,
             asksBeforeScreen: runner.asksBeforeScreen,
+            // FORK-PERSONALISATION: gửi ngay mở phiên con (owner, 12/12/2026)
+            openedFrom: configuration.openedFrom.map {
+                SystemState.OpenedFrom(title: $0.title, link: ApelinLink.conversation($0.sessionID))
+            },
             // FORK-PERSONALISATION: chế độ tự nhận sửa tệp và chỉ bàn (owner, 09/12/2026)
             proposeOnly: runner.proposeOnly,
             changes: changes,
