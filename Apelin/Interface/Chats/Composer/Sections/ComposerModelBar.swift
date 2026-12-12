@@ -23,6 +23,14 @@ final class ComposerModelBar: ComposerSectionView {
         text: String(localized: "Retry"),
         image: UIImage(systemName: "arrow.clockwise"),
     )
+    // FORK-PERSONALISATION: gửi ngay mở phiên con (owner, 12/12/2026)
+    /// The reader's message at once in a conversation of its own, opened from
+    /// this one, while this one's turn runs on untouched: shown only while a
+    /// turn runs, beside Stop.
+    private let sendNowButton = ComposerBlockButton(
+        text: String(localized: "Send Now"),
+        image: UIImage(systemName: "paperplane.fill"),
+    )
     /// Opens the model activation sheet for the account that serves the
     /// model in use: the reader manages their model list without leaving
     /// the conversation.
@@ -40,6 +48,10 @@ final class ComposerModelBar: ComposerSectionView {
     var onEffortChanged: ((AgentReasoningEffort?) -> Void)?
     var onTierChanged: ((AgentServiceTier?) -> Void)?
     var onRetry: (() -> Void)?
+    // FORK-PERSONALISATION: gửi ngay mở phiên con (owner, 12/12/2026)
+    /// What the Send Now button does; the owner decides, since only it knows
+    /// the conversation the reader is reading.
+    var onSendNow: (() -> Void)?
     var onModelsTapped: (() -> Void)?
     var onConfigTapped: (() -> Void)?
     /// The conversation's context, drawn as a ring at the end of the row: the
@@ -56,7 +68,7 @@ final class ComposerModelBar: ComposerSectionView {
 
     override func initializeViews() {
         super.initializeViews()
-        for control in [button, keyButton, effortButton, tierButton, modelsButton, configButton, retryButton, stopButton] {
+        for control in [button, keyButton, effortButton, tierButton, modelsButton, configButton, retryButton, sendNowButton, stopButton] {
             addSubview(control)
         }
         addSubview(contextButton)
@@ -85,6 +97,12 @@ final class ComposerModelBar: ComposerSectionView {
         stopButton.accessibilityLabel = String(localized: "Stop Generating")
         setControl(stopButton, visible: false)
         stopButton.addAction(UIAction { [weak self] _ in self?.cancelOutput?() }, for: .touchUpInside)
+        // FORK-PERSONALISATION: gửi ngay mở phiên con (owner, 12/12/2026)
+        sendNowButton.tintColor = .systemBlue
+        sendNowButton.borderColor = .systemBlue.withAlphaComponent(0.5)
+        sendNowButton.accessibilityLabel = String(localized: "Send Now in a New Chat")
+        setControl(sendNowButton, visible: false)
+        sendNowButton.addAction(UIAction { [weak self] _ in self?.onSendNow?() }, for: .touchUpInside)
         setModelName(nil)
         setVisible(true)
     }
@@ -190,6 +208,14 @@ final class ComposerModelBar: ComposerSectionView {
         updateControls { [self] in setControl(retryButton, visible: available) }
     }
 
+    // FORK-PERSONALISATION: gửi ngay mở phiên con (owner, 12/12/2026)
+    /// Shown while this conversation is in the middle of a turn: what the
+    /// reader typed can go at once to a conversation of its own, opened from
+    /// this one, instead of waiting for that turn to end.
+    func setSendNow(_ available: Bool) {
+        updateControls { [self] in setControl(sendNowButton, visible: available) }
+    }
+
     private func setControl(_ control: UIButton, visible: Bool) {
         control.alpha = visible ? 1 : 0
         control.isUserInteractionEnabled = visible
@@ -237,7 +263,7 @@ final class ComposerModelBar: ComposerSectionView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let secondaryControls = [keyButton, effortButton, tierButton, modelsButton, configButton, retryButton, stopButton]
+        let secondaryControls = [keyButton, effortButton, tierButton, modelsButton, configButton, retryButton, sendNowButton, stopButton]
         let spacing: CGFloat = 8
         let modelMin: CGFloat = 44
         // The ring keeps its size whatever the row does around it: it has no
@@ -265,7 +291,7 @@ final class ComposerModelBar: ComposerSectionView {
             x = (bounds.width - modelWidth - otherWidth) / 2
         }
         let rowHeight = button.intrinsicContentSize.height
-        for control in [button, keyButton, effortButton, tierButton, modelsButton, configButton, retryButton, stopButton] {
+        for control in [button, keyButton, effortButton, tierButton, modelsButton, configButton, retryButton, sendNowButton, stopButton] {
             let width = control === button ? modelWidth : control.intrinsicContentSize.width
             control.frame = directionalFrame(
                 CGRect(x: x, y: 0, width: width, height: control.intrinsicContentSize.height),

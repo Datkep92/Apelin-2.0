@@ -269,13 +269,32 @@ final class ChatRuntime {
         return records[summary.id]?.summary ?? summary
     }
 
+    // FORK-PERSONALISATION: gửi ngay mở phiên con (owner, 12/12/2026)
+    /// `draft` sent at once in a conversation of its own, opened from `id` —
+    /// which is in the middle of a turn, and that turn is not cut and goes on
+    /// as if nothing had been sent. The new conversation is a child of `id`:
+    /// listed under it, and told in every turn's note where it came from and
+    /// how to work beside that turn. Answers the child's row and its send,
+    /// which shows the message there and throws if it never reached the host.
+    func sendNow(_ draft: ComposerDraft, from id: UUID) -> (summary: ChatSummary, sending: Task<Void, Error>)? {
+        guard let parent = records[id] else { return nil }
+        var summary = ChatSummary.untitled(lastInteraction: Date(), projectName: parent.summary.projectName)
+        summary.parentID = id
+        records[summary.id] = ChatRecord(summary: summary)
+        changed(summary.id)
+        return (summary, submit(draft, to: summary.id))
+    }
+
     /// Nothing sent, typed or attached, no session opening, not pinned and
-    /// not named: a row that holds nothing but its place.
+    /// not named: a row that holds nothing but its place. A child another
+    /// conversation started is not one, even while it holds nothing yet: its
+    /// place is under its parent, not a new chat the reader is offered.
     private func isUntouched(_ record: ChatRecord) -> Bool {
         let hasEvents = record.eventsLoaded ? !record.events.isEmpty : eventsFileExists(for: record.summary.id)
         return !hasEvents && record.sessionID == nil && record.task == nil && opening[record.summary.id] == nil
             && record.sending == nil && record.draft.text.isEmpty && record.draft.attachments.isEmpty
             && !record.summary.isPinned && record.summary.isNamedByReader != true
+            && record.summary.parentID == nil
     }
 
     private func eventsFileExists(for id: UUID) -> Bool {
@@ -861,6 +880,17 @@ final class ChatRuntime {
             reasoningEffort: selected?.effort,
             serviceTier: selected?.tier,
             tuning: selected.flatMap(ModelTuningStore.tuning(for:)),
+            // FORK-PERSONALISATION: gửi ngay mở phiên con (owner, 12/12/2026)
+            // A conversation the reader started beside a running turn says
+            // which one it came from, so it is told where it came from in
+            // every turn's note and the sidebar keeps it under that one.
+            openedFrom: record.summary.parentID
+                .flatMap { records[$0] }
+                .flatMap { parent in
+                    parent.sessionID.map {
+                        AgentOpenedFrom(sessionID: $0, title: parent.summary.displayTitle)
+                    }
+                },
         )
         if request.temporaryID != nil {
             try DataFolder.app.makeLevels(to: DataFolder.app.root.appendingPathComponent("Temporary/" + id.uuidString))

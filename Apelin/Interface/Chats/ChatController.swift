@@ -91,6 +91,10 @@ final class ChatController: UIViewController {
     /// Whether the model bar shows the Retry now, so a
     /// refresh that changes nothing does not relayout the bar.
     private var showsRetry = false
+    // FORK-PERSONALISATION: gửi ngay mở phiên con (owner, 12/12/2026)
+    /// Whether the model bar shows Send Now, so a refresh that changes
+    /// nothing does not relayout the bar.
+    private var showsSendNow = false
     /// The model the bar names, so a refresh that changed nothing does not
     /// rebuild its menus; a retry names another model.
     private var shownModel: ComposerModelSelection?
@@ -214,6 +218,8 @@ final class ChatController: UIViewController {
             guard let id = self?.chat?.id else { return }
             Task { await self?.runtime.retryFailedMessage(id) }
         }
+        // FORK-PERSONALISATION: gửi ngay mở phiên con (owner, 12/12/2026)
+        composer.modelBar.onSendNow = { [weak self] in self?.sendNow() }
         composer.modelBar.onModelsTapped = { [weak self] in self?.showModelActivation() }
         composer.modelBar.onConfigTapped = { [weak self] in self?.showModelTuning() }
         composer.modelBar.onContextTapped = { [weak self] in self?.showChatContext() }
@@ -742,6 +748,14 @@ final class ChatController: UIViewController {
             if retryable != showsRetry {
                 showsRetry = retryable
                 composer.modelBar.setRetry(retryable)
+            }
+            // FORK-PERSONALISATION: gửi ngay mở phiên con (owner, 12/12/2026)
+            // Shown only while this conversation is in the middle of a turn:
+            // what is typed can go beside it instead of waiting. An idle
+            // conversation sends as it always has, so no button is offered.
+            if summary.isWorking != showsSendNow {
+                showsSendNow = summary.isWorking
+                composer.modelBar.setSendNow(summary.isWorking)
             }
         }
     }
@@ -1316,6 +1330,51 @@ extension ChatController {
         Task { @MainActor in
             do {
                 try await sending.value
+            } catch {
+                presentNotice(title: "Unable to Send Message", message: error.readableMessage)
+            }
+        }
+    }
+
+    // FORK-PERSONALISATION: gửi ngay mở phiên con (owner, 12/12/2026)
+    /// What is typed goes at once to a conversation of its own, opened from
+    /// this one, whose turn runs on untouched: the reader stays here, the box
+    /// is left empty, and the new conversation is named in a notice and sits
+    /// under this one in the sidebar.
+    private func sendNow() {
+        guard let chat else { return }
+        var draft = composer.draft
+        if let (expanded, _) = ChatCommandStore.shared.expand(draft.text) {
+            draft.text = expanded
+        }
+        guard !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !draft.attachments.isEmpty
+        else { return }
+        guard let sent = runtime.sendNow(draft, from: chat.id) else { return }
+        // The text crossed over whole: this conversation is left with nothing
+        // typed, saved as such, so coming back here shows an empty box.
+        let empty = ComposerDraft()
+        runtime.saveDraft(empty, for: chat.id)
+        composer.restore(draft: empty)
+        ConversationNotices.shared.requestAuthorizationIfNeeded()
+        // The new conversation has no name yet, so the notice says what went
+        // there: its first line, cut, or the count of what could not be typed.
+        let firstLine = draft.text
+            .split(whereSeparator: \.isNewline)
+            .first
+            .map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+        let message = firstLine.isEmpty
+            ? String(localized: "Attachments")
+            : String(firstLine.prefix(60))
+        SPIndicator.present(
+            title: String(localized: "Sent to a New Chat"),
+            message: message,
+            preset: .done,
+            haptic: .success,
+        )
+        Task { @MainActor in
+            do {
+                try await sent.sending.value
             } catch {
                 presentNotice(title: "Unable to Send Message", message: error.readableMessage)
             }
