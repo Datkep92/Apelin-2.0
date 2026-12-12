@@ -37,6 +37,9 @@ enum AgentHandler: DomainHandler {
             return reply
         case .agentRewind:
             return await forward(request, AgentRewindRequest.self, host: host) { $0.sessionID }
+        // FORK-PERSONALISATION: gửi ngay trên tin đang chờ (owner, 12/12/2026)
+        case .agentWithdraw:
+            return await forward(request, AgentWithdrawRequest.self, host: host) { $0.sessionID }
         case .agentCompact:
             return await forward(request, AgentCompactRequest.self, host: host) { $0.sessionID }
         case .agentPlan:

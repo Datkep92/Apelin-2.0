@@ -423,6 +423,85 @@ struct ScriptedSessionTests {
         await session.close()
     }
 
+    // FORK-PERSONALISATION: gửi ngay trên tin đang chờ (owner, 12/12/2026)
+    @Test(.timeLimit(.minutes(1)))
+    func `one queued message withdrawn is never read, and the one behind it still is`() async throws {
+        let home = try TemporaryHome()
+        defer { home.remove() }
+        let faux = await registerFauxProvider()
+        defer { faux.unregister() }
+        let seen = SeenText()
+        faux.setResponses([
+            .message(fauxAssistantMessage(
+                blocks: [fauxToolCall(
+                    name: "apelin_package_remove",
+                    arguments: ["reason": "Remove it", "installation_id": "inst-1"],
+                )],
+                stopReason: .toolUse,
+            )),
+            .factory { context, _, _, _ in
+                let text = context.messages.compactMap { message -> String? in
+                    guard case let .user(user) = message else { return nil }
+                    return user.content.compactMap { block -> String? in
+                        if case let .text(content) = block {
+                            return content.text
+                        }
+                        return nil
+                    }.joined()
+                }.joined(separator: "\n")
+                await seen.set(text)
+                return fauxAssistantMessage("Kept them.")
+            },
+        ])
+        let session = try await AgentSession(
+            configuration: AgentSessionConfiguration(project: home.project, provider: .registered(faux.getModel()), approval: ApprovalPolicy(mode: .confirm), dataRoot: home.dataRoot),
+            backend: MockBackend(),
+            digests: MockDigestLedger(),
+            credentials: DeliveredCredentialSource(),
+        )
+        let stream = try await session.events(afterSeq: 0)
+        try await session.prompt("remove it")
+        let moving = UUID()
+        let waiting = UUID()
+        var events: [AgentSessionEvent] = []
+        var withdrew: Bool?
+        for await record in stream {
+            events.append(record.event)
+            if case let .approvalRequested(request) = record.event {
+                try await session.prompt("go to the new chat", messageID: moving)
+                try await session.prompt("and keep the logs", messageID: waiting)
+                withdrew = await session.withdrawQueued(id: moving)
+                try await session.approve(requestID: request.id, decision: .approve(.once))
+            }
+            if case .finished = record.event {
+                break
+            }
+        }
+        #expect(withdrew == true)
+        #expect(events.contains(.queuedMessagesDropped(ids: [moving])), "\(events)")
+        #expect(!events.contains {
+            if case .userMessage(moving, _, _, _) = $0 {
+                true
+            } else {
+                false
+            }
+        }, "the withdrawn message is not in the conversation: \(events)")
+        #expect(events.contains {
+            if case .userMessage(waiting, "and keep the logs", _, _) = $0 {
+                true
+            } else {
+                false
+            }
+        }, "the one behind it is still taken: \(events)")
+        let read = await seen.text
+        #expect(read.contains("and keep the logs"), "the model read the one still queued: \(read)")
+        #expect(!read.contains("go to the new chat"), "and never the withdrawn one: \(read)")
+        // nothing is left under that id, so a second withdraw says so
+        let again = await session.withdrawQueued(id: moving)
+        #expect(again == false)
+        await session.close()
+    }
+
     @Test(.timeLimit(.minutes(1)))
     func `a message queued when the run fails starts the next run, and is read once`() async throws {
         let home = try TemporaryHome()

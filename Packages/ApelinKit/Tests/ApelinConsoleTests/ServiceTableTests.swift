@@ -137,6 +137,11 @@ final class ServiceTableTests: XCTestCase {
             return Row(reply: ack) { try await $0.agentSteer(sessionID: "s", text: "stop") }
         case .agentAbort:
             return Row(reply: ack) { try await $0.agentAbort(sessionID: "s") }
+        // FORK-PERSONALISATION: gửi ngay trên tin đang chờ (owner, 12/12/2026)
+        case .agentWithdraw:
+            return Row(reply: AgentWithdrawResponse(withdrawn: true)) {
+                _ = try await $0.agentWithdraw(sessionID: "s", messageID: UUID())
+            }
         case .agentRewind:
             return Row(reply: AgentRewindResponse(restoredFiles: 0, lastSeq: 2)) {
                 _ = try await $0.agentRewind(sessionID: "s", messageID: UUID())

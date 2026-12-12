@@ -149,6 +149,12 @@ public enum AgentWorker {
             await WorkerMain.serve(AgentRewindRequest.self, request) { rewind in
                 try await state.session(rewind.sessionID).rewind(to: rewind.messageID)
             }
+        // FORK-PERSONALISATION: gửi ngay trên tin đang chờ (owner, 12/12/2026)
+        case .agentWithdraw:
+            await WorkerMain.serve(AgentWithdrawRequest.self, request) { withdraw in
+                let session = try await state.session(withdraw.sessionID)
+                return AgentWithdrawResponse(withdrawn: await session.withdrawQueued(id: withdraw.messageID))
+            }
         case .agentCompact:
             await WorkerMain.serve(AgentCompactRequest.self, request) { compact in
                 try await state.session(compact.sessionID).compact()

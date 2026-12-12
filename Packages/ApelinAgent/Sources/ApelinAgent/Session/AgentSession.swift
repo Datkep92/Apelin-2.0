@@ -88,6 +88,12 @@ public actor AgentSession {
         /// never takes it.
         var told: PromptState
         var restartUntold: Bool
+        // FORK-PERSONALISATION: gửi ngay trên tin đang chờ (owner, 12/12/2026)
+        /// The message the loop was handed, whole. kwwk holds it in its
+        /// steering queue until a step takes it, so one withdrawn is taken
+        /// back out by rebuilding that queue, and the ones still waiting are
+        /// steered again as they were — pictures included.
+        var message: UserMessage
     }
 
     /// Messages sent while a run was going, oldest first.
@@ -812,6 +818,7 @@ public actor AgentSession {
                     injected: prompt,
                     told: toldBefore,
                     restartUntold: restartUntoldBefore,
+                    message: message,
                 ))
                 agent.steer(message)
                 return
@@ -1363,6 +1370,35 @@ public actor AgentSession {
         queued.removeAll()
         submitted.subtract(ids)
         await record(.queuedMessagesDropped(ids: ids))
+    }
+
+    // FORK-PERSONALISATION: gửi ngay trên tin đang chờ (owner, 12/12/2026)
+    /// Takes one queued message out by id: the run's loop will not take it,
+    /// it is not in the conversation, and the app is told which row goes (a
+    /// `queuedMessagesDropped` naming that one id). False when the run has
+    /// already taken it, or nothing was queued under that id, so the app says
+    /// so instead of pretending it moved.
+    ///
+    /// The messages still waiting are steered again: kwwk keeps every queued
+    /// message in its steering queue and takes it at a step, so one taken out
+    /// of `queued` alone would still be read.
+    @discardableResult
+    public func withdrawQueued(id: UUID) async -> Bool {
+        guard let index = queued.firstIndex(where: { $0.id == id }) else { return false }
+        let withdrawn = queued.remove(at: index)
+        submitted.remove(id)
+        // The changes it carried were never read, exactly as for a dropped
+        // queue: the next message tells them again.
+        if index == 0 {
+            told = withdrawn.told
+            restartUntold = withdrawn.restartUntold
+        }
+        agent.clearSteeringQueue()
+        for waiting in queued {
+            agent.steer(waiting.message)
+        }
+        await record(.queuedMessagesDropped(ids: [id]))
+        return true
     }
 
     // FORK-PERSONALISATION: hook vòng đời công cụ (owner, 09/12/2026)

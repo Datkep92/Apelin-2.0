@@ -506,6 +506,33 @@ public struct AgentAbortRequest: OperationRequest {
     }
 }
 
+// FORK-PERSONALISATION: gửi ngay trên tin đang chờ (owner, 12/12/2026)
+/// Takes one message out of a running turn's queue by id, so that turn never
+/// reads it: the session records `queuedMessagesDropped` naming that one id,
+/// and the app's faded row goes. `withdrawn` is false when the turn has
+/// already taken the message — or nothing was queued under that id — and it
+/// then stays in the conversation where it is.
+public struct AgentWithdrawRequest: OperationRequest {
+    public typealias Response = AgentWithdrawResponse
+    public static let operation = AppOperation.agentWithdraw
+    public var sessionID: String
+    public var messageID: UUID
+
+    public init(sessionID: String, messageID: UUID) {
+        self.sessionID = sessionID
+        self.messageID = messageID
+    }
+}
+
+/// Whether the message was still waiting: false means the run had taken it.
+public struct AgentWithdrawResponse: Codable, Sendable, Hashable {
+    public var withdrawn: Bool
+
+    public init(withdrawn: Bool) {
+        self.withdrawn = withdrawn
+    }
+}
+
 public struct AgentRewindRequest: OperationRequest {
     public typealias Response = AgentRewindResponse
     public static let operation = AppOperation.agentRewind
@@ -674,6 +701,13 @@ public extension ApelinService {
 
     func agentAbort(sessionID: String) async throws {
         _ = try await send(AgentAbortRequest(sessionID: sessionID))
+    }
+
+    // FORK-PERSONALISATION: gửi ngay trên tin đang chờ (owner, 12/12/2026)
+    /// Whether the message was still queued and is now out of the turn.
+    func agentWithdraw(sessionID: String, messageID: UUID) async throws -> Bool {
+        let response = try await send(AgentWithdrawRequest(sessionID: sessionID, messageID: messageID))
+        return response.withdrawn
     }
 
     func agentRewind(sessionID: String, messageID: UUID) async throws -> AgentRewindResponse {

@@ -64,6 +64,8 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
     case agentPrompt
     case agentSteer
     case agentAbort
+    // FORK-PERSONALISATION: gửi ngay trên tin đang chờ (owner, 12/12/2026)
+    case agentWithdraw
     case agentRewind
     case agentCompact
     case agentPlan
@@ -138,7 +140,7 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
         case .ptyOpen, .ptyAttach, .ptyResize, .ptyClose: .terminal
         case .logStream, .crashList, .crashOpen, .crashSymbolicate: .logs
         case .confirmLoaded, .confirmLoadedAttach, .captureScreen, .readUITree, .uiAction: .diagnostics
-        case .agentOpen, .agentPrompt, .agentSteer, .agentAbort, .agentRewind, .agentCompact, .agentPlan, .agentApprove, .agentAttach, .agentList,
+        case .agentOpen, .agentPrompt, .agentSteer, .agentAbort, .agentWithdraw, .agentRewind, .agentCompact, .agentPlan, .agentApprove, .agentAttach, .agentList,
              .agentClose, .agentRunCode, .agentCredentialImport, .agentAccountList, .agentSkillList,
              .agentAPIConfiguration, .agentModelList,
              .agentModelActivate, .agentModelProbe, .agentSignIn, .agentSignInRespond, .agentSignInCancel, .agentSignOut:
@@ -206,6 +208,7 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
         case .agentPrompt: AgentPromptRequest.self
         case .agentSteer: AgentSteerRequest.self
         case .agentAbort: AgentAbortRequest.self
+        case .agentWithdraw: AgentWithdrawRequest.self
         case .agentRewind: AgentRewindRequest.self
         case .agentCompact: AgentCompactRequest.self
         case .agentPlan: AgentPlanRequest.self
