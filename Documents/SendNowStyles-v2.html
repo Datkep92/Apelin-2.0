@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Nút Gửi ngay — 8 kiểu để duyệt</title>
+<style>
+  :root{
+    --blue:#0A84FF; --blue-deep:#0060DF;
+    --ink:#fff; --muted:#8e8e93;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;background:#000;color:#fff;
+    font-family:-apple-system,SF Pro Text,system-ui,"Helvetica Neue",sans-serif;
+    font-size:15px;-webkit-text-size-adjust:100%;
+    padding-bottom:96px}
+  header{padding:20px 16px 4px}
+  h1{font-size:20px;line-height:1.25;margin:0}
+  .lead{color:var(--muted);font-size:13px;line-height:1.55;margin:8px 0 0}
+  .lead b{color:#c7c7cc;font-weight:600}
+
+  /* một kiểu = một thẻ */
+  .v{margin:16px 12px 0;border-radius:18px;background:#111114;
+     border:1px solid #1e1e22;overflow:hidden}
+  .vhead{display:flex;align-items:center;gap:8px;padding:12px 14px 0}
+  .num{width:22px;height:22px;flex:0 0 22px;border-radius:50%;
+       background:#1e1e22;color:#c7c7cc;font-size:12px;font-weight:700;
+       display:grid;place-items:center}
+  .vname{font-size:13.5px;font-weight:600;letter-spacing:.01em}
+  .tag{margin-left:auto;font-size:10.5px;font-weight:700;letter-spacing:.05em;
+       color:var(--blue);background:rgba(10,132,255,.14);
+       padding:3px 7px;border-radius:999px}
+  .pair{display:flex;gap:8px;padding:12px 12px 4px}
+  .pane{flex:1;min-width:0;border-radius:14px;padding:14px 10px 12px;
+        display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+  .pane.dark{background:#000;border:1px solid #1a1a1d}
+  .pane.light{background:#f2f2f7}
+  .stamp{font-size:10px;color:var(--muted);letter-spacing:.02em;align-self:flex-end;
+         display:flex;align-items:center;gap:4px}
+  .light .stamp{color:#8a8a8e}
+
+  /* bong bóng tin đang chờ: hơi mờ, đúng như trên app */
+  .bubble{max-width:100%;color:#fff;padding:8px 12px;line-height:1.35;
+    font-size:13.5px;border-radius:16px 16px 4px 16px;opacity:.55;
+    background:linear-gradient(160deg,var(--blue),var(--blue-deep));
+    word-break:break-word}
+
+  /* nút chung */
+  .btn{font-family:inherit;border:0;background:none;color:inherit;
+       font-size:12.5px;font-weight:600;line-height:1;
+       display:inline-flex;align-items:center;justify-content:center;gap:5px;
+       padding:0;cursor:pointer;transition:transform .12s ease,opacity .12s ease}
+  .btn:active{transform:scale(.95);opacity:.8}
+  .btn svg{flex:0 0 auto;display:block}
+
+  /* 1 — chip nhạt (bản đang cài) */
+  .s1{background:rgba(10,132,255,.14);color:var(--blue);
+      padding:6px 11px;border-radius:9px}
+  .light .s1{background:rgba(10,132,255,.13);color:#0070E0}
+
+  /* 2 — viên đặc */
+  .s2{background:var(--blue);color:#fff;padding:7px 13px;border-radius:999px;
+      box-shadow:0 2px 8px rgba(10,132,255,.35)}
+  .light .s2{background:#0070E0;box-shadow:0 2px 8px rgba(0,112,224,.28)}
+
+  /* 3 — viền mảnh */
+  .s3{color:var(--blue);padding:6px 12px;border-radius:999px;
+      box-shadow:inset 0 0 0 1px rgba(10,132,255,.6)}
+  .light .s3{color:#0070E0;box-shadow:inset 0 0 0 1px rgba(0,112,224,.55)}
+
+  /* 4 — xám mờ */
+  .s4{background:rgba(120,120,128,.24);color:#e5e5ea;
+      padding:7px 13px;border-radius:999px}
+  .light .s4{background:rgba(120,120,128,.16);color:#1c1c1e}
+
+  /* 5 — nhỏ sát tin, mũi tên */
+  .s5{background:rgba(10,132,255,.14);color:var(--blue);
+      font-size:11.5px;font-weight:600;padding:4px 9px;border-radius:999px}
+  .s5 svg{opacity:.9}
+  .light .s5{background:rgba(10,132,255,.12);color:#0070E0}
+
+  /* 6 — kính mờ (glass) */
+  .s6{color:#fff;padding:6px 12px;border-radius:999px;
+      background:rgba(255,255,255,.12);
+      -webkit-backdrop-filter:blur(14px) saturate(160%);
+      backdrop-filter:blur(14px) saturate(160%);
+      box-shadow:inset 0 0 0 .5px rgba(255,255,255,.32),
+                 inset 0 1px 0 rgba(255,255,255,.22),
+                 0 3px 12px rgba(0,0,0,.35)}
+  .light .s6{color:#0a0a0a;background:rgba(255,255,255,.62);
+      box-shadow:inset 0 0 0 .5px rgba(0,0,0,.10),
+                 inset 0 1px 0 rgba(255,255,255,.9),
+                 0 2px 8px rgba(0,0,0,.10)}
+
+  /* 7 — chữ gạch chân */
+  .s7{color:var(--blue);padding:2px 0;text-decoration:underline;
+      text-underline-offset:3.5px;text-decoration-thickness:1.5px;
+      font-weight:600}
+  .light .s7{color:#0070E0}
+
+  /* 8 — viên đặc có máy bay giấy */
+  .s8{background:var(--blue);color:#fff;padding:6px 12px 6px 10px;
+      border-radius:999px;box-shadow:0 2px 10px rgba(10,132,255,.35)}
+  .light .s8{background:#0070E0;box-shadow:0 2px 8px rgba(0,112,224,.26)}
+
+  .cap{padding:2px 14px 14px;font-size:12px;color:var(--muted);line-height:1.5}
+  .cap b{color:#d1d1d6;font-weight:600}
+
+  /* thanh chọn ở đáy */
+  .bar{position:fixed;left:0;right:0;bottom:0;padding:12px 16px 18px;
+       background:linear-gradient(180deg,rgba(0,0,0,0),#000 45%);
+       display:flex;align-items:center;gap:10px;pointer-events:none}
+  .bar .pill{pointer-events:auto;margin-left:auto;
+       background:#1c1c1e;border:1px solid #2c2c30;border-radius:999px;
+       padding:9px 14px;font-size:13px;color:#d1d1d6;white-space:nowrap;
+       overflow:hidden;text-overflow:ellipsis;max-width:72%}
+  .bar .pill b{color:#fff;font-weight:600}
+  .v.sel{border-color:var(--blue);box-shadow:0 0 0 1px var(--blue) inset}
+  .v.sel .num{background:var(--blue);color:#fff}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Nút “Gửi ngay” — 8 kiểu</h1>
+  <p class="lead">Tin mờ là tin Sếp gửi trong lúc agent đang chạy. Nút nằm ngay
+  dưới bong bóng, phía phải. Mỗi kiểu có hai khung: <b>nền tối</b> và
+  <b>nền sáng</b>. Chạm vào một kiểu để đánh dấu, rồi nhắn số cho tôi.</p>
+</header>
+
+<!-- 1 -->
+<section class="v" data-n="1" data-name="Chip nhạt — bản đang cài">
+  <div class="vhead"><span class="num">1</span><span class="vname">Chip nhạt</span><span class="tag">ĐANG CÀI</span></div>
+  <div class="pair">
+    <div class="pane dark"><div class="bubble">Đọc lại rồi báo tôi.</div><button class="btn s1">Gửi ngay</button></div>
+    <div class="pane light"><div class="bubble">Đọc lại rồi báo tôi.</div><button class="btn s1">Gửi ngay</button></div>
+  </div>
+  <p class="cap">Nền xanh rất nhạt, chữ xanh, bo góc vừa. <b>Kín đáo như một nhãn</b>, dễ bị bỏ qua.</p>
+</section>
+
+<!-- 2 -->
+<section class="v" data-n="2" data-name="Viên đặc">
+  <div class="vhead"><span class="num">2</span><span class="vname">Viên đặc</span></div>
+  <div class="pair">
+    <div class="pane dark"><div class="bubble">Đọc lại rồi báo tôi.</div><button class="btn s2">Gửi ngay</button></div>
+    <div class="pane light"><div class="bubble">Đọc lại rồi báo tôi.</div><button class="btn s2">Gửi ngay</button></div>
+  </div>
+  <p class="cap">Xanh đặc, chữ trắng, bo tròn hết, có bóng nhẹ. <b>Rõ nhất</b> — thấy ngay là bấm được.</p>
+</section>
+
+<!-- 3 -->
+<section class="v" data-n="3" data-name="Viền mảnh">
+  <div class="vhead"><span class="num">3</span><span class="vname">Viền mảnh</span></div>
+  <div class="pair">
+    <div class="pane dark"><div class="bubble">Đọc lại rồi báo tôi.</div><button class="btn s3">Gửi ngay</button></div>
+    <div class="pane light"><div class="bubble">Đọc lại rồi báo tôi.</div><button class="btn s3">Gửi ngay</button></div>
+  </div>
+  <p class="cap">Chỉ một đường viền xanh, nền trong. Gọn, sáng, không chói.</p>
+</section>
+
+<!-- 4 -->
+<section class="v" data-n="4" data-name="Xám mờ">
+  <div class="vhead"><span class="num">4</span><span class="vname">Xám mờ</span></div>
+  <div class="pair">
+    <div class="pane dark"><div class="bubble">Đọc lại rồi báo tôi.</div><button class="btn s4">Gửi ngay</button></div>
+    <div class="pane light"><div class="bubble">Đọc lại rồi báo tôi.</div><button class="btn s4">Gửi ngay</button></div>
+  </div>
+  <p class="cap">Không màu, kiểu nút phụ của iOS. Trung tính, không tranh với bong bóng.</p>
+</section>
+
+<!-- 5 -->
+<section class="v" data-n="5" data-name="Nhỏ sát tin, có mũi tên">
+  <div class="vhead"><span class="num">5</span><span class="vname">Nhỏ, sát tin</span></div>
+  <div class="pair">
+    <div class="pane dark"><div class="bubble">Đọc lại rồi báo tôi.</div><button class="btn s5"><svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8L8 2M8 2H3.6M8 2V6.4"/></svg>Gửi ngay</button></div>
+    <div class="pane light"><div class="bubble">Đọc lại rồi báo tôi.</div><button class="btn s5"><svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8L8 2M8 2H3.6M8 2V6.4"/></svg>Gửi ngay</button></div>
+  </div>
+  <p class="cap">Cỡ chữ 11.5, chip tròn nhỏ kèm mũi tên chéo. Rất gọn, ít chiếm chỗ theo chiều cao.</p>
+</section>
+
+<!-- 6 -->
+<section class="v" data-n="6" data-name="Kính mờ">
+  <div class="vhead"><span class="num">6</span><span class="vname">Kính mờ</span></div>
+  <div class="pair">
+    <div class="pane dark"><div class="bubble">Đọc lại rồi báo tôi.</div><button class="btn s6">Gửi ngay</button></div>
+    <div class="pane light"><div class="bubble">Đọc lại rồi báo tôi.</div><button class="btn s6">Gửi ngay</button></div>
+  </div>
+  <p class="cap">Nền trong mờ blur, viền sáng 0.5pt — kiểu “liquid glass” của iOS 26. Hiện đại, nhẹ.</p>
+</section>
+
+<!-- 7 -->
+<section class="v" data-n="7" data-name="Chữ gạch chân">
+  <div class="vhead"><span class="num">7</span><span class="vname">Chữ gạch chân</span></div>
+  <div class="pair">
+    <div class="pane dark"><div class="bubble">Đọc lại rồi báo tôi.</div><button class="btn s7">Gửi ngay ↗</button></div>
+    <div class="pane light"><div class="bubble">Đọc lại rồi báo tôi.</div><button class="btn s7">Gửi ngay ↗</button></div>
+  </div>
+  <p class="cap">Nhẹ nhất: như một đường dẫn, không khung. Kín nhất, nhưng dễ bị bỏ qua.</p>
+</section>
+
+<!-- 8 -->
+<section class="v" data-n="8" data-name="Viên đặc có máy bay giấy">
+  <div class="vhead"><span class="num">8</span><span class="vname">Viên đặc + máy bay giấy</span></div>
+  <div class="pair">
+    <div class="pane dark"><div class="bubble">Đọc lại rồi báo tôi.</div><button class="btn s8"><svg width="11" height="11" viewBox="0 0 12 12" fill="currentColor"><path d="M1.1 10.9 11 6 1.1 1.1l1.4 4.2L8 6 2.5 6.7z"/></svg>Gửi ngay</button></div>
+    <div class="pane light"><div class="bubble">Đọc lại rồi báo tôi.</div><button class="btn s8"><svg width="11" height="11" viewBox="0 0 12 12" fill="currentColor"><path d="M1.1 10.9 11 6 1.1 1.1l1.4 4.2L8 6 2.5 6.7z"/></svg>Gửi ngay</button></div>
+  </div>
+  <p class="cap">Xanh đặc như kiểu 2, thêm máy bay giấy nhỏ — <b>nói đúng việc nút làm</b> mà không cần đọc chữ.</p>
+</section>
+
+<div class="bar"><div class="pill" id="pill">Chạm một kiểu để đánh dấu</div></div>
+
+<script>
+const pill = document.getElementById('pill');
+document.querySelectorAll('.v').forEach(v => {
+  v.addEventListener('click', e => {
+    if (e.target.closest('.btn')) e.preventDefault();
+    document.querySelectorAll('.v.sel').forEach(x => x.classList.remove('sel'));
+    v.classList.add('sel');
+    pill.innerHTML = 'Sếp chọn: <b>kiểu ' + v.dataset.n + ' — ' + v.dataset.name + '</b>';
+    v.scrollIntoView({behavior:'smooth', block:'center'});
+  });
+});
+</script>
+</body>
+</html>

@@ -91,7 +91,7 @@ final class ChatMessageRow: ListRowView {
     /// The small titled button under a waiting message's bubble, naming that.
     private let sendNowButton = UIButton(type: .system)
     /// Its height, and the space its bubble leaves above it.
-    private static let sendNowHeight: CGFloat = 26
+    private static let sendNowHeight: CGFloat = 30
     private static let sendNowSpacing: CGFloat = 4
     private let copyButton = UIButton(type: .system)
     private let resendButton = UIButton(type: .system)
@@ -264,12 +264,17 @@ final class ChatMessageRow: ListRowView {
     /// The one control a waiting message carries: a small button with words,
     /// so the way out of the queue is named rather than a symbol beside Stop.
     private func configureSendNowButton() {
-        var configuration = UIButton.Configuration.gray()
+        // Outline pill, owner's pick 12/12/2026: a hairline of blue and nothing
+        // filled, so the way out of the queue reads as a button without
+        // competing with the bubble above it.
+        var configuration = UIButton.Configuration.plain()
         configuration.title = String(localized: "Send Now")
-        configuration.cornerStyle = .small
-        configuration.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 10, bottom: 4, trailing: 10)
+        configuration.cornerStyle = .capsule
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 5, leading: 12, bottom: 5, trailing: 12)
         configuration.baseForegroundColor = .systemBlue
-        configuration.background.backgroundColor = UIColor.systemBlue.withAlphaComponent(0.12)
+        configuration.background.backgroundColor = .clear
+        configuration.background.strokeColor = UIColor.systemBlue.withAlphaComponent(0.6)
+        configuration.background.strokeWidth = 1
         configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
             var out = incoming
             out.font = UIFont.preferredFont(forTextStyle: .footnote)
