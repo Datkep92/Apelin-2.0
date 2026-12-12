@@ -52,6 +52,23 @@
         }
       }
     },
+    "Sent to the New Chat Too": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sent to the New Chat Too"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã gửi sang trò chuyện mới; tin ở đây vẫn giữ"
+          }
+        }
+      }
+    },
     "Name This Key": {
       "extractionState": "manual",
       "localizations": {
@@ -14369,6 +14386,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nhà cung cấp này không khả dụng. Bạn có thể thêm nhà cung cấp khác trong Cài đặt."
+          }
+        }
+      }
+    },
+    "This turn had already taken the message, so it stays here as well.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This turn had already taken the message, so it stays here as well."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lượt đang chạy đã nhận tin này rồi, nên tin vẫn nằm ở đây."
           }
         }
       }

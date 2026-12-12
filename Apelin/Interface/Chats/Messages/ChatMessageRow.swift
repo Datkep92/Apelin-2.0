@@ -84,6 +84,15 @@ final class ChatMessageRow: ListRowView {
     /// and to its left: its words copied, or sent again.
     var onCopy: ((ChatMessage) -> Void)?
     var onResend: ((ChatMessage) -> Void)?
+    // FORK-PERSONALISATION: gửi ngay trên tin đang chờ (owner, 12/12/2026)
+    /// A message the running turn has not taken yet: the reader may move it to
+    /// a conversation of its own instead of waiting, which the controller does.
+    var onSendNow: ((ChatMessage) -> Void)?
+    /// The small titled button under a waiting message's bubble, naming that.
+    private let sendNowButton = UIButton(type: .system)
+    /// Its height, and the space its bubble leaves above it.
+    private static let sendNowHeight: CGFloat = 26
+    private static let sendNowSpacing: CGFloat = 4
     private let copyButton = UIButton(type: .system)
     private let resendButton = UIButton(type: .system)
     private static let actionSide: CGFloat = 24
@@ -141,6 +150,9 @@ final class ChatMessageRow: ListRowView {
         addSubview(resendButton)
         configureActionButton(copyButton, symbol: "doc.on.doc", label: "Copy", action: #selector(handleCopy))
         configureActionButton(resendButton, symbol: "arrow.clockwise", label: "Send Again", action: #selector(handleResend))
+        // FORK-PERSONALISATION: gửi ngay trên tin đang chờ (owner, 12/12/2026)
+        addSubview(sendNowButton)
+        configureSendNowButton()
         addSubview(markdownView)
         markdownView.linkHandler = { [weak self] link, _, _ in
             let url: URL? = switch link {
@@ -198,6 +210,9 @@ final class ChatMessageRow: ListRowView {
         onAttachmentLayoutChanged = nil
         onCopy = nil
         onResend = nil
+        // FORK-PERSONALISATION: gửi ngay trên tin đang chờ (owner, 12/12/2026)
+        onSendNow = nil
+        sendNowButton.isHidden = true
         onPreview = nil
         onPreviewImages = nil
         onOpenURL = nil
@@ -243,6 +258,32 @@ final class ChatMessageRow: ListRowView {
     @objc private func handleResend() {
         guard let message = shownMessage, message.role == .user else { return }
         onResend?(message)
+    }
+
+    // FORK-PERSONALISATION: gửi ngay trên tin đang chờ (owner, 12/12/2026)
+    /// The one control a waiting message carries: a small button with words,
+    /// so the way out of the queue is named rather than a symbol beside Stop.
+    private func configureSendNowButton() {
+        var configuration = UIButton.Configuration.gray()
+        configuration.title = String(localized: "Send Now")
+        configuration.cornerStyle = .small
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 10, bottom: 4, trailing: 10)
+        configuration.baseForegroundColor = .systemBlue
+        configuration.background.backgroundColor = UIColor.systemBlue.withAlphaComponent(0.12)
+        configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+            var out = incoming
+            out.font = UIFont.preferredFont(forTextStyle: .footnote)
+            return out
+        }
+        sendNowButton.configuration = configuration
+        sendNowButton.accessibilityLabel = String(localized: "Send Now in a New Chat")
+        sendNowButton.addTarget(self, action: #selector(handleSendNow), for: .touchUpInside)
+        sendNowButton.isHidden = true
+    }
+
+    @objc private func handleSendNow() {
+        guard let message = shownMessage, message.role == .user, message.isQueued else { return }
+        onSendNow?(message)
     }
 
     /// A long press on a user message: the controller offers its own actions.
@@ -305,6 +346,11 @@ final class ChatMessageRow: ListRowView {
         shownID = message.id
         shownMessage = message
         label.accessibilityValue = waiting ? String(localized: "Waiting to Send") : nil
+        // FORK-PERSONALISATION: gửi ngay trên tin đang chờ (owner, 12/12/2026)
+        // Only a message the run has not taken yet offers the way out of its
+        // queue; the row is taller by that button while it waits
+        // (`height(for:)`).
+        sendNowButton.isHidden = !waiting
         bubble.isHidden = !isUser || message.text.isEmpty
         senderLabel.text = isUser ? message.sender : nil
         senderLabel.isHidden = senderLabel.text == nil
@@ -411,6 +457,16 @@ final class ChatMessageRow: ListRowView {
                 width: side,
                 height: side,
             ))
+            // FORK-PERSONALISATION: gửi ngay trên tin đang chờ (owner, 12/12/2026)
+            // Under the bubble at its trailing edge, never over its words.
+            let sendSize = sendNowButton.intrinsicContentSize
+            let sendWidth = min(sendSize.width, content.width)
+            sendNowButton.frame = directionalFrame(CGRect(
+                x: content.maxX - sendWidth,
+                y: bubble.frame.maxY + Self.sendNowSpacing,
+                width: sendWidth,
+                height: max(Self.sendNowHeight, sendSize.height),
+            ))
         } else {
             let textHeight = hasText ? max(0, content.height - attachmentHeight - gap) : 0
             markdownView.frame = CGRect(x: content.minX, y: content.minY, width: content.width, height: textHeight)
@@ -455,7 +511,10 @@ final class ChatMessageRow: ListRowView {
         )
         let gap = textHeight > 0 && attachmentHeight > 0 ? ChatMarkdownView.blockSpacing : 0
         let senderHeight = user && message.sender != nil ? Self.senderHeight : 0
-        let body = senderHeight + textHeight + attachmentHeight + gap + insets.top + insets.bottom
+        // FORK-PERSONALISATION: gửi ngay trên tin đang chờ (owner, 12/12/2026)
+        // A waiting message carries its Send Now button under the bubble.
+        let sendNowHeight = user && message.isQueued ? Self.sendNowSpacing + Self.sendNowHeight : 0
+        let body = senderHeight + textHeight + attachmentHeight + gap + insets.top + insets.bottom + sendNowHeight
         // A user message's row is never shorter than its two stacked buttons.
         return user ? max(body, insets.top + Self.actionStackHeight + insets.bottom) : body
     }

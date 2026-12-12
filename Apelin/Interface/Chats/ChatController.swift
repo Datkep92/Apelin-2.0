@@ -1,3 +1,4 @@
+import AlertController
 import ApelinProtocol
 import ListViewKit
 import SnapKit
@@ -91,10 +92,6 @@ final class ChatController: UIViewController {
     /// Whether the model bar shows the Retry now, so a
     /// refresh that changes nothing does not relayout the bar.
     private var showsRetry = false
-    // FORK-PERSONALISATION: gửi ngay mở phiên con (owner, 12/12/2026)
-    /// Whether the model bar shows Send Now, so a refresh that changes
-    /// nothing does not relayout the bar.
-    private var showsSendNow = false
     /// The model the bar names, so a refresh that changed nothing does not
     /// rebuild its menus; a retry names another model.
     private var shownModel: ComposerModelSelection?
@@ -218,8 +215,6 @@ final class ChatController: UIViewController {
             guard let id = self?.chat?.id else { return }
             Task { await self?.runtime.retryFailedMessage(id) }
         }
-        // FORK-PERSONALISATION: gửi ngay mở phiên con (owner, 12/12/2026)
-        composer.modelBar.onSendNow = { [weak self] in self?.sendNow() }
         composer.modelBar.onModelsTapped = { [weak self] in self?.showModelActivation() }
         composer.modelBar.onConfigTapped = { [weak self] in self?.showModelTuning() }
         composer.modelBar.onContextTapped = { [weak self] in self?.showChatContext() }
@@ -417,6 +412,8 @@ final class ChatController: UIViewController {
                     row.onDoubleTap = { [weak self] message in self?.copyMessage(message) }
                     row.onCopy = { [weak self] message in self?.copyMessage(message) }
                     row.onResend = { [weak self] message in self?.sendAgain(message) }
+                    // FORK-PERSONALISATION: gửi ngay trên tin đang chờ (owner, 12/12/2026)
+                    row.onSendNow = { [weak self] message in self?.sendNowInNewChat(message) }
                     row.onAttachmentLayoutChanged = { [weak self] in
                         guard let self, chat?.id == chatID else { return }
                         messageList.reconfigureRow(with: message.id)
@@ -748,14 +745,6 @@ final class ChatController: UIViewController {
             if retryable != showsRetry {
                 showsRetry = retryable
                 composer.modelBar.setRetry(retryable)
-            }
-            // FORK-PERSONALISATION: gửi ngay mở phiên con (owner, 12/12/2026)
-            // Shown only while this conversation is in the middle of a turn:
-            // what is typed can go beside it instead of waiting. An idle
-            // conversation sends as it always has, so no button is offered.
-            if summary.isWorking != showsSendNow {
-                showsSendNow = summary.isWorking
-                composer.modelBar.setSendNow(summary.isWorking)
             }
         }
     }
@@ -1336,49 +1325,76 @@ extension ChatController {
         }
     }
 
-    // FORK-PERSONALISATION: gửi ngay mở phiên con (owner, 12/12/2026)
-    /// What is typed goes at once to a conversation of its own, opened from
-    /// this one, whose turn runs on untouched: the reader stays here, the box
-    /// is left empty, and the new conversation is named in a notice and sits
-    /// under this one in the sidebar.
-    private func sendNow() {
-        guard let chat else { return }
-        var draft = composer.draft
-        if let (expanded, _) = ChatCommandStore.shared.expand(draft.text) {
-            draft.text = expanded
-        }
-        guard !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || !draft.attachments.isEmpty
-        else { return }
-        guard let sent = runtime.sendNow(draft, from: chat.id) else { return }
-        // The text crossed over whole: this conversation is left with nothing
-        // typed, saved as such, so coming back here shows an empty box.
-        let empty = ComposerDraft()
-        runtime.saveDraft(empty, for: chat.id)
-        composer.restore(draft: empty)
-        ConversationNotices.shared.requestAuthorizationIfNeeded()
+    // FORK-PERSONALISATION: gửi ngay trên tin đang chờ (owner, 12/12/2026)
+    /// A message still waiting for the running turn, sent to a conversation of
+    /// its own instead: a new chat in this project starts on it at once, and
+    /// this one's turn runs on untouched. The order is the safe one — the new
+    /// chat takes the message first, and only once it has it is the message
+    /// taken out of this turn's queue — so a send that fails leaves the words
+    /// here rather than nowhere. The row goes when the session says the queue
+    /// let it go; a turn that had already taken it keeps it, and says so.
+    private func sendNowInNewChat(_ message: ChatMessage) {
+        guard let chat, message.isQueued else { return }
+        let chatID = chat.id
+        var draft = ComposerDraft(text: message.text)
+        draft.attachments = message.attachments
+        guard let sent = runtime.sendNow(draft, from: chatID) else { return }
+        let newChat = sent.summary
         // The new conversation has no name yet, so the notice says what went
         // there: its first line, cut, or the count of what could not be typed.
-        let firstLine = draft.text
+        let firstLine = message.text
             .split(whereSeparator: \.isNewline)
             .first
             .map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
-        let message = firstLine.isEmpty
+        let said = firstLine.isEmpty
             ? String(localized: "Attachments")
             : String(firstLine.prefix(60))
-        SPIndicator.present(
-            title: String(localized: "Sent to a New Chat"),
-            message: message,
-            preset: .done,
-            haptic: .success,
-        )
         Task { @MainActor in
             do {
                 try await sent.sending.value
             } catch {
                 presentNotice(title: "Unable to Send Message", message: error.readableMessage)
+                return
+            }
+            let withdrew: Bool
+            do {
+                withdrew = try await runtime.withdrawQueued(message.id, in: chatID)
+            } catch {
+                presentNotice(title: "Unable to Send Message", message: error.readableMessage)
+                return
+            }
+            ConversationNotices.shared.requestAuthorizationIfNeeded()
+            let sessionID = runtime.sessionID(of: newChat.id)
+            if withdrew {
+                presentSentNotice(title: "Sent to a New Chat", message: said, sessionID: sessionID)
+            } else {
+                // The turn had already started on it: it stays here, and the
+                // new conversation runs a copy. Said plainly, never silently.
+                presentSentNotice(
+                    title: "Sent to the New Chat Too",
+                    message: String(localized: "This turn had already taken the message, so it stays here as well."),
+                    sessionID: sessionID,
+                )
             }
         }
+    }
+
+    /// Says where a message went, with the way to open the conversation it
+    /// went to: the reader stays here, where the turn runs. It is the link,
+    /// not a notification: nothing is sent while the app is open.
+    private func presentSentNotice(title: String.LocalizationValue, message: String, sessionID: String?) {
+        let alert = AlertViewController(title: title, message: String.LocalizationValue(message)) { context in
+            context.addAction(title: "Dismiss") {
+                context.dispose()
+            }
+            guard let sessionID, let url = URL(string: "apelin://conversation/\(sessionID)") else { return }
+            context.addAction(title: "Open", attribute: .accent) { [weak self] in
+                context.dispose { [weak self] in
+                    ApelinLinkRouter.open(url, in: self?.view.window?.windowScene)
+                }
+            }
+        }
+        present(alert, animated: true)
     }
 
     private func editAndRun(_ message: ChatMessage) {

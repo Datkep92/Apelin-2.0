@@ -670,6 +670,22 @@ final class ChatRuntime {
         try await ApelinService.app.agentAbort(sessionID: sessionID)
     }
 
+    // FORK-PERSONALISATION: gửi ngay trên tin đang chờ (owner, 12/12/2026)
+    /// Takes `messageID` out of `id`'s running turn, if that turn has not
+    /// taken it yet. The faded row goes when the session's
+    /// `queuedMessagesDropped` reaches this app; `false` says the turn had
+    /// already started on the message, which stays where it is.
+    func withdrawQueued(_ messageID: UUID, in id: UUID) async throws -> Bool {
+        guard let sessionID = records[id]?.sessionID else { return false }
+        return try await ApelinService.app.agentWithdraw(sessionID: sessionID, messageID: messageID)
+    }
+
+    /// The agent session `id` is talking to, once it has opened one: the id an
+    /// `apelin://conversation/` link opens it by.
+    func sessionID(of id: UUID) -> String? {
+        records[id]?.sessionID
+    }
+
     /// Between runs only: a session to compact, nothing running, waiting
     /// for an approval or on its way to the host.
     func canCompact(_ id: UUID) -> Bool {
