@@ -21,6 +21,10 @@ nhật chỉ mục; nếu tệp bị sửa bằng tay thì chạy `sync` trướ
 
 Chỉ mục nằm ngoài kho: ~/Documents/.apelin-tools/idx-<hash>.json, cập nhật
 tăng dần theo mtime+size nên lần sau chỉ đọc tệp đã đổi.
+
+Bản dùng chung cho mọi dự án: ~/Documents/.apelin-tools/codemap.py — cùng định
+dạng chỉ mục (một tệp cho cả hai trong kho này), tự chọn gốc theo thư mục làm
+việc, đọc thêm JavaScript/TypeScript. Sửa một bên thì xem bên kia cho khỏi lệch.
 """
 
 import hashlib

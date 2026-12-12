@@ -409,6 +409,13 @@ manifest.json            the owngoal-packages entry
 ```
 ## Bộ công cụ code trên máy — dùng trước khi grep mù
 
+**Bản dùng chung cho MỌI dự án:** `~/Documents/.apelin-tools/codemap.py` — cùng
+định dạng chỉ mục (nên trong kho này nó dùng chung một tệp chỉ mục với
+`Scripts/code-index.py`), tự chọn gốc theo thư mục làm việc, tự dựng chỉ mục lười
+theo từng dự án, và đọc thêm JavaScript/TypeScript. Luật dùng ở skill `code-map`;
+kho này vẫn giữ `Scripts/code-index.py` vì `code-edit.py`, `code-context.py`,
+`code-claim.py` nạp nó.
+
 `Scripts/code-index.py` dựng chỉ mục ký hiệu (khai báo) cho toàn kho bằng
 tree-sitter đã đóng gói trong `Packages/Runestone` (Swift, ObjC, C), và bằng bộ
 đọc tay cho **Python** (script của chính bộ công cụ): mỗi `def`/`class` kèm khối
