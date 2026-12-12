@@ -30,7 +30,7 @@ struct OpenedFromNoteTests {
     }
 
     @Test("the opener is named with its own link, and the turn it was in")
-    func `the note names the conversation it came from`() {
+    func namesTheOpenerAndItsTurn() {
         let lines = Self.openedLines(Self.block(
             SystemState.OpenedFrom(title: "Sửa nút gửi", link: "apelin://conversation/abc-123"),
         ))
@@ -43,7 +43,7 @@ struct OpenedFromNoteTests {
     }
 
     @Test("an opener with no name is still placed, and never as an empty name")
-    func `an unnamed opener is described rather than named`() {
+    func placesAnUnnamedOpenerWithoutNamingIt() {
         let lines = Self.openedLines(Self.block(
             SystemState.OpenedFrom(title: nil, link: "apelin://conversation/abc-123"),
         ))
@@ -55,7 +55,7 @@ struct OpenedFromNoteTests {
     }
 
     @Test("a conversation the reader started says nothing about an opener")
-    func `a conversation started by the reader has no note`() {
+    func saysNothingForAConversationTheReaderStarted() {
         #expect(Self.openedLines(Self.block(nil)).isEmpty)
     }
 }
