@@ -156,17 +156,17 @@ final class FileViewerViewController: UIViewController {
     // MARK: - Menu and buttons
 
     private func buildMenu() {
-        var actions: [UIAction] = []
+        var actions: [UIKit.UIAction] = []
         if previewURL != nil {
-            actions.append(UIAction(title: String(localized: "Preview"), image: UIImage(systemName: "safari")) { [weak self] _ in
+            actions.append(UIKit.UIAction(title: String(localized: "Preview"), image: UIImage(systemName: "safari")) { [weak self] _ in
                 self?.previewTapped()
             })
         }
         if draft?.isDirty == true {
-            actions.append(UIAction(title: String(localized: "Diff"), image: UIImage(systemName: "plusminus")) { [weak self] _ in
+            actions.append(UIKit.UIAction(title: String(localized: "Diff"), image: UIImage(systemName: "plusminus")) { [weak self] _ in
                 self?.showDiff()
             })
-            actions.append(UIAction(
+            actions.append(UIKit.UIAction(
                 title: String(localized: "Discard Changes"),
                 image: UIImage(systemName: "arrow.uturn.backward"),
                 attributes: .destructive,
@@ -174,11 +174,11 @@ final class FileViewerViewController: UIViewController {
                 self?.discardChanges()
             })
         }
-        actions.append(UIAction(title: String(localized: "Go to Line…"), image: UIImage(systemName: "number")) { [weak self] _ in
+        actions.append(UIKit.UIAction(title: String(localized: "Go to Line…"), image: UIImage(systemName: "number")) { [weak self] _ in
             self?.goToLine()
         })
         if !positionStack.isEmpty {
-            actions.append(UIAction(
+            actions.append(UIKit.UIAction(
                 title: String(localized: "Back to Previous Position"),
                 image: UIImage(systemName: "arrow.uturn.left"),
             ) { [weak self] _ in
@@ -186,7 +186,7 @@ final class FileViewerViewController: UIViewController {
             })
         }
         if !backups.isEmpty {
-            actions.append(UIAction(title: String(localized: "Restore Backup…"), image: UIImage(systemName: "clock.arrow.circlepath")) { [weak self] _ in
+            actions.append(UIKit.UIAction(title: String(localized: "Restore Backup…"), image: UIImage(systemName: "clock.arrow.circlepath")) { [weak self] _ in
                 self?.restoreBackup()
             })
         }
@@ -222,10 +222,10 @@ final class FileViewerViewController: UIViewController {
     private func goToLine() {
         guard draft != nil else { return }
         presentTextInput(
-            title: String(localized: "Go to Line"),
-            message: String(localized: "The line number to reach."),
-            placeholder: String(localized: "Line number"),
-            doneTitle: String(localized: "Go"),
+            title: "Go to Line",
+            message: "The line number to reach.",
+            placeholder: "Line number",
+            doneTitle: "Go",
         ) { [weak self] typed in
             guard let self, let line = Int(typed.trimmingCharacters(in: .whitespaces)), let draft = self.draft,
                   let offset = draft.offset(ofLine: line)
@@ -273,7 +273,7 @@ final class FileViewerViewController: UIViewController {
         guard let data = try? Data(contentsOf: URL(fileURLWithPath: backupPath)),
               let text = String(data: data, encoding: .utf8)
         else {
-            presentNotice(title: String(localized: "Unable to Restore"), message: String(localized: "That backup could not be read as text."))
+            presentNotice(title: "Unable to Restore", message: "That backup could not be read as text.")
             return
         }
         draft.text = text
@@ -291,10 +291,10 @@ final class FileViewerViewController: UIViewController {
         guard let draft, let version, let grantID, draft.isDirty else { return }
         if needsConfirmation {
             presentConfirmation(
-                title: String(localized: "Save This File?"),
-                message: String(localized: "This is a launch daemon property list. It is saved only, never loaded."),
-                cancelTitle: String(localized: "Cancel"),
-                confirmTitle: String(localized: "Save"),
+                title: "Save This File?",
+                message: "This is a launch daemon property list. It is saved only, never loaded.",
+                cancelTitle: "Cancel",
+                confirmTitle: "Save",
             ) { [weak self] in
                 self?.commit(text: draft.text, grantID: grantID, version: version, confirmed: true)
             }
@@ -319,7 +319,7 @@ final class FileViewerViewController: UIViewController {
             } catch let error as ApelinError where error.code == .conflict {
                 presentConflict()
             } catch {
-                presentNotice(title: String(localized: "Unable to Save"), message: error.readableMessage)
+                presentNotice(title: "Unable to Save", message: error.readableMessage)
             }
         }
     }
@@ -463,6 +463,6 @@ private final class EditorDiffViewController: UIViewController {
             }
             attributed.append(NSAttributedString(string: text, attributes: [.font: base, .foregroundColor: color]))
         }
-        textView.attributedText = attributed.isEmpty ? NSAttributedString(string: String(localized: "No changes.")) : attributed
+        textView.attributedText = attributed.length == 0 ? NSAttributedString(string: String(localized: "No changes.")) : attributed
     }
 }
