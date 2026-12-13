@@ -81,6 +81,18 @@ func arg(_ values: [String: String]) -> JSONValue { .object(values.mapValues { .
             let again = rejected { _ = try tools.createFile(arg(["path": "made/one.txt", "content": "two\n"])) }
             let oneKept = try? Data(contentsOf: project.appendingPathComponent("made/one.txt"))
             row("B01", "createFile-refuses-a-name-that-is-there", n, again && oneKept == Data("one\n".utf8))
+            // The create path's own race: the name was absent when it was
+            // resolved and holds another writer's revision by the time it is
+            // published. It must be refused, not quietly replaced — the same
+            // inverted link(2) answer that failed creation also swallowed this.
+            let scoped = try ScopedRoot(project)
+            let suspended = try scoped.resolveForWrite("appeared.txt")
+            let appearedURL = project.appendingPathComponent("appeared.txt")
+            let theirs = Data("theirs\n".utf8)
+            try theirs.write(to: appearedURL)
+            let appearedRefused = rejected { try suspended.commit(Data("mine\n".utf8), replacing: nil) }
+            let theirsKept = try Data(contentsOf: appearedURL) == theirs
+            row("B01", "create-refuses-a-name-that-appeared", n, appearedRefused && theirsKept)
 
             // expected_sha256 is ignored when it is absent: keep the newest
             // external revision if the revert is stale.
