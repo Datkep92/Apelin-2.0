@@ -12,6 +12,7 @@ public enum PathPolicyError: Error, Equatable, LocalizedError {
     case notAFile(String)
     case notADirectory(String)
     case alreadyExists(String)
+    case conflict(String)
     case gitDirectory(String)
     case io(String)
 
@@ -27,6 +28,8 @@ public enum PathPolicyError: Error, Equatable, LocalizedError {
         case let .notAFile(path): "\(path) is not a regular file"
         case let .notADirectory(path): "\(path) is not a directory"
         case let .alreadyExists(path): "\(path) already exists"
+        case let .conflict(path):
+            "\(path) changed while it was being written; the revision already there is kept, so read it again and retry"
         case let .gitDirectory(path):
             "\(path) is in a git directory; the file tools do not write there, the git operations do"
         case let .io(message): message
@@ -213,6 +216,71 @@ public struct WriteTarget: Sendable {
 
     /// Writes `data`. With `exclusive`, fails if the file appeared meanwhile.
     public func commit(_ data: Data, exclusive: Bool) throws {
+        let staged = try stage(data, refusingExisting: exclusive)
+        if exclusive {
+            try create(staged)
+        } else {
+            try replace(staged)
+        }
+    }
+
+    /// FORK-PERSONALISATION: publish only over the file that was read
+    /// (Datkep92, 2026-12-13).
+    ///
+    /// `replaced` is the whole of the bytes the caller based this write on.
+    /// With it, the name takes the new bytes only if the file still holds
+    /// exactly those, so a writer that got there between the read and the
+    /// write keeps its revision and the call is refused with `conflict`.
+    /// Without it the file is created, and one that appeared meanwhile is
+    /// refused rather than replaced.
+    ///
+    /// Check and publication are one step. `renameatx_np`'s `RENAME_SWAP`
+    /// exchanges the two names in a single syscall, the displaced file is read
+    /// back from the temporary and compared, and when it is not what the
+    /// caller based on, a second swap puts it back exactly. No lock and no
+    /// second hash: the bytes that were in the way decide, and they are never
+    /// destroyed.
+    public func commit(_ data: Data, replacing replaced: Data?) throws {
+        let staged = try stage(data, refusingExisting: false)
+        guard let replaced else {
+            try create(staged)
+            return
+        }
+        guard exchange(staged) == 0 else {
+            let failure = errno
+            unlink(staged.temporary)
+            if failure == ENOENT || failure == ENOTDIR {
+                throw PathPolicyError.conflict(root.relative(staged.target))
+            }
+            throw PathPolicyError.io(
+                "could not replace \(root.relative(staged.target)): \(String(cString: strerror(failure)))",
+            )
+        }
+        // The name holds what was written; the temporary holds what was there.
+        if Self.holds(replaced, at: staged.temporary) {
+            unlink(staged.temporary)
+            return
+        }
+        guard exchange(staged) == 0 else {
+            throw PathPolicyError.io(
+                "could not put back \(root.relative(staged.target)): the bytes already there are kept in \(staged.temporary)",
+            )
+        }
+        unlink(staged.temporary)
+        throw PathPolicyError.conflict(root.relative(staged.target))
+    }
+
+    /// A file written beside its target and not yet under the name.
+    private struct Staged {
+        let target: String
+        let temporary: String
+    }
+
+    /// Writes `data` to a temporary file beside the target, with every check a
+    /// publication makes: the parent canonical and inside the root, no git
+    /// path, each missing directory made, the target regular if it exists, and
+    /// the target's own mode. The caller publishes it.
+    private func stage(_ data: Data, refusingExisting: Bool) throws -> Staged {
         guard let realParent = CanonicalPath.resolve(parent), realParent == parent, root.contains(realParent) else {
             throw PathPolicyError.outsideRoot(parent)
         }
@@ -243,7 +311,7 @@ public struct WriteTarget: Sendable {
         var mode: mode_t = 0o644
         var existing = stat()
         if lstat(target, &existing) == 0 {
-            if exclusive {
+            if refusingExisting {
                 throw PathPolicyError.alreadyExists(root.relative(target))
             }
             if (existing.st_mode & S_IFMT) == S_IFLNK {
@@ -277,23 +345,83 @@ public struct WriteTarget: Sendable {
             unlink(temporary)
             throw PathPolicyError.io("could not write \(root.relative(target))")
         }
-        if exclusive {
-            // link(2) fails if the name exists, so creation stays exclusive.
-            let linked = link(temporary, target)
-            let linkErrno = errno
-            unlink(temporary)
-            if linked != 0 {
-                if linkErrno == EEXIST {
-                    throw PathPolicyError.alreadyExists(root.relative(target))
-                }
-                throw PathPolicyError.io(
-                    "could not create \(root.relative(target)): \(String(cString: strerror(linkErrno)))",
-                )
+        return Staged(target: target, temporary: temporary)
+    }
+
+    /// Publishes a file that was not there. `link(2)` fails when the name
+    /// exists, so creation stays exclusive.
+    private func create(_ staged: Staged) throws {
+        let linked = link(staged.temporary, staged.target)
+        let linkErrno = errno
+        unlink(staged.temporary)
+        guard linked != 0 else {
+            if linkErrno == EEXIST {
+                throw PathPolicyError.alreadyExists(root.relative(staged.target))
             }
-        } else if rename(temporary, target) != 0 {
-            let reason = String(cString: strerror(errno))
-            unlink(temporary)
-            throw PathPolicyError.io("could not replace \(root.relative(target)): \(reason)")
+            throw PathPolicyError.io(
+                "could not create \(root.relative(staged.target)): \(String(cString: strerror(linkErrno)))",
+            )
+        }
+    }
+
+    private func replace(_ staged: Staged) throws {
+        guard rename(staged.temporary, staged.target) != 0 else { return }
+        let reason = String(cString: strerror(errno))
+        unlink(staged.temporary)
+        throw PathPolicyError.io("could not replace \(root.relative(staged.target)): \(reason)")
+    }
+
+    /// Whether the file at `path` holds exactly `expected`, opened without
+    /// following a link; false as soon as a size or a byte differs, so a file
+    /// that is not the one is never read in full.
+    private static func holds(_ expected: Data, at path: String) -> Bool {
+        let descriptor = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        guard descriptor >= 0 else { return false }
+        defer { close(descriptor) }
+        var info = stat()
+        guard fstat(descriptor, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG,
+              info.st_size == expected.count
+        else { return false }
+        var offset = 0
+        var buffer = [UInt8](repeating: 0, count: 64 * 1024)
+        while offset < expected.count {
+            let got = read(descriptor, &buffer, min(buffer.count, expected.count - offset))
+            if got < 0 {
+                if errno == EINTR { continue }
+                return false
+            }
+            if got == 0 { return false }
+            for index in 0 ..< got where buffer[index] != expected[offset + index] {
+                return false
+            }
+            offset += got
+        }
+        return true
+    }
+
+    /// `RENAME_SWAP` (`sys/stdio.h`): the two names exchange their files.
+    private static let exchangeFlag: UInt32 = 0x0000_0002
+    /// `AT_FDCWD`: every name here is spelled out in full.
+    private static let currentDirectory: Int32 = -2
+
+    /// Exchanges the staged file and the target in one syscall, so the name
+    /// holds the new bytes and the temporary holds what was there.
+    private func exchange(_ staged: Staged) -> Int32 {
+        staged.temporary.withCString { from in
+            staged.target.withCString { to in
+                renameatxNP(Self.currentDirectory, from, Self.currentDirectory, to, Self.exchangeFlag)
+            }
         }
     }
 }
+
+/// `renameatx_np(fromDirectory, from, toDirectory, to, RENAME_SWAP)`, the one
+/// call that makes a conditional publication atomic. In libSystem since iOS 10.
+@_silgen_name("renameatx_np")
+private func renameatxNP(
+    _ fromDirectory: Int32,
+    _ from: UnsafePointer<CChar>,
+    _ toDirectory: Int32,
+    _ to: UnsafePointer<CChar>,
+    _ flags: UInt32,
+) -> Int32

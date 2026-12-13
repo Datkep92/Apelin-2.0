@@ -39,13 +39,16 @@ struct ProjectFileTools: Sendable {
         let content = try arguments.requireString("content")
         let target = try root.resolveForWrite(path)
         let relative = root.relative(target.finalPath)
+        let existing = target.exists
         var before: Data? = Data()
-        if target.exists {
+        if existing {
             before = try? readData(target.finalPath, limit: FileBackups.maxBytes)
         }
         try requireUnchanged(arguments, path: relative, current: before)
-        let backup = target.exists ? try keepBackup(before, path: relative) : ""
-        try target.commit(Data(content.utf8), exclusive: false)
+        let backup = existing ? try keepBackup(before, path: relative) : ""
+        // FORK-PERSONALISATION: publish over the bytes that were read, not over
+        // whatever is there by then (Datkep92, 2026-12-13).
+        try target.commit(Data(content.utf8), replacing: existing ? before : nil)
         let change = LineDiff.counts(old: before.map { String(decoding: $0, as: UTF8.self) } ?? "", new: content)
         let written = Data(content.utf8)
         return "\(target.exists ? "Replaced" : "Created") \(relative) (\(written.count) bytes, \(change))"
@@ -97,7 +100,9 @@ struct ProjectFileTools: Sendable {
         let relative = root.relative(target.finalPath)
         try requireUnchanged(arguments, path: relative, current: originalBytes)
         let backup = try keepBackup(originalBytes, path: relative)
-        try target.commit(Data(updated.utf8), exclusive: false)
+        // FORK-PERSONALISATION: publish over the bytes the patch was made from
+        // (Datkep92, 2026-12-13).
+        try target.commit(Data(updated.utf8), replacing: originalBytes)
         let diff = LineDiff.unified(old: original, new: updated, path: relative)
         let change = LineDiff.counts(old: original, new: updated)
         let written = Data(updated.utf8)
@@ -210,7 +215,9 @@ struct ProjectFileTools: Sendable {
         // FORK-PERSONALISATION: revision-aware revert (Datkep92, 2026-12-13)
         try requireUnchanged(arguments, path: relative, current: current)
         let kept = try keepBackup(current, path: relative)
-        try target.commit(data, exclusive: false)
+        // FORK-PERSONALISATION: a revert publishes over the bytes it just read
+        // (Datkep92, 2026-12-13).
+        try target.commit(data, replacing: current)
         let when = ISO8601DateFormatter().string(from: copy.savedAt)
         return "Restored \(relative) from \(copy.name) (saved \(when), \(data.count) bytes)"
             + " sha256 \(Self.digest(data))\(kept)"
@@ -230,7 +237,8 @@ struct ProjectFileTools: Sendable {
             guard let path = paths[copy.name], !done.contains(path) else { continue }
             let target = try root.resolveForWrite(path)
             guard target.exists else { continue }
-            try target.commit(try backups.load(copy), exclusive: false)
+            guard let current = try? readData(target.finalPath, limit: FileBackups.maxBytes) else { continue }
+            try target.commit(try backups.load(copy), replacing: current)
             done.insert(path)
             restored += 1
         }

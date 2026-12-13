@@ -1393,7 +1393,9 @@ actor ToolRunner {
         let original = try Data(contentsOf: URL(fileURLWithPath: target.finalPath))
         let edit = try ProjectEnvironmentEdit.rebind(original, toolchain: checked.toolchain, sdk: checked.sdk)
         if edit.data != original {
-            try target.commit(edit.data, exclusive: false)
+            // FORK-PERSONALISATION: publish over the file that was read
+            // (Datkep92, 2026-12-13).
+            try target.commit(edit.data, replacing: original)
         }
         return ProjectEnvironmentSetToolResponse(
             toolchain: checked.toolchain,

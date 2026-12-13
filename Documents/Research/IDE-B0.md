@@ -190,9 +190,10 @@ Additional source/native probes:
   expected_sha256 remains a full hash. At 13e2069 revert did not consume it; from C1b it
   does (see *C1b: revision-aware revert* below).
 
-Open gates: competing-writer CAS, trusted/anchored backup-directory
+Open gates: trusted/anchored backup-directory
 identity, concurrent index/prune durability, disk-full/interruption, live B0/independent
-holdout and installed app. These are explicitly not solved by C1a; do not open C2 based
+holdout and installed app. The competing-writer CAS listed here was addressed by C1c (below) at
+the primitive level; installed-app runtime is still unverified. Do not open C2 based
 on native passes or a green build. Revision-aware revert was open here and is addressed by
 C1b (below), not yet by CI or installed-app runtime.
 
@@ -218,7 +219,8 @@ Next: verify downloaded artifact for13e2069/0.4.178; no public tag/release/publi
 installer accepts only local build artifacts; this workspace has no build script, so do
 not try apelin_project_build or fabricate an artifact ID. App install/runtime is blocked.
 Before full S10: prove or fail-close conditional publication with competing writer; do not
-paper over check→rename with a second hash/advisory lock. Full B0/live model suite remains pending.
+paper over check→rename with a second hash/advisory lock. **Done in C1c (below): a swap-based
+compare-and-swap, neither a lock nor a second hash.** Full B0/live model suite remains pending.
 
 ## C1b: revision-aware revert (13/12/2026)
 
@@ -264,5 +266,73 @@ against its own `SHA256SUMS`: every entry `OK`, including
 `cbe3577345321f38822f1cd966a326e91c1f40ef24b9b80b4bcfcb8ed275e95e`; `dpkg-deb -f` reads
 the package as `wiki.qaq.apelin 0.4.179 iphoneos-arm64`. The downloaded files were removed
 after the check. Nothing was installed or launched, the daemon was not restarted, nothing
-was tagged or published, so app runtime remains unverified and full C1 is still open on
-the competing-writer CAS.
+was tagged or published, so app runtime remains unverified and full C1 stayed open on
+the competing-writer CAS until C1c.
+
+## C1c: conditional publication (13/12/2026)
+
+**The red case is the write primitive itself, not one particular other writer.** The oracle
+injects the competing writer at `FixtureBarrier.beforePublish` (`Oracle.swift:28`, called from the
+fixture's `ScopedRoot.swift:279`), which sits between the temporary file being written and the
+name being published — after the read, after `requireUnchanged`, after the backup. Nothing above
+that point can see the change, so an advisory lock or a second hash taken earlier is bypassed by
+construction, and an in-process lock alone would not catch a writer outside Apelin anyway.
+`commit(_:exclusive:)` ended in a plain `rename(2)`, which replaces the directory entry
+unconditionally: the bytes already there were unlinked and the call reported success. That is why
+the case stayed 0/3 through C1a and C1b, and why C1b's revision guard could not move it.
+
+In production that window belongs to every writer sharing the project directory with the tools:
+another Apelin session's tool call, a `shell_run` command or build script, git, or the user's own
+editor. `ProjectFileTools` said so itself — its backup gate is "not an external-writer CAS
+guarantee". Absolute prevention does not exist: an uncooperative writer can always write the
+name. What can exist is a publication that never *loses* a revision silently.
+
+`WriteTarget.commit(_:replacing:)` is that primitive.
+`renameatx_np(…, RENAME_SWAP)` (`sys/stdio.h`, `__IOS_AVAILABLE(10.0)`) exchanges the staged file
+with the name in one syscall; the displaced file is then read back from the temporary through
+`holds(_:at:)` (size first, then the first differing byte) and compared with the bytes the caller
+based the write on. When it is not that revision, a second swap puts it back exactly and the call
+throws `PathPolicyError.conflict`. No moment exists between check and publication, no lock is
+taken, no second hash is kept: the bytes that were in the way decide, and they are never
+destroyed. A create whose name appeared meanwhile is refused by the existing `link(2)`
+(`alreadyExists`).
+
+Wired at every replacement the tools make: `file_write` (`replacing: before`), `file_patch`
+(`replacing: originalBytes`), `file_revert` and `restoreChanges` (`replacing: current`), and
+`project_environment_set` (`replacing: original`). Marker
+`FORK-PERSONALISATION: publish only over the file that was read` in `ScopedRoot.swift` and beside
+each call site.
+
+| Run | Fixture | Pass | Failing cases |
+|---|---|---|---|
+| `Attachments/IDE-B0/integration-c1c-before-1797134174603241000/result.json` | unchanged (HEAD `066f23c`, C1b) | 18/21 | competing-writer-before-publication |
+| `Attachments/IDE-B0/integration-c1c-after-final-1797134690626059000/result.json` | C1c | 21/21 | — |
+
+Same oracle `f452255ca14da419b745fffc0518ef1feb9e804311b8868d44c07d6a5526ebcb` in both, so the
+runs compare the same thing. `Scripts/ide-integration.py` regenerates the fixture's
+`ScopedRoot.swift` from a production revision and asserts that doing so for HEAD gives back the
+recorded fixture; it also applies the three tool call sites from a list of hunks. Per case:
+B02 token-bytes-CRLF-mode-backup 3/3, B03 stale-precall-hash 3/3, **B03
+competing-writer-before-publication 0/3 → 3/3**, B04 corrupt-index-blocks-all-replacements 3/3,
+B04 backup-directory-failure 3/3, B05 foreign-copy-refused 3/3, B05 stale-revert-revision 3/3. No
+other case moved. Compile 15.5 s, sign 0.3 s, run 1.0 s (swiftc 5.9.2, SDK iphoneos16.4, ldid).
+
+Package tests for CI (Swift 6.1; this device runs SwiftPM 5.9.2 and the package pins remote
+dependencies, so the suite cannot be built here): `PublicationRaceTests` — a revision that
+arrived first keeps its bytes and the call is refused, with no temporary left behind; of two
+writers from one revision exactly one is published; a file that appeared while it was being
+written is refused. They await the real CI run.
+
+Gates on the tree: `Scripts/quick-check.sh --full` **11 pass, 0 fail, 1 skipped** (the
+macOS-only translation gate); `Scripts/check-swift-parse.py` exit 0 on the three changed sources
+and on the new test file.
+
+Still open after C1c, stated rather than papered over:
+- A writer that writes **into the new file** after the swap (an append, or an in-place rewrite of
+  the same inode) is a revision built on ours, not a lost one; nothing here orders those two.
+- Trusted/anchored backup-directory identity (a backup directory symlinked to another project),
+  concurrent index/prune durability, disk-full/interruption between the two swaps, the live
+  B0/holdout, and the installed app all remain as they were.
+- The iOS runtime is unproven: the harness runs the real `ScopedRoot` and tool bodies as a signed
+  native program, not inside the app, and the new package tests run in CI. No install, no daemon
+  restart, no tag, no release.

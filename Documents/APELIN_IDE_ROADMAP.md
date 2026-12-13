@@ -1,8 +1,8 @@
 # Lộ trình Apelin IDE AI
 
-> **Trạng thái: đang thi hành, C0 có bằng chứng một phần; C1a đã có mã/kiểm native, CHƯA hoàn thành C1.** Cập nhật 13/12/2026; sổ kiểm, manifest một writer, 12 oracle B0-v1 và mọi chặn ở [Research/IDE-B0.md](Research/IDE-B0.md). Bản kế hoạch ban đầu đối chiếu nguồn tại `c796069317c6071ef740943268c871a9f5550c39`; không coi nguồn cũ là runtime hiện tại. Không cấp quyền cài/restart/phát hành.
+> **Trạng thái: đang thi hành, C0 có bằng chứng một phần; C1a + C1b + C1c đã có mã/kiểm native, CHƯA hoàn thành C1 (thiếu runtime app và holdout).** Cập nhật 13/12/2026; sổ kiểm, manifest một writer, 12 oracle B0-v1 và mọi chặn ở [Research/IDE-B0.md](Research/IDE-B0.md). Bản kế hoạch ban đầu đối chiếu nguồn tại `c796069317c6071ef740943268c871a9f5550c39`; không coi nguồn cũ là runtime hiện tại. Không cấp quyền cài/restart/phát hành.
 >
-> C0 đã tái hiện lỗi bản sao bằng công cụ đang chạy và native harness trên iPhone; chưa đo model thật, chưa đủ 36 lần/task. C1a gia cố backup/provenance, giữ full CAS/check→rename là **blocked**; build app thuộc CI, cài/runtime app là cổng riêng. C2–C7 chưa triển khai.
+> C0 đã tái hiện lỗi bản sao bằng công cụ đang chạy và native harness trên iPhone; chưa đo model thật, chưa đủ 36 lần/task. C1a gia cố backup/provenance; C1b cho revert kiểm revision; C1c thay `rename` vô điều kiện bằng công bố có điều kiện (`renameatx_np` + `RENAME_SWAP`, đối chiếu byte rồi hoàn lại) nên ca competing-writer 0/3 → 3/3, probe tích hợp 18/21 → 21/21; runtime app vẫn chưa kiểm. Build app thuộc CI, cài/runtime app là cổng riêng. C2–C7 chưa triển khai.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -272,11 +272,11 @@ Trạng thái tại lúc soạn: chỉ **R00 done (tài liệu)**; mọi chặng
 |---|---|---|---|---|
 | R00 | done (tài liệu) | P0 / không | Soạn roadmap chỉ một tệp, đối chiếu nguồn và kiểm cấu trúc/liên kết | Bản Markdown mở được, không sửa mã |
 | A00 | audited-partial | P0 / R00 | On-disk app0.4.177/build88, checkout0.4.177/build361; thời điểm process đã đo, version in-memory unknown; xem IDE-B0 | Không restart để che độ lệch |
-| A01 | audited-partial | P0 / A00 | Manifest read→backup→commit→revert và managed writers ở IDE-B0; cross-path restore/tampered backup tái hiện thật | Race check→rename vẫn chưa đạt |
+| A01 | audited-partial | P0 / A00 | Manifest read→backup→commit→revert và managed writers ở IDE-B0; cross-path restore/tampered backup tái hiện thật; race check→rename đã đóng ở tầng nguyên thuỷ bằng C1c (probe 21/21) | Runtime app và holdout độc lập chưa có |
 | A02 | baseline-partial | P0 / A00 | 12 oracle B0-v1: 0 task full pass,2 fail,10 incomplete; native subset3/9→9/9, safety21/21 | Live model/36 lần/holdout còn blocked |
 | A03 | chosen-C1a | P0 / A01,A02,J60 | Chọn backup/provenance độc lập trước mã, báo admin; ngưỡng an toàn và rollback ở IDE-B0 | Không giả đã khép dependency full C1 |
-| S10 | partial / runtime-pending | P0 / A03 | C1a: backup lỗi dừng ghi, bản sao sai hash/đường dẫn bị chặn, patch một snapshot; native passed; package tests chờ CI | Full CAS chưa có primitive chứng minh; không công bố C1 done |
-| S11 | C1a 13e2069 CI 49053823118 xanh 3/3, chưa cài; C1b: file_revert nhận `expected_sha256` của tệp đích, kiểm trước khi giữ bản sao — probe tích hợp 15/21→18/21, quick-check 11/0/1; CI 49058898278 xanh 3/3 tại f1d5912, gói 0.4.179 arm64 `66e2ce12…`, checksum khớp, dSYM có | P0 / C1a, quyền push | Còn C1 đầy đủ: competing-writer CAS; chưa cài, chưa runtime app | Chờ Sếp quyết cài/tag bản 0.4.179 |
+| S10 | partial / runtime-pending | P0 / A03 | C1a: backup lỗi dừng ghi, bản sao sai hash/đường dẫn bị chặn, patch một snapshot; native passed; package tests chờ CI. C1c đã có nguyên thuỷ CAS kiểm bằng probe tích hợp (21/21) và bài kiểm gói `PublicationRaceTests` chờ CI | Runtime app vẫn chưa kiểm; không công bố C1 done |
+| S11 | C1a 13e2069 CI 49053823118 xanh 3/3, chưa cài; C1b: file_revert nhận `expected_sha256` của tệp đích, kiểm trước khi giữ bản sao — probe tích hợp 15/21→18/21; CI 49058898278 xanh 3/3 tại f1d5912, gói 0.4.179 arm64 `66e2ce12…`; C1c: công bố có điều kiện bằng `renameatx_np`+`RENAME_SWAP` (đối chiếu byte, hoàn lại khi lệch, `PathPolicyError.conflict`) — probe tích hợp 18/21→21/21 (`integration-c1c-before-1797134174…` / `…-after-final-1797134690…`), competing-writer 0/3→3/3, quick-check 11/0/1 | P0 / C1a, quyền push | Còn C1 đầy đủ: runtime app + holdout độc lập; chưa cài, chưa runtime app | Chờ Sếp quyết cài 0.4.180 và kiểm runtime |
 | S12 | blocked | P0 / S11, đường cài hỗ trợ | Dedicated installer chỉ nhận local build artifact, không nhận CI artifact; không dùng icli/shell thay thế | Chưa cài/chưa runtime app mới |
 | I20 | blocked | P0 / S12 | Editor một tệp: draft/diff/lưu/conflict/undo và tới dòng/quay lại; tái dùng phần draft đã làm ở S10 nếu đi nhánh thay thế | B02–B05, kiểm UI/VoiceOver trên máy |
 | I21 | blocked | P0 / I20 | Adapter diagnostics → editor; crash fixture đúng UUID/dSYM | B06, stale/mismatch không bịa nguồn |
