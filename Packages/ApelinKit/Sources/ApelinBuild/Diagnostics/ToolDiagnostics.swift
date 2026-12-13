@@ -1,3 +1,4 @@
+import ApelinProject
 import ApelinProtocol
 import Foundation
 
@@ -5,6 +6,9 @@ import Foundation
 /// `file:line:column: severity: message`, `ld: warning: …`, `clang: error: …`,
 /// `Undefined symbols for architecture arm64:`. A file under the project
 /// comes back relative to it; anything else keeps its own path.
+/// FORK-PERSONALISATION: fill each located diagnostic's `revision` with the
+/// content hash of the file it names, so an editor can tell a diagnostic that
+/// belongs to older content from one that still fits (owner, 2026-12-14).
 public enum ToolDiagnostics {
     private static let located = try! NSRegularExpression(
         pattern: #"^(.+?):(\d+):(?:(\d+):)? (fatal error|error|warning|note|remark): (.*)$"#,
@@ -15,12 +19,30 @@ public enum ToolDiagnostics {
 
     public static func parse(_ output: String, tool: String, projectRoot: String) -> [ProjectDiagnostic] {
         var out: [ProjectDiagnostic] = []
+        // The content hash of each named file, computed once per file.
+        var revisions: [String: String] = [:]
+        var lookedUp: Set<String> = []
         for line in output.split(separator: "\n", omittingEmptySubsequences: true).map(String.init) {
-            if let diagnostic = parseLine(line, tool: tool, projectRoot: projectRoot) {
-                out.append(diagnostic)
+            guard var diagnostic = parseLine(line, tool: tool, projectRoot: projectRoot) else { continue }
+            if let file = diagnostic.file {
+                if !lookedUp.contains(file) {
+                    lookedUp.insert(file)
+                    if let revision = revision(of: file, in: projectRoot) { revisions[file] = revision }
+                }
+                diagnostic.revision = revisions[file]
             }
+            out.append(diagnostic)
         }
         return out
+    }
+
+    /// `sha256:<hex>` of a project file's contents, or nil when the path is
+    /// absolute or the file cannot be read.
+    private static func revision(of file: String, in projectRoot: String) -> String? {
+        guard !file.hasPrefix("/") else { return nil }
+        let url = URL(fileURLWithPath: projectRoot).appendingPathComponent(file)
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return CanonicalJSON.sha256Tag(data)
     }
 
     public static func parseLine(_ line: String, tool: String, projectRoot: String) -> ProjectDiagnostic? {

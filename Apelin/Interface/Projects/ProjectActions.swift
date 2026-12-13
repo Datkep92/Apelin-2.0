@@ -54,6 +54,17 @@ enum ProjectActions {
                 animated: true,
             )
         }
+        let diagnosticsAction = UIAction(
+            title: String(localized: "Diagnostics"),
+            image: UIImage(systemName: "stethoscope"),
+        ) { [weak presenter] _ in
+            guard let presenter else { return }
+            presenter.navigationController?.pushViewController(
+                DiagnosticsViewController(projectName: projectName),
+                animated: true,
+            )
+        }
+        // FORK-PERSONALISATION: IDE C2b — the Diagnostics project action (owner, 2026-12-14).
         let gitAction = UIAction(
             title: String(localized: "Git"),
             image: UIImage(systemName: "arrow.triangle.branch"),
@@ -97,7 +108,7 @@ enum ProjectActions {
         return UIMenu(children: [
             UIMenu(options: .displayInline, children: chatActions),
             UIMenu(options: .displayInline, children: folders),
-            UIMenu(title: String(localized: "Project"), options: .displayInline, children: [terminalAction, testRunnerAction, filesAction, gitAction, renameAction, export, distribute]),
+            UIMenu(title: String(localized: "Project"), options: .displayInline, children: [terminalAction, testRunnerAction, filesAction, diagnosticsAction, gitAction, renameAction, export, distribute]),
         ])
     }
 

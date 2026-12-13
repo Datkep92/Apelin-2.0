@@ -1,8 +1,12 @@
 # C2a — Editor một tệp (I20)
 
-Trạng thái: **mã xong, CI xanh, đã cài 0.4.184; kiểm hành vi lúc chạy đã làm (13/12 tối).
-Một lỗi thật — *Khôi phục bản sao* luôn báo «Không khôi phục được» — đã sửa gốc ở `fdb33b5`;
-CI `49121536753` cho `fdb33b5`.** Mã cũ: CI lượt `49111820868` tại `34d4e56`.
+Trạng thái: **XONG — 7/7 bước đạt trên máy (13/12 đêm).**
+Mã xong, CI xanh, đã cài 0.4.184; kiểm hành vi lúc chạy đã làm đủ bảy bước. Một lỗi thật —
+*Khôi phục bản sao* luôn báo «Khôi phục được» — đã sửa gốc ở `fdb33b5` (CI `49121536753`),
+và **bước 7 (Khôi phục bản sao) đã đạt trên máy**: đường menu cuộc trò chuyện → «Số tệp» →
+mở tệp nháp ở gốc dự án → chạm nội dung để sửa → gõ thêm dòng → Lưu (tệp trên đĩa đổi) →
+«Thao tác tệp» → «Khôi phục bản sao…» → danh sách bản sao hiện ra, chọn một bản → tệp trên đĩa
+trở về đúng nội dung cũ (19 byte). Mã cũ: CI lượt `49111820868` tại `34d4e56`.
 
 ## Mục tiêu
 

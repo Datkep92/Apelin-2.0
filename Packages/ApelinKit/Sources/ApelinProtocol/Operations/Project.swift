@@ -260,6 +260,12 @@ public struct ProjectDiagnostic: Codable, Sendable, Equatable {
     public var line: Int?
     public var column: Int?
     public var field: String?
+    /// `sha256:<hex>` of the file's contents when the check that produced
+    /// this diagnostic ran, or nil when it is unknown. It lets a reader tell a
+    /// diagnostic that belongs to older content (stale) from one that still
+    /// fits what is on disk now.
+    /// FORK-PERSONALISATION: IDE C2b — revision on a diagnostic (owner, 2026-12-14).
+    public var revision: String?
     /// Names of fix actions the UI or the agent may offer.
     public var fixes: [String]
 
@@ -271,6 +277,7 @@ public struct ProjectDiagnostic: Codable, Sendable, Equatable {
         line: Int? = nil,
         column: Int? = nil,
         field: String? = nil,
+        revision: String? = nil,
         fixes: [String] = [],
     ) {
         self.code = code
@@ -280,6 +287,7 @@ public struct ProjectDiagnostic: Codable, Sendable, Equatable {
         self.line = line
         self.column = column
         self.field = field
+        self.revision = revision
         self.fixes = fixes
     }
 }

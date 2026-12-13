@@ -87,8 +87,18 @@ public struct ProjectCheck: Sendable {
                 message: message,
                 file: file,
                 field: field,
+                revision: file.flatMap { revision(of: $0) },
                 fixes: fixes,
             ))
+        }
+
+        // FORK-PERSONALISATION: `sha256:<hex>` of a file the check names, so a
+        // reader can mark a diagnostic of older content stale (owner,
+        // 2026-12-14). nil for an absolute path or a file that will not read.
+        func revision(of file: String) -> String? {
+            guard !file.hasPrefix("/") else { return nil }
+            guard let data = try? Data(contentsOf: root.appendingPathComponent(file)) else { return nil }
+            return CanonicalJSON.sha256Tag(data)
         }
 
         // 1. The format and every input path.

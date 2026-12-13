@@ -1,9 +1,11 @@
 # C2b — Chẩn đoán và báo cáo lỗi về đúng tệp/dòng (I21)
 
-Trạng thái: **phạm vi đã chốt, CHƯA viết mã** (giai đoạn 1 — audit + tài liệu).
-Nối tiếp C2a (`Documents/Plan/IDE-C2a.md`) đã xong mã, đã cài 0.4.184 và đã kiểm
-hành vi lúc chạy. Lát này gồm **hai phần tách build được**, không chờ debugger
-tương tác để giao editor.
+Trạng thái: **C2b-1 đã viết mã (14/12); C2b-2 chưa viết.**
+Giai đoạn 1 (audit + tài liệu) xong. C2b-1 (revision → item → màn chẩn đoán →
+editor mở tại dòng, đánh dấu cũ theo revision) đã có mã và `Scripts/quick-check.sh
+--full` xanh; mô hình `DiagnosticItem` chạy thật trên máy 13/13
+(`Scripts/ide-diagnostics-model.py`). C2b-2 (màn báo cáo lỗi + dSYM → nguồn) còn
+phải viết. Nối tiếp C2a (`Documents/Plan/IDE-C2a.md`), nay **7/7 bước đạt trên máy**.
 
 ## Mục tiêu
 

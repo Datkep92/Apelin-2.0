@@ -13,6 +13,12 @@ final class FileViewerViewController: UIViewController {
     private let projectName: String
     private let relativePath: String
     private let path: String
+    /// The line to reach on open, from a diagnostics item (C2b), and the
+    /// revision that item named: the line is highlighted only when the file
+    /// still holds that revision, and a warning is shown when it does not.
+    private let initialLine: Int?
+    private let expectedRevision: String?
+    private var highlightRange: NSRange?
     private let textView = UITextView()
 
     private var draft: FileEditorDraft?
@@ -37,10 +43,18 @@ final class FileViewerViewController: UIViewController {
 
     private static let previewableExtensions: Set<String> = ["html", "htm", "svg"]
 
-    init(projectName: String, relativePath: String, path: String) {
+    init(
+        projectName: String,
+        relativePath: String,
+        path: String,
+        initialLine: Int? = nil,
+        expectedRevision: String? = nil,
+    ) {
         self.projectName = projectName
         self.relativePath = relativePath
         self.path = path
+        self.initialLine = initialLine
+        self.expectedRevision = expectedRevision
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -117,7 +131,11 @@ final class FileViewerViewController: UIViewController {
         textView.delegate = self
         buildMenu()
         refreshDirtyState()
-        restorePosition()
+        if let initialLine {
+            jumpToDiagnostic(line: initialLine)
+        } else {
+            restorePosition()
+        }
     }
 
     private func showReadOnly(reason: String) {
@@ -399,6 +417,53 @@ final class FileViewerViewController: UIViewController {
         moveCaret(to: saved)
     }
 
+    // MARK: - Diagnostics (C2b)
+
+    /// Reaches the line a diagnostics item named. The line is highlighted only
+    /// when the file still holds the revision the item carried; otherwise the
+    /// caret still moves but nothing is pinned onto content the item never saw.
+    private func jumpToDiagnostic(line: Int) {
+        guard let draft else { return }
+        let matches = expectedRevision != nil && expectedRevision == version?.sha256
+        guard let offset = draft.offset(ofLine: line) else { return }
+        positionStack.append(textView.selectedRange.location)
+        moveCaret(to: offset)
+        if matches {
+            highlight(line: line)
+        } else {
+            presentNotice(
+                title: "Position May Have Shifted",
+                message: "The file changed since this diagnostic was found, so the line shown may not be the one it named.",
+            )
+        }
+        refreshDirtyState()
+    }
+
+    private func highlight(line: Int) {
+        guard let draft, let start = draft.offset(ofLine: line) else { return }
+        let end = draft.offset(ofLine: line + 1) ?? textView.text.utf16.count
+        let length = end - start
+        guard length > 0 else { return }
+        let range = NSRange(location: start, length: length)
+        textView.textStorage.addAttribute(
+            .backgroundColor,
+            value: UIColor.systemYellow.withAlphaComponent(0.28),
+            range: range,
+        )
+        highlightRange = range
+    }
+
+    /// The highlight marks the line a diagnostic named at a revision; the first
+    /// edit makes it stale, so it is lifted.
+    private func clearHighlight() {
+        guard let highlightRange, highlightRange.upperBound <= textView.textStorage.length else {
+            self.highlightRange = nil
+            return
+        }
+        textView.textStorage.removeAttribute(.backgroundColor, range: highlightRange)
+        self.highlightRange = nil
+    }
+
     @objc private func previewTapped() {
         guard let previewURL else { return }
         CaptureOpener.open(previewURL) { [weak self] in
@@ -412,6 +477,7 @@ final class FileViewerViewController: UIViewController {
 
 extension FileViewerViewController: UITextViewDelegate {
     func textViewDidChange(_ textView: UITextView) {
+        clearHighlight()
         guard var draft else { return }
         draft.text = textView.text
         self.draft = draft
