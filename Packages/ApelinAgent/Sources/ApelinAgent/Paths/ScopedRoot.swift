@@ -354,7 +354,7 @@ public struct WriteTarget: Sendable {
         let linked = link(staged.temporary, staged.target)
         let linkErrno = errno
         unlink(staged.temporary)
-        guard linked != 0 else {
+        if linked != 0 {
             if linkErrno == EEXIST {
                 throw PathPolicyError.alreadyExists(root.relative(staged.target))
             }

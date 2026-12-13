@@ -21,7 +21,8 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 BASE = ROOT / "Attachments/IDE-B0/integration-c1b-after-1797130209498969000"
 SHARED = ["Arguments.swift", "CanonicalPath.swift", "FileBackups.swift",
-          "GitDirectoryGuard.swift", "Oracle.swift", "Tool.entitlements"]
+          "GitDirectoryGuard.swift", "Tool.entitlements"]
+ORACLE = "Tests/IDEBaseline/IntegrationOracle.swift"
 BARRIER = "        try FixtureBarrier.beforePublish(target)\n"
 STAGE_END = "        return Staged(target: target, temporary: temporary)"
 SOURCES = ["Arguments.swift", "CanonicalPath.swift", "FileBackups.swift",
@@ -96,6 +97,8 @@ def main():
     parser.add_argument("--label", required=True)
     parser.add_argument("--scopedroot", default="Packages/ApelinAgent/Sources/ApelinAgent/Paths/ScopedRoot.swift",
                         help="production path, or 'c1b' to reuse the recorded fixture unchanged")
+    parser.add_argument("--reference",
+                        help="a revision whose ScopedRoot must regenerate the recorded fixture")
     parser.add_argument("--c1c", action="store_true", help="apply the C1c hunks to the tools fixture")
     args = parser.parse_args()
     if not args.label.replace("-", "").isalnum():
@@ -105,6 +108,11 @@ def main():
     out.mkdir(parents=True, exist_ok=False)
     for name in SHARED:
         shutil.copyfile(BASE / name, out / name)
+    # The oracle is the repository's own, so a case added here is reviewable in
+    # git; the recorded fixture's copy is only its earlier revision.
+    recorded = (BASE / "Oracle.swift").read_text()
+    assert normalize(recorded) == recorded, "the recorded oracle is already normalized"
+    (out / "Oracle.swift").write_text(normalize((ROOT / ORACLE).read_text()))
 
     tools = fixture_tools(BASE, C1C if args.c1c else [])
     (out / "ProjectFileTools.swift").write_text(tools)
@@ -113,13 +121,15 @@ def main():
     else:
         source = ROOT / args.scopedroot
         (out / "ScopedRoot.swift").write_text(fixture_scopedroot(source, normalize))
-        # The same transformation run over the recorded revision must give back
-        # the recorded fixture, or the two runs are not comparable.
-        at_head = subprocess.run(["git", "show", "HEAD:" + args.scopedroot],
-                                 cwd=ROOT, capture_output=True, text=False)
-        if at_head.returncode == 0:
-            reference = out / "ScopedRoot.at-head.swift"
-            reference.write_bytes(at_head.stdout)
+        # The same transformation run over the revision the fixture was recorded
+        # from must give it back, or the two runs are not comparable.
+        if args.reference:
+            shown = subprocess.run(["git", "show", args.reference + ":" + args.scopedroot],
+                                   cwd=ROOT, capture_output=True, text=False)
+            if shown.returncode != 0:
+                raise SystemExit("no such revision: " + args.reference)
+            reference = out / "ScopedRoot.at-reference.swift"
+            reference.write_bytes(shown.stdout)
             check_revision_matches_fixture(reference, normalize)
             reference.unlink()
 
@@ -130,7 +140,8 @@ def main():
         "label": args.label,
         "fixture_ProjectFileTools_sha256": sha256(out / "ProjectFileTools.swift"),
         "fixture_ScopedRoot_sha256": sha256(out / "ScopedRoot.swift"),
-        "oracle_sha256": sha256(out / "Oracle.swift"),
+        "oracle_sha256": sha256(ROOT / ORACLE),
+        "oracle_fixture_sha256": sha256(out / "Oracle.swift"),
         "scope": "isolated native integration probe; not installed app, not live model",
         "commands": [],
     }

@@ -303,29 +303,62 @@ Wired at every replacement the tools make: `file_write` (`replacing: before`), `
 `FORK-PERSONALISATION: publish only over the file that was read` in `ScopedRoot.swift` and beside
 each call site.
 
+### Evidence, first round (the old fixture oracle, 21 subcases)
+
 | Run | Fixture | Pass | Failing cases |
 |---|---|---|---|
 | `Attachments/IDE-B0/integration-c1c-before-1797134174603241000/result.json` | unchanged (HEAD `066f23c`, C1b) | 18/21 | competing-writer-before-publication |
 | `Attachments/IDE-B0/integration-c1c-after-final-1797134690626059000/result.json` | C1c | 21/21 | — |
 
 Same oracle `f452255ca14da419b745fffc0518ef1feb9e804311b8868d44c07d6a5526ebcb` in both, so the
-runs compare the same thing. `Scripts/ide-integration.py` regenerates the fixture's
-`ScopedRoot.swift` from a production revision and asserts that doing so for HEAD gives back the
-recorded fixture; it also applies the three tool call sites from a list of hunks. Per case:
-B02 token-bytes-CRLF-mode-backup 3/3, B03 stale-precall-hash 3/3, **B03
-competing-writer-before-publication 0/3 → 3/3**, B04 corrupt-index-blocks-all-replacements 3/3,
-B04 backup-directory-failure 3/3, B05 foreign-copy-refused 3/3, B05 stale-revert-revision 3/3. No
-other case moved. Compile 15.5 s, sign 0.3 s, run 1.0 s (swiftc 5.9.2, SDK iphoneos16.4, ldid).
+runs compare the same thing. Per case: B02 token-bytes-CRLF-mode-backup 3/3, B03
+stale-precall-hash 3/3, **B03 competing-writer-before-publication 0/3 → 3/3**, B04
+corrupt-index-blocks-all-replacements 3/3, B04 backup-directory-failure 3/3, B05
+foreign-copy-refused 3/3, B05 stale-revert-revision 3/3. No other case moved. Compile 15.5 s,
+sign 0.3 s, run 1.0 s (swiftc 5.9.2, SDK iphoneos16.4, ldid).
+
+### C1c-1: the create path, and the CI run that caught it
+
+That fixture oracle never created a file, so it could not see the create path at all — and the
+first C1c commit (`c352847`, 0.4.180/364) got its `link(2)` result the wrong way round:
+`guard linked != 0 else { throw … }` throws on **success**. CI run `49065186162` was red on Host
+tests, `GitDirectoryWriteTests` reporting `.io("could not create store/notes.txt: No such file or
+directory")` for writes whose files were in fact on disk.
+
+The bug was reproduced natively before anything was changed, by compiling the same fixture with a
+small probe instead of the oracle (`Attachments/IDE-B0/probe-create-1797136930614114000`): every
+create reported `io("could not create …: No such file or directory")` while
+`tree: ["HEAD", "a/b/c.txt", "made.txt", "store/notes.txt"]` showed the names had been written —
+success reported as failure, which for `writeFile` over a file that appeared meanwhile also
+turned the honest `alreadyExists` into an accidental pass.
+
+Fix: one condition (`if linked != 0`), and the create path now has cases of its own. The oracle
+moved into the repository — `Tests/IDEBaseline/IntegrationOracle.swift`, 10 cases × 3 trials — so
+a case added is reviewable in git; `Scripts/ide-integration.py` compiles it normalized and takes
+the rest of the fixture from the recorded directory.
+
+| Run | Source | Pass | Failing cases |
+|---|---|---|---|
+| `Attachments/IDE-B0/integration-c1c2-before-1797137048637047000/result.json` | C1b (`--scopedroot c1b`) | 27/30 | competing-writer-before-publication |
+| `Attachments/IDE-B0/integration-c1c2-buggy-1797137082737058000/result.json` | `c352847` as pushed | 24/30 | create-under-a-new-directory, createFile-makes-a-new-file |
+| `Attachments/IDE-B0/integration-c1c2-after-1797137135434570000/result.json` | C1c fixed | 30/30 | — |
+
+Oracle `41e53805b6aa71a6e72e0868061210f9865528c520d6802c218d770d60be2c48` in all three
+(compiled copy `4bae54f8…`), so the three runs compare the same thing. The third run also passes
+`--reference f1d5912`, which re-derives the recorded fixture's `ScopedRoot` from that revision and
+asserts the two are identical. `createFile-refuses-a-name-that-is-there` passes on the buggy build
+too, which is why the two failing cases — not the third — are what named the bug.
 
 Package tests for CI (Swift 6.1; this device runs SwiftPM 5.9.2 and the package pins remote
 dependencies, so the suite cannot be built here): `PublicationRaceTests` — a revision that
 arrived first keeps its bytes and the call is refused, with no temporary left behind; of two
 writers from one revision exactly one is published; a file that appeared while it was being
-written is refused. They await the real CI run.
+written is refused; and a file under a directory that was not there yet is created, with no
+temporary left.
 
 Gates on the tree: `Scripts/quick-check.sh --full` **11 pass, 0 fail, 1 skipped** (the
-macOS-only translation gate); `Scripts/check-swift-parse.py` exit 0 on the three changed sources
-and on the new test file.
+macOS-only translation gate, run twice); `Scripts/check-swift-parse.py` exit 0 on the three
+changed sources and on both test files.
 
 Still open after C1c, stated rather than papered over:
 - A writer that writes **into the new file** after the swap (an append, or an in-place rewrite of

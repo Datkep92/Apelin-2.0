@@ -57,6 +57,24 @@ struct PublicationRaceTests {
     }
 
     @Test
+    func `a file under a directory that was not there yet is created`() throws {
+        defer { home.remove() }
+        // The create path publishes with link(2), which must be read the right
+        // way round: a report of ENOENT on a name that is there is a bug that
+        // leaves the file behind and fails the call (CI run 49065186162).
+        let written = try tools.writeFile(["path": "made/notes.txt", "content": "fresh\n"])
+        #expect(try home.read("made/notes.txt") == "fresh\n")
+        #expect(written.hasPrefix("Created made/notes.txt (6 bytes"))
+        let created = try tools.createFile(["path": "made/one.txt", "content": "one\n"])
+        #expect(created.hasPrefix("Created made/one.txt"))
+        #expect(try home.read("made/one.txt") == "one\n")
+        let left = try FileManager.default.contentsOfDirectory(
+            atPath: home.projectURL.appendingPathComponent("made").path,
+        )
+        #expect(left.sorted() == ["notes.txt", "one.txt"], "a publication leaves no temporary")
+    }
+
+    @Test
     func `a file that appeared while it was being written is not replaced`() throws {
         defer { home.remove() }
         let missing = try root.resolveForWrite("new.txt")
