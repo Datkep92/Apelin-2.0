@@ -28,11 +28,16 @@ Trạng thái: **đã đóng (C1d + C1e)** — commit `cee630e` (0.4.183/367), C
 
 ## Việc
 
-1. Dựng lại RED cho cả hai lỗ, ghi số vào `Attachments/IDE-B0/`. [đang làm]
+1. Dựng lại RED cho cả hai lỗ, ghi số vào `Attachments/IDE-B0/`. [xong]
 2. Sửa gốc `FileBackups.swift` (+ `ToolRunner.swift` nếu cần) — thêm mốc neo và
-   tuần tự hoá chỉ mục.
-3. Thêm ca hồi quy vào `Tests/IDEBaseline/IntegrationOracle.swift` và test gói.
-4. Chạy lại oracle + `Scripts/quick-check.sh --full`.
-5. Commit + push `main`.
-6. Đọc 3 job CI.
-7. Cập nhật roadmap, `CA_NHAN_HOA.md` §9, handoff kèm số thật.
+   tuần tự hoá chỉ mục. [xong]
+3. Thêm ca hồi quy vào `Tests/IDEBaseline/IntegrationOracle.swift` và test gói. [xong]
+4. Chạy lại oracle + `Scripts/quick-check.sh --full`. [xong]
+5. Commit + push `main`. [xong]
+6. Đọc 3 job CI. [xong]
+7. Cập nhật roadmap, `CA_NHAN_HOA.md` §9, handoff kèm số thật. [xong]
+
+## Kiểm lúc chạy (13/12/2026, sau khi cài 0.4.183)
+
+Sửa rồi khôi phục chính tệp này qua app: ghi sinh bản sao mới, khôi phục trả về
+đúng bản trước, và sổ bản sao vẫn dừng ở 60 mục mới nhất (61 tệp kể cả chỉ mục).
