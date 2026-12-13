@@ -12,10 +12,15 @@ import Testing
 struct PublicationRaceTests {
     let home: TemporaryHome
     let root: ScopedRoot
+    let tools: ProjectFileTools
 
     init() throws {
         home = try TemporaryHome()
         root = try ScopedRoot(home.projectURL)
+        tools = ProjectFileTools(
+            root: root,
+            backups: FileBackups(directory: FileBackups.directory(for: home.project.name, dataRoot: home.dataRoot)),
+        )
     }
 
     /// The temporary a publication stages beside its target, if one were left
