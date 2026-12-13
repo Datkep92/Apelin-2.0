@@ -148,6 +148,9 @@ final class CrashReportViewController: UIViewController {
     private let reportID: String
     private var status: String?
     private var frames: [Row] = []
+    /// True once a symbolication answer has been applied, so an empty list
+    /// still shows its status line rather than a blank screen.
+    private var loaded = false
     private var loadTask: Task<Void, Never>?
 
     private let tableView = UITableView(frame: .zero, style: .insetGrouped)
@@ -222,6 +225,7 @@ final class CrashReportViewController: UIViewController {
                 guard !Task.isCancelled else { return }
                 self.emptyLabel.text = error.readableMessage
                 self.emptyLabel.isHidden = false
+                self.loaded = true
             }
         }
     }
@@ -251,6 +255,7 @@ final class CrashReportViewController: UIViewController {
         }
         tableView.reloadData()
         emptyLabel.isHidden = true
+        loaded = true
     }
 
     private func projectRoot() -> String? {
@@ -318,32 +323,37 @@ final class CrashReportViewController: UIViewController {
 }
 
 extension CrashReportViewController: UITableViewDataSource, UITableViewDelegate {
+    /// The section that holds the frames: 1 when a status line is above them,
+    /// 0 when the report matched a dSYM and there is no status to show.
+    private var framesSection: Int { status == nil ? 0 : 1 }
+
     func numberOfSections(in tableView: UITableView) -> Int {
-        status == nil ? 0 : (frames.isEmpty ? 1 : 2)
+        guard loaded else { return 0 }
+        return status == nil ? 1 : 2
     }
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        section == 0 ? 1 : frames.count
+        section == framesSection ? frames.count : 1
     }
 
     func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        section == 1 ? String(localized: "Backtrace") : nil
+        section == framesSection && !frames.isEmpty ? String(localized: "Backtrace") : nil
     }
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "frame", for: indexPath)
         var content = cell.defaultContentConfiguration()
-        if indexPath.section == 0 {
-            content.text = status
-            content.textProperties.font = .preferredFont(forTextStyle: .footnote)
-            cell.accessoryType = .none
-        } else {
+        if indexPath.section == framesSection {
             let row = frames[indexPath.row]
             content.text = row.title
             content.secondaryText = row.detail
             content.secondaryTextProperties.numberOfLines = 2
             content.secondaryTextProperties.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
             cell.accessoryType = row.relativePath == nil ? .none : .disclosureIndicator
+        } else {
+            content.text = status
+            content.textProperties.font = .preferredFont(forTextStyle: .footnote)
+            cell.accessoryType = .none
         }
         cell.contentConfiguration = content
         return cell
@@ -351,7 +361,7 @@ extension CrashReportViewController: UITableViewDataSource, UITableViewDelegate 
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        guard indexPath.section == 1 else { return }
+        guard indexPath.section == framesSection else { return }
         open(frames[indexPath.row])
     }
 }
