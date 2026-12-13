@@ -3,10 +3,12 @@
 
 The fixture is the hand-trimmed copy of the production tools kept in
 `Attachments/IDE-B0/integration-c1b-after-*`, with the real ScopedRoot
-regenerated from a production revision and the three C1c call sites applied
-from `C1C` below. Nothing here touches the app, the daemon or installed data:
-it compiles with the shipped swiftc, signs with ldid and runs the oracle in a
-directory of its own.
+regenerated from a production revision, the real FileBackups taken from
+production (so a fix to it is what the oracle compiles, not the revision the
+fixture was recorded from) and the three C1c call sites applied from `C1C`
+below. Nothing here touches the app, the daemon or installed data: it compiles
+with the shipped swiftc, signs with ldid and runs the oracle in a directory of
+its own.
 FORK-PERSONALISATION: IDE baseline native evidence (owner, 2026-12-13).
 """
 import argparse
@@ -20,8 +22,11 @@ import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 BASE = ROOT / "Attachments/IDE-B0/integration-c1b-after-1797130209498969000"
-SHARED = ["Arguments.swift", "CanonicalPath.swift", "FileBackups.swift",
+SHARED = ["Arguments.swift", "CanonicalPath.swift",
           "GitDirectoryGuard.swift", "Tool.entitlements"]
+# Regenerated from production rather than copied from the fixture, so the
+# oracle compiles the source under test.
+FILEBACKUPS = "Packages/ApelinAgent/Sources/ApelinAgent/Tools/FileBackups.swift"
 ORACLE = "Tests/IDEBaseline/IntegrationOracle.swift"
 BARRIER = "        try FixtureBarrier.beforePublish(target)\n"
 STAGE_END = "        return Staged(target: target, temporary: temporary)"
@@ -108,6 +113,13 @@ def main():
     out.mkdir(parents=True, exist_ok=False)
     for name in SHARED:
         shutil.copyfile(BASE / name, out / name)
+    # The copy-store source is the one under test, so it comes from production;
+    # the normalization must be the identity on the recorded revision, or the
+    # two are not comparable.
+    fixture_filebackups = (BASE / "FileBackups.swift").read_text()
+    assert normalize(fixture_filebackups) == fixture_filebackups, \
+        "the recorded FileBackups is already normalized"
+    (out / "FileBackups.swift").write_text(normalize((ROOT / FILEBACKUPS).read_text()))
     # The oracle is the repository's own, so a case added here is reviewable in
     # git; the recorded fixture's copy is only its earlier revision.
     recorded = (BASE / "Oracle.swift").read_text()
@@ -140,6 +152,7 @@ def main():
         "label": args.label,
         "fixture_ProjectFileTools_sha256": sha256(out / "ProjectFileTools.swift"),
         "fixture_ScopedRoot_sha256": sha256(out / "ScopedRoot.swift"),
+        "fixture_FileBackups_sha256": sha256(out / "FileBackups.swift"),
         "oracle_sha256": sha256(ROOT / ORACLE),
         "oracle_fixture_sha256": sha256(out / "Oracle.swift"),
         "scope": "isolated native integration probe; not installed app, not live model",

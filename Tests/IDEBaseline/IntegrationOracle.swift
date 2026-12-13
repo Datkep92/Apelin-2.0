@@ -3,6 +3,13 @@ import Foundation
 func rejected(_ body: () throws -> Void) -> Bool { do { try body(); return false } catch { return true } }
 func arg(_ values: [String: String]) -> JSONValue { .object(values.mapValues { .string($0) }) }
 
+/// A copy's name as the store writes it: epoch-ms, the path's hash, the
+/// content's hash, then the file's own name. Built here so the probe can put
+/// a link, or a file, exactly where a copy of `path` would be.
+func copyName(_ path: String, _ bytes: Data, at milliseconds: Int = 1_797_000_000_000) -> String {
+    "\(milliseconds)-\(FileBackups.hash(Data(path.utf8)))-\(FileBackups.hash(bytes))-\(path)"
+}
+
 /// The frozen oracle of the file tools' integration probe: write, patch and
 /// revert against the real `ScopedRoot`, `CanonicalPath`, `GitDirectoryGuard`
 /// and `FileBackups`, with only the JSON transport stubbed. `Scripts/ide-integration.py`
@@ -128,6 +135,45 @@ func arg(_ values: [String: String]) -> JSONValue { .object(values.mapValues { .
             let noWrite = rejected { _ = try bad.writeFile(arg(["path": "utf8.txt", "content": "lost"])) }
             let kept = try Data(contentsOf: file) == current
             row("B04", "backup-directory-failure", n, noWrite && kept)
+
+            // B06: the store folder itself is a link into another project. The
+            // copies inside belong to that project, so a rollback here must be
+            // refused and change nothing — this project, or the linked one.
+            let other = home.appendingPathComponent("other-project/backups")
+            try fm.createDirectory(at: other, withIntermediateDirectories: true)
+            let otherBytes = Data("another project's file\n".utf8)
+            let otherName = copyName("utf8.txt", otherBytes)
+            try otherBytes.write(to: other.appendingPathComponent(otherName))
+            try Data("{\"\(otherName)\":\"utf8.txt\"}".utf8)
+                .write(to: other.appendingPathComponent(FileBackups.manifestName))
+            let linked = home.appendingPathComponent("linked-copies")
+            try fm.createSymbolicLink(at: linked, withDestinationURL: other)
+            let linkedStore = FileBackups(directory: linked)
+            let linkedTools = ProjectFileTools(root: try ScopedRoot(project), backups: linkedStore)
+            let crossRefused = rejected { _ = try linkedTools.revertFile(arg(["path": "utf8.txt"])) }
+            let crossKept = try Data(contentsOf: file) == current
+            let otherKept = ((try? fm.contentsOfDirectory(atPath: other.path)) ?? []).sorted() == [otherName, FileBackups.manifestName].sorted()
+            let crossWrite = rejected { _ = try linkedTools.writeFile(arg(["path": "utf8.txt", "content": "lost"])) }
+            let linkRefused = rejected { _ = try linkedStore.save(Data("new\n".utf8), path: "utf8.txt") }
+            // The leak this row is here for: reading by path followed the link, so
+            // another project's index and copy came back as this project's recovery
+            // copies — and a revert would have applied them here.
+            let indexRefused = rejected { _ = try linkedStore.readManifest() }
+            let copyRefused = rejected { _ = try linkedStore.find(named: otherName, for: "utf8.txt") }
+            let listedRefused = rejected { _ = try linkedStore.all() }
+            row("B06", "linked-copy-folder-refused", n,
+                linkRefused && indexRefused && copyRefused && listedRefused
+                    && crossWrite && crossRefused && crossKept && otherKept)
+
+            // B06: a link standing where a copy would be read is not a copy.
+            let victim = home.appendingPathComponent("outside.txt")
+            let victimBytes = Data("outside the store\n".utf8)
+            try victimBytes.write(to: victim)
+            let planted = store.directory.appendingPathComponent(copyName("utf8.txt", victimBytes))
+            try fm.createSymbolicLink(at: planted, withDestinationURL: victim)
+            let readRefused = rejected { _ = try store.find(named: planted.lastPathComponent, for: "utf8.txt") }
+            let notACopy = try store.copies(of: "utf8.txt").allSatisfy { $0.name != planted.lastPathComponent }
+            row("B06", "copy-that-is-a-link-is-not-a-copy", n, readRefused && notACopy)
         }
         print(String(decoding: try JSONSerialization.data(withJSONObject: rows, options: [.prettyPrinted, .sortedKeys]), as: UTF8.self))
         if rows.contains(where: { ($0["pass"] as? Bool) != true }) { exit(1) }

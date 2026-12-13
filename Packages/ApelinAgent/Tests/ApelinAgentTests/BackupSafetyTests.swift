@@ -72,6 +72,31 @@ struct BackupSafetyTests {
     }
 
     @Test
+    func aStoreFolderThatIsALinkIntoAnotherProjectIsRefused() throws {
+        defer { home.remove() }
+        try home.write("a.txt", "keep\n")
+        // Another project's store, holding a real copy and a real index: read by
+        // path through a linked folder, these answered as this project's own.
+        let other = home.home.appendingPathComponent("other-project/backups", isDirectory: true)
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        let foreign = Data("another project's file\n".utf8)
+        let foreignName = try #require(try FileBackups(directory: other).save(foreign, path: "a.txt"))
+        let linked = home.home.appendingPathComponent("linked-copies", isDirectory: true)
+        try FileManager.default.createSymbolicLink(at: linked, withDestinationURL: other)
+        let store = FileBackups(directory: linked)
+        #expect(throws: (any Error).self) { _ = try store.readManifest() }
+        #expect(throws: (any Error).self) { _ = try store.all() }
+        #expect(throws: (any Error).self) { _ = try store.find(named: foreignName, for: "a.txt") }
+        #expect(throws: (any Error).self) { _ = try store.save(Data("lost\n".utf8), path: "a.txt") }
+        let linkedTools = ProjectFileTools(root: try ScopedRoot(home.projectURL), backups: store)
+        #expect(throws: (any Error).self) { _ = try linkedTools.writeFile(["path": "a.txt", "content": "lost\n"]) }
+        #expect(throws: (any Error).self) { _ = try linkedTools.revertFile(["path": "a.txt"]) }
+        // Nothing here changed, and nothing was written into the other project.
+        #expect(try home.read("a.txt") == "keep\n")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: other.path).sorted() == ["paths.json", foreignName].sorted())
+    }
+
+    @Test
     func binaryAndInvalidUTF8EditsAreRefusedBeforeBackup() throws {
         defer { home.remove() }
         for bytes in [Data([97, 0, 98]), Data([97, 255, 98])] {
