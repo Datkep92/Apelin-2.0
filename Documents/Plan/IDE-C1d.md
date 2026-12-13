@@ -1,6 +1,6 @@
 # C1d — Hai lỗ hổng còn lại của FileBackups
 
-Trạng thái: đang làm.
+Trạng thái: **đã đóng (C1d + C1e)** — commit `cee630e` (0.4.183/367), CI lượt `49079798844` xanh cả ba job.
 
 ## Mục tiêu
 
