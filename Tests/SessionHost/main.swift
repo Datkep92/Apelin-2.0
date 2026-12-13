@@ -1143,21 +1143,23 @@ do {
     check(daemon.needsConfirmation, "a LaunchDaemons plist needs confirmation")
 
     // FORK-PERSONALISATION: an app edit also reaches a file inside a project of
-    // the data folder, its .git refused (owner, 2026-12-13).
-    let projects = home + "/Documents/wiki.qaq.apelin/Projects/Demo"
+    // the data folder (which here, as on a rootless device, is outside the
+    // install root), its .git refused (owner, 2026-12-13).
+    let dataHome = scratchPath + "/datahome/Documents/wiki.qaq.apelin"
+    let projects = dataHome + "/Projects/Demo"
     write(projects + "/main.swift", "let x = 1\n")
     write(projects + "/.git/config", "[core]\n")
     let inProject = try ProtectedEditPolicy.evaluate(
         projects + "/main.swift",
         installRoot: root,
-        projectsRoot: home + "/Documents/wiki.qaq.apelin/Projects",
+        projectsRoot: dataHome + "/Projects",
     )
     check(!inProject.needsConfirmation && inProject.version.sha256 != nil, "a project file is editable")
     expectError("the project's .git", code: .denied) {
         _ = try ProtectedEditPolicy.evaluate(
             projects + "/.git/config",
             installRoot: root,
-            projectsRoot: home + "/Documents/wiki.qaq.apelin/Projects",
+            projectsRoot: dataHome + "/Projects",
         )
     }
     expectError("a project file when no project root is named", code: .denied) {
