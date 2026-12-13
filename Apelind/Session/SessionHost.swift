@@ -71,7 +71,11 @@ final class SessionHost: @unchecked Sendable {
             approvals: approvals,
         )
         scopes = FileScopes(installRoot: installRoot, dataFolder: dataFolder)
-        editor = ProtectedEditor(installRoot: installRoot, backups: BackupStore(home: home))
+        editor = ProtectedEditor(
+            installRoot: installRoot,
+            projectsRoot: dataFolder.projects.path,
+            backups: BackupStore(home: home),
+        )
         terminals = TerminalHost(installRoot: installRoot, home: home, scopes: scopes, registry: registry)
         toolHosts = ToolHostSessions(
             installRoot: installRoot,

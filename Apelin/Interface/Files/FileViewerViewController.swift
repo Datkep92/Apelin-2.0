@@ -1,19 +1,46 @@
 import ApelinCore
+import ApelinProtocol
+import Darwin
 import UIKit
 
+/// One project file: read, and — where the host grants it — edited as a draft
+/// with a revision, saved through the same protected-edit path C1 built
+/// (backup first, atomic replace, a version that refuses an overwrite), with a
+/// real diff, a conflict it never papers over, a draft undo that is not a
+/// write, and a file-level revert that goes through a backup.
+/// FORK-PERSONALISATION: the IDE's one-file editor (owner, 2026-12-13).
 final class FileViewerViewController: UIViewController {
     private let projectName: String
     private let relativePath: String
+    private let path: String
     private let textView = UITextView()
+
+    private var draft: FileEditorDraft?
+    private var version: FileVersion?
+    private var grantID: String?
+    private var backups: [String] = []
+    private var needsConfirmation = false
+    /// The caret offsets a "back" reaches, newest last.
+    private var positionStack: [Int] = []
     private var previewURL: URL?
 
-    /// Extensions this screen can show as the page they are: the source in
-    /// the text view, the drawing in the app's own browser.
+    private lazy var saveItem = UIBarButtonItem(
+        title: String(localized: "Save"),
+        style: .done,
+        target: self,
+        action: #selector(saveTapped),
+    )
+    private lazy var menuItem = UIBarButtonItem(
+        image: UIImage(systemName: "ellipsis.circle"),
+        menu: nil,
+    )
+
     private static let previewableExtensions: Set<String> = ["html", "htm", "svg"]
 
-    init(projectName: String, relativePath: String) {
+    init(projectName: String, relativePath: String, path: String) {
         self.projectName = projectName
         self.relativePath = relativePath
+        self.path = path
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -25,9 +52,10 @@ final class FileViewerViewController: UIViewController {
         title = (relativePath as NSString).lastPathComponent
         navigationItem.backButtonDisplayMode = .minimal
         view.backgroundColor = .systemBackground
+        menuItem.accessibilityLabel = String(localized: "File actions")
 
-        textView.isEditable = false
         textView.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        textView.textContainerInset = UIEdgeInsets(top: 8, left: 8, bottom: 8, right: 8)
         textView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(textView)
 
@@ -38,29 +66,334 @@ final class FileViewerViewController: UIViewController {
             textView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
         ])
 
-        loadContent()
+        load()
+    }
 
-        previewURL = resolvedPreviewURL()
-        if previewURL != nil {
-            navigationItem.rightBarButtonItem = UIBarButtonItem(
-                title: String(localized: "Preview"),
-                style: .plain,
-                target: self,
-                action: #selector(previewTapped)
-            )
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        if draft != nil {
+            positionDefaults.set(textView.selectedRange.location, forKey: positionKey)
         }
     }
 
-    /// The file as a page, for a file this screen would otherwise only show
-    /// the source of.
+    // MARK: - Load
+
+    private func load() {
+        previewURL = resolvedPreviewURL()
+        textView.isEditable = false
+        Task { await openForEditing() }
+    }
+
+    /// Asks the host to grant an edit of this file. A grant means the file is a
+    /// regular, editable text file inside the project; a refusal carries its
+    /// own reason and the file opens read-only.
+    private func openForEditing() async {
+        do {
+            let (opened, descriptor) = try await ApelinService.app.protectedEditOpen(path: path)
+            grantID = opened.grantID
+            version = opened.version
+            backups = opened.backups
+            needsConfirmation = opened.needsConfirmation
+            let data = descriptor.flatMap { try? FileHandle(fileDescriptor: $0.rawValue, closeOnDealloc: false).readToEnd() } ?? Data()
+            guard let text = String(data: data, encoding: .utf8) else {
+                showReadOnly(reason: String(localized: "This file is not text, so it opens read-only."))
+                return
+            }
+            beginEditing(text: text, revision: opened.version.sha256 ?? "")
+        } catch {
+            let reason = (error as? ApelinError)?.description ?? error.readableMessage
+            showReadOnly(reason: reason)
+        }
+    }
+
+    private func beginEditing(text: String, revision: String) {
+        var draft = FileEditorDraft(path: relativePath, revision: revision, opened: text)
+        draft.text = text
+        self.draft = draft
+        textView.attributedText = nil
+        textView.text = text
+        textView.isEditable = true
+        configureForCode()
+        textView.delegate = self
+        buildMenu()
+        refreshDirtyState()
+        restorePosition()
+    }
+
+    private func showReadOnly(reason: String) {
+        draft = nil
+        textView.isEditable = false
+        if textView.text.isEmpty {
+            if let data = try? Data(contentsOf: URL(fileURLWithPath: path)) {
+                if let text = String(data: data, encoding: .utf8) {
+                    textView.text = text
+                } else {
+                    textView.text = String(format: String(localized: "Binary file (%d bytes)."), data.count)
+                }
+            } else {
+                textView.text = String(localized: "Unable to read file.")
+            }
+        }
+        navigationItem.prompt = reason
+        refreshDirtyState()
+    }
+
+    private func configureForCode() {
+        textView.autocorrectionType = .no
+        textView.autocapitalizationType = .none
+        textView.spellCheckingType = .no
+        textView.smartQuotesType = .no
+        textView.smartDashesType = .no
+        textView.smartInsertDeleteType = .no
+    }
+
     private func resolvedPreviewURL() -> URL? {
         let fileExtension = (relativePath as NSString).pathExtension.lowercased()
-        guard FileViewerViewController.previewableExtensions.contains(fileExtension),
-              let folder = DataFolder.app.project(named: projectName),
-              let root = CanonicalPath.resolve(folder.path),
-              let full = CanonicalPath.resolve(root + "/" + relativePath)
-        else { return nil }
-        return URL(fileURLWithPath: full)
+        guard FileViewerViewController.previewableExtensions.contains(fileExtension) else { return nil }
+        return URL(fileURLWithPath: path)
+    }
+
+    // MARK: - Menu and buttons
+
+    private func buildMenu() {
+        var actions: [UIAction] = []
+        if previewURL != nil {
+            actions.append(UIAction(title: String(localized: "Preview"), image: UIImage(systemName: "safari")) { [weak self] _ in
+                self?.previewTapped()
+            })
+        }
+        if draft?.isDirty == true {
+            actions.append(UIAction(title: String(localized: "Diff"), image: UIImage(systemName: "plusminus")) { [weak self] _ in
+                self?.showDiff()
+            })
+            actions.append(UIAction(
+                title: String(localized: "Discard Changes"),
+                image: UIImage(systemName: "arrow.uturn.backward"),
+                attributes: .destructive,
+            ) { [weak self] _ in
+                self?.discardChanges()
+            })
+        }
+        actions.append(UIAction(title: String(localized: "Go to Line…"), image: UIImage(systemName: "number")) { [weak self] _ in
+            self?.goToLine()
+        })
+        if !positionStack.isEmpty {
+            actions.append(UIAction(
+                title: String(localized: "Back to Previous Position"),
+                image: UIImage(systemName: "arrow.uturn.left"),
+            ) { [weak self] _ in
+                self?.backToPreviousPosition()
+            })
+        }
+        if !backups.isEmpty {
+            actions.append(UIAction(title: String(localized: "Restore Backup…"), image: UIImage(systemName: "clock.arrow.circlepath")) { [weak self] _ in
+                self?.restoreBackup()
+            })
+        }
+        menuItem.menu = UIMenu(children: actions)
+    }
+
+    private func refreshDirtyState() {
+        let name = (relativePath as NSString).lastPathComponent
+        let dirty = draft?.isDirty == true
+        title = dirty ? "• \(name)" : name
+        saveItem.isEnabled = dirty
+        navigationItem.setRightBarButtonItems(dirty ? [saveItem, menuItem] : [menuItem], animated: false)
+        buildMenu()
+    }
+
+    // MARK: - Diff, undo, revert
+
+    private func showDiff() {
+        guard let draft else { return }
+        let diff = draft.diff()
+        navigationController?.pushViewController(EditorDiffViewController(title: draft.path, diff: diff), animated: true)
+    }
+
+    /// A draft undo: the text goes back to the file on disk, nothing is written.
+    private func discardChanges() {
+        guard var draft, draft.isDirty else { return }
+        draft.discardChanges()
+        self.draft = draft
+        textView.text = draft.text
+        refreshDirtyState()
+    }
+
+    private func goToLine() {
+        guard draft != nil else { return }
+        presentTextInput(
+            title: String(localized: "Go to Line"),
+            message: String(localized: "The line number to reach."),
+            placeholder: String(localized: "Line number"),
+            doneTitle: String(localized: "Go"),
+        ) { [weak self] typed in
+            guard let self, let line = Int(typed.trimmingCharacters(in: .whitespaces)), let draft = self.draft,
+                  let offset = draft.offset(ofLine: line)
+            else { return }
+            self.positionStack.append(self.textView.selectedRange.location)
+            self.moveCaret(to: offset)
+            self.refreshDirtyState()
+        }
+    }
+
+    private func backToPreviousPosition() {
+        guard let offset = positionStack.popLast() else { return }
+        moveCaret(to: offset)
+        refreshDirtyState()
+    }
+
+    private func moveCaret(to offset: Int) {
+        let capped = min(max(0, offset), textView.text.utf16.count)
+        textView.selectedRange = NSRange(location: capped, length: 0)
+        textView.scrollRangeToVisible(NSRange(location: capped, length: 0))
+    }
+
+    private func restoreBackup() {
+        guard draft != nil, !backups.isEmpty else { return }
+        let sheet = UIAlertController(title: String(localized: "Restore a Backup"), message: nil, preferredStyle: .actionSheet)
+        for name in backups {
+            sheet.addAction(UIAlertAction(title: name, style: .default) { [weak self] _ in
+                self?.applyBackup(named: name)
+            })
+        }
+        sheet.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        if let pop = sheet.popoverPresentationController {
+            pop.barButtonItem = menuItem
+        }
+        present(sheet, animated: true)
+    }
+
+    /// A file revert: the chosen backup becomes the draft and is saved through
+    /// the protected edit, so the file on disk is backed up first and the save
+    /// still refuses a version that moved.
+    private func applyBackup(named name: String) {
+        guard var draft else { return }
+        let backupPath = (NSHomeDirectory() as NSString)
+            .appendingPathComponent("Documents/wiki.qaq.apelin/backups/\(name)")
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: backupPath)),
+              let text = String(data: data, encoding: .utf8)
+        else {
+            presentNotice(title: String(localized: "Unable to Restore"), message: String(localized: "That backup could not be read as text."))
+            return
+        }
+        draft.text = text
+        self.draft = draft
+        textView.text = text
+        refreshDirtyState()
+        save()
+    }
+
+    // MARK: - Save
+
+    @objc private func saveTapped() { save() }
+
+    private func save() {
+        guard let draft, let version, let grantID, draft.isDirty else { return }
+        if needsConfirmation {
+            presentConfirmation(
+                title: String(localized: "Save This File?"),
+                message: String(localized: "This is a launch daemon property list. It is saved only, never loaded."),
+                cancelTitle: String(localized: "Cancel"),
+                confirmTitle: String(localized: "Save"),
+            ) { [weak self] in
+                self?.commit(text: draft.text, grantID: grantID, version: version, confirmed: true)
+            }
+            return
+        }
+        commit(text: draft.text, grantID: grantID, version: version, confirmed: false)
+    }
+
+    private func commit(text: String, grantID: String, version: FileVersion, confirmed: Bool) {
+        let data = Data(text.utf8)
+        Task {
+            do {
+                let (descriptor, temporary) = try Self.contentsDescriptor(data)
+                defer { try? FileManager.default.removeItem(at: temporary) }
+                let response = try await ApelinService.app.protectedEditCommit(
+                    grantID: grantID,
+                    contents: descriptor,
+                    expectedVersion: version,
+                    confirmed: confirmed,
+                )
+                saved(revision: response.version.sha256 ?? "")
+            } catch let error as ApelinError where error.code == .conflict {
+                presentConflict()
+            } catch {
+                presentNotice(title: String(localized: "Unable to Save"), message: error.readableMessage)
+            }
+        }
+    }
+
+    private func saved(revision: String) {
+        guard var draft else { return }
+        draft.saved(revision: revision)
+        self.draft = draft
+        refreshDirtyState()
+        // The grant is spent by the save; open again so the next edit has one,
+        // and pick up the refreshed backups list.
+        Task { await reopen() }
+    }
+
+    private func reopen() async {
+        do {
+            let (opened, descriptor) = try await ApelinService.app.protectedEditOpen(path: path)
+            grantID = opened.grantID
+            version = opened.version
+            backups = opened.backups
+            needsConfirmation = opened.needsConfirmation
+            // Keep the user's text; only refresh what the host knows.
+            if var draft, draft.text == draft.opened {
+                let data = descriptor.flatMap { try? FileHandle(fileDescriptor: $0.rawValue, closeOnDealloc: false).readToEnd() } ?? Data()
+                if let text = String(data: data, encoding: .utf8), text != draft.opened {
+                    draft.reloaded(revision: opened.version.sha256 ?? "", text: text)
+                    self.draft = draft
+                    textView.text = text
+                }
+            }
+            refreshDirtyState()
+        } catch {
+            // The file may have been removed; leave the draft as it is.
+            refreshDirtyState()
+        }
+    }
+
+    /// A file that changed on disk is never overwritten: the draft is kept and
+    /// the user chooses to reload.
+    private func presentConflict() {
+        let alert = UIAlertController(
+            title: String(localized: "File Changed on Disk"),
+            message: String(localized: "This file changed on disk since you opened it. Your draft is kept. Reload to start from the disk version."),
+            preferredStyle: .alert,
+        )
+        alert.addAction(UIAlertAction(title: String(localized: "Keep Editing"), style: .cancel))
+        alert.addAction(UIAlertAction(title: String(localized: "Reload from Disk"), style: .destructive) { [weak self] _ in
+            self?.reloadFromDisk()
+        })
+        present(alert, animated: true)
+    }
+
+    private func reloadFromDisk() {
+        Task {
+            await openForEditing()
+            await reopen()
+        }
+    }
+
+    private static func contentsDescriptor(_ data: Data) throws -> (OwnedDescriptor, URL) {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("apelin-edit-\(UUID().uuidString)")
+        try data.write(to: url)
+        let descriptor = open(url.path, O_RDONLY | O_CLOEXEC)
+        guard descriptor >= 0 else { throw ApelinError(.internal, "could not stage the edit") }
+        return (OwnedDescriptor(adopting: descriptor), url)
+    }
+
+    private var positionDefaults: UserDefaults { .standard }
+    private var positionKey: String { "apeFileEditorPosition.\(projectName)/\(relativePath)" }
+
+    private func restorePosition() {
+        let saved = positionDefaults.integer(forKey: positionKey)
+        guard saved > 0 else { return }
+        moveCaret(to: saved)
     }
 
     @objc private func previewTapped() {
@@ -72,20 +405,64 @@ final class FileViewerViewController: UIViewController {
             )
         }
     }
+}
 
-    private func loadContent() {
-        guard let folder = DataFolder.app.project(named: projectName),
-              let root = CanonicalPath.resolve(folder.path),
-              let full = CanonicalPath.resolve(root + "/" + relativePath),
-              let data = try? Data(contentsOf: URL(fileURLWithPath: full))
-        else {
-            textView.text = String(localized: "Unable to read file.")
-            return
+extension FileViewerViewController: UITextViewDelegate {
+    func textViewDidChange(_ textView: UITextView) {
+        guard var draft else { return }
+        draft.text = textView.text
+        self.draft = draft
+        refreshDirtyState()
+    }
+}
+
+/// The unified diff of a draft and the file on disk, coloured by line.
+private final class EditorDiffViewController: UIViewController {
+    private let diff: String
+    private let textView = UITextView()
+
+    init(title: String, diff: String) {
+        self.diff = diff
+        super.init(nibName: nil, bundle: nil)
+        self.title = title
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .systemBackground
+        navigationItem.backButtonDisplayMode = .minimal
+        textView.isEditable = false
+        textView.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        textView.textContainerInset = UIEdgeInsets(top: 8, left: 8, bottom: 8, right: 8)
+        textView.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(textView)
+        NSLayoutConstraint.activate([
+            textView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            textView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            textView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            textView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
+        ])
+        let base = UIFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+        let attributed = NSMutableAttributedString()
+        for line in diff.split(separator: "\n", omittingEmptySubsequences: false) {
+            let text = String(line) + "\n"
+            let color: UIColor
+            if line.hasPrefix("+++") || line.hasPrefix("---") {
+                color = .secondaryLabel
+            } else if line.hasPrefix("+") {
+                color = .systemGreen
+            } else if line.hasPrefix("-") {
+                color = .systemRed
+            } else if line.hasPrefix("@@") {
+                color = .systemCyan
+            } else {
+                color = .label
+            }
+            attributed.append(NSAttributedString(string: text, attributes: [.font: base, .foregroundColor: color]))
         }
-        if let text = String(data: data, encoding: .utf8) {
-            textView.text = text
-        } else {
-            textView.text = String(format: String(localized: "Binary file (%d bytes)."), data.count)
-        }
+        textView.attributedText = attributed.isEmpty ? NSAttributedString(string: String(localized: "No changes.")) : attributed
     }
 }

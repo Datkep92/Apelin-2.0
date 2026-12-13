@@ -174,10 +174,16 @@ extension FileExplorerViewController: UITableViewDataSource, UITableViewDelegate
         if !searchQuery.isEmpty {
             // Every answer is a file, in whatever folder of the project it
             // sits: its path is from the project root, which opens it.
-            navigationController?.pushViewController(
-                FileViewerViewController(projectName: projectName, relativePath: hits[indexPath.row].path),
-                animated: true,
-            )
+            if let root = projectRoot() {
+                navigationController?.pushViewController(
+                    FileViewerViewController(
+                        projectName: projectName,
+                        relativePath: hits[indexPath.row].path,
+                        path: root + "/" + hits[indexPath.row].path,
+                    ),
+                    animated: true,
+                )
+            }
             return
         }
         let entry = entries[indexPath.row]
@@ -187,9 +193,9 @@ extension FileExplorerViewController: UITableViewDataSource, UITableViewDelegate
                 FileExplorerViewController(projectName: projectName, relativePath: childPath),
                 animated: true,
             )
-        } else {
+        } else if let root = projectRoot() {
             navigationController?.pushViewController(
-                FileViewerViewController(projectName: projectName, relativePath: childPath),
+                FileViewerViewController(projectName: projectName, relativePath: childPath, path: root + "/" + childPath),
                 animated: true,
             )
         }

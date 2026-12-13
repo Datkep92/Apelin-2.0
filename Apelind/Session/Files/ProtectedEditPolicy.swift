@@ -32,8 +32,12 @@ enum ProtectedEditPolicy {
     }
 
     /// Checks `path` and answers the file it names, with its current version
-    /// (the SHA-256 of its contents included).
-    static func evaluate(_ path: String, installRoot: String) throws -> Target {
+    /// (the SHA-256 of its contents included). `projectsRoot`, when given, is
+    /// the data folder's `Projects/`: a file inside a project may be edited the
+    /// same way, its repository's own `.git` refused
+    /// (FORK-PERSONALISATION: an app edit reaches a project file too, owner,
+    /// 2026-12-13).
+    static func evaluate(_ path: String, installRoot: String, projectsRoot: String? = nil) throws -> Target {
         guard !CanonicalPath.containsNUL(path) else { throw ApelinError(.badRequest, "the path contains a NUL byte") }
         guard path.hasPrefix("/") else { throw ApelinError(.badRequest, "a protected edit takes an absolute path") }
         var linkCheck = stat()
@@ -46,24 +50,55 @@ enum ProtectedEditPolicy {
         guard let canonical = CanonicalPath.resolve(path), let root = CanonicalPath.resolve(installRoot) else {
             throw ApelinError(.notFound, "\(path) does not resolve")
         }
-        guard CanonicalPath.isCanonical(canonical, inside: root), canonical != root else {
-            throw ApelinError(.denied, "a protected edit stays inside the bootstrap's install root (\(root))")
-        }
-        let relative = CanonicalPath.components(String(canonical.dropFirst(root.count == 1 ? 0 : root.count)))
-        for tree in refusedTrees {
-            let parts = CanonicalPath.components(tree)
-            if relative.count >= parts.count, zip(relative, parts).allSatisfy({ $0 == $1 }) {
-                throw ApelinError(.denied, "\(canonical) is a package manager's or Apelin's own record")
+        let relative: [String]
+        let needsConfirmation: Bool
+        if CanonicalPath.isCanonical(canonical, inside: root), canonical != root {
+            relative = relativeComponents(canonical, root: root)
+            for tree in refusedTrees {
+                let parts = CanonicalPath.components(tree)
+                if relative.count >= parts.count, zip(relative, parts).allSatisfy({ $0 == $1 }) {
+                    throw ApelinError(.denied, "\(canonical) is a package manager's or Apelin's own record")
+                }
             }
+            needsConfirmation = relative.count >= 3
+                && relative[relative.count - 3] == "Library" && relative[relative.count - 2] == "LaunchDaemons"
+                && canonical.hasSuffix(".plist")
+        } else if let projectsRoot, let projectRoot = CanonicalPath.resolve(projectsRoot),
+                  CanonicalPath.isCanonical(canonical, inside: projectRoot), canonical != projectRoot
+        {
+            relative = relativeComponents(canonical, root: projectRoot)
+            guard !relative.contains(".git") else {
+                throw ApelinError(.denied, "\(canonical) is inside the project's .git; change it through git")
+            }
+            needsConfirmation = false
+        } else {
+            throw ApelinError(
+                .denied,
+                "a protected edit stays inside the bootstrap's install root (\(root)) or inside a project folder",
+            )
         }
 
         let descriptor = open(canonical, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         guard descriptor >= 0 else { throw ApelinError(.denied, "\(canonical): \(String(cString: strerror(errno)))") }
         defer { close(descriptor) }
-        return try evaluate(descriptor: descriptor, canonical: canonical, relative: relative.map(String.init))
+        return try evaluate(
+            descriptor: descriptor,
+            canonical: canonical,
+            relative: relative,
+            needsConfirmation: needsConfirmation,
+        )
     }
 
-    static func evaluate(descriptor: Int32, canonical: String, relative: [String]) throws -> Target {
+    private static func relativeComponents(_ canonical: String, root: String) -> [String] {
+        CanonicalPath.components(String(canonical.dropFirst(root.count == 1 ? 0 : root.count)))
+    }
+
+    static func evaluate(
+        descriptor: Int32,
+        canonical: String,
+        relative: [String],
+        needsConfirmation: Bool,
+    ) throws -> Target {
         var metadata = stat()
         guard fstat(descriptor, &metadata) == 0 else { throw ApelinError(.internal, String(cString: strerror(errno))) }
         guard metadata.st_mode & S_IFMT == S_IFREG else {
@@ -86,9 +121,6 @@ enum ProtectedEditPolicy {
             throw ApelinError(.denied, "\(canonical) is a Mach-O binary")
         }
         let digest = try sha256(descriptor: descriptor)
-        let needsConfirmation = relative.count >= 3
-            && relative[relative.count - 3] == "Library" && relative[relative.count - 2] == "LaunchDaemons"
-            && canonical.hasSuffix(".plist")
         return Target(
             path: canonical,
             version: version(metadata, sha256: digest),

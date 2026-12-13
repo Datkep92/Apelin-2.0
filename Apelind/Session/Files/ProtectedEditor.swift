@@ -17,17 +17,26 @@ actor ProtectedEditor {
     static let grantLifetime: TimeInterval = 15 * 60
 
     private let installRoot: String
+    /// The data folder's `Projects/`, so an app edit reaches a project file
+    /// too; nil keeps the install root alone (FORK-PERSONALISATION, owner,
+    /// 2026-12-13).
+    private let projectsRoot: String?
     private let backups: BackupStore
     private var grants: [String: Grant] = [:]
 
-    init(installRoot: String, backups: BackupStore) {
+    init(installRoot: String, projectsRoot: String? = nil, backups: BackupStore) {
         self.installRoot = installRoot
+        self.projectsRoot = projectsRoot
         self.backups = backups
     }
 
     /// The grant, and a read-only descriptor of the contents it was made for.
     func open(_ request: ProtectedEditOpenRequest) throws -> (ProtectedEditOpenResponse, OwnedDescriptor) {
-        let target = try ProtectedEditPolicy.evaluate(request.path, installRoot: installRoot)
+        let target = try ProtectedEditPolicy.evaluate(
+            request.path,
+            installRoot: installRoot,
+            projectsRoot: projectsRoot,
+        )
         let descriptor = Darwin.open(target.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         guard descriptor >= 0 else {
             throw ApelinError(.internal, "\(target.path): \(String(cString: strerror(errno)))")
@@ -85,7 +94,11 @@ actor ProtectedEditor {
         let contents = try Self.contents(of: request, descriptors: descriptors)
 
         // Still the file that was granted, byte for byte?
-        let current = try ProtectedEditPolicy.evaluate(target.path, installRoot: installRoot)
+        let current = try ProtectedEditPolicy.evaluate(
+            target.path,
+            installRoot: installRoot,
+            projectsRoot: projectsRoot,
+        )
         guard current.version.inode == target.version.inode, current.version.sha256 == target.version.sha256 else {
             throw ApelinError(.conflict, "\(target.path) changed after it was opened; open it again")
         }
