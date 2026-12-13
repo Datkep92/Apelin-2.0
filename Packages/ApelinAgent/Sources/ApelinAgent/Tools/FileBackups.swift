@@ -3,7 +3,11 @@ import Darwin
 import Foundation
 
 // FORK-PERSONALISATION: fail closed on damaged or foreign backup data, and never
-// follow a link standing where the copies' folder (or a copy) should be (owner, 2026-12-13).
+// follow a link standing where the copies' folder (or a copy) should be — at any
+// level below the anchor, not only the leaf — with the index's read–change–write
+// under one lock, and with each listing of an open folder rewound to its start so
+// the second one (the trim, after the copies of a path) reads the folder too
+// (owner, 2026-12-13).
 enum FileBackupError: Error, LocalizedError {
     case unavailable
     case corrupt
@@ -41,9 +45,24 @@ struct FileBackups: Sendable {
     static let maxBytes = 8 * 1024 * 1024
 
     let directory: URL
+    /// The trusted end of `directory`'s path. It is opened by path — what `~`,
+    /// `Documents` and the preboot tree are made of is the system's business —
+    /// and every level from here down to the store's own folder is opened
+    /// without following a link.
+    let anchor: URL
 
-    init(directory: URL) {
+    init(directory: URL, anchor: URL) {
         self.directory = directory
+        self.anchor = anchor
+    }
+
+    /// A store whose path the caller built: the anchor is worked out from the
+    /// path itself, so a store under mobile's home — the app's own
+    /// `~/Documents/wiki.qaq.apelin/backups/<project>` — is anchored at the
+    /// home, and any other caller's (a test's, a probe's) at the folder its
+    /// path was built under.
+    init(directory: URL) {
+        self.init(directory: directory, anchor: Self.anchor(for: directory))
     }
 
     /// The folder a project's copies go in.
@@ -51,6 +70,53 @@ struct FileBackups: Sendable {
         dataRoot.url
             .appendingPathComponent("backups", isDirectory: true)
             .appendingPathComponent(name.rawValue, isDirectory: true)
+    }
+
+    /// The levels from `anchor` down to `directory`, or nil when `directory` is
+    /// not below `anchor` — a caller's mistake, never permission to read
+    /// somewhere else. A level that is empty, `.` or `..` is refused too: it
+    /// would leave the anchor the store was chosen for.
+    private static func relative(_ directory: URL, to anchor: URL) -> [String]? {
+        let head = anchor.pathComponents
+        let full = directory.pathComponents
+        guard full.count >= head.count, Array(full.prefix(head.count)) == head else { return nil }
+        let levels = Array(full.dropFirst(head.count))
+        guard !levels.contains(where: { $0.isEmpty || $0 == "." || $0 == ".." }) else { return nil }
+        return levels
+    }
+
+    private static func anchor(for directory: URL) -> URL {
+        // The app's own store, under mobile's home: the home is the trusted
+        // end, so a link standing at `Documents`, `wiki.qaq.apelin`, `backups`
+        // or the project's folder is refused.
+        let home = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
+        for candidate in [home, home.resolvingSymlinksInPath()] where relative(directory, to: candidate) != nil {
+            return candidate
+        }
+        // Anywhere else — a test's or a probe's own folder: the folder the
+        // store's path was built under, two levels up from the store itself
+        // (`<data root>/backups/<project>`), so a link standing where `backups`,
+        // the project's folder or the store should be is refused while the
+        // levels above belong to the caller. It is deliberately not `/`: the
+        // path down from there may cross a system link — on this device `/var`
+        // is `private/var` — and descending from `/` would refuse every store
+        // the caller legitimately made.
+        var anchor = directory
+        for _ in 0 ..< 2 {
+            let parent = anchor.deletingLastPathComponent()
+            guard parent.pathComponents.count < anchor.pathComponents.count else { break }
+            anchor = parent
+        }
+        return anchor
+    }
+
+    /// Opens the store's own folder, or nil when `missing` says a store that is
+    /// not there yet is not an error. With `create`, the anchor is made by path
+    /// first (it is the trusted end, above every level this refuses a link at)
+    /// and the levels below it one at a time by `Folder`.
+    private func openStore(_ missing: Bool = true, create: Bool = false) throws -> Folder? {
+        if create { try FileManager.default.createDirectory(at: anchor, withIntermediateDirectories: true) }
+        return try Folder(directory, anchor: anchor, missingAllowed: missing, create: create)
     }
 
     /// One saved copy, as the folder keeps it.
@@ -69,11 +135,16 @@ struct FileBackups: Sendable {
     @discardableResult
     func save(_ data: Data, path: String, at date: Date = Date()) throws -> String? {
         guard data.count <= Self.maxBytes else { throw FileBackupError.unavailable }
-        // Validate the index before writing even a blob; corrupt evidence stays intact.
-        let known = try readManifest()
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        guard let folder = try Folder(directory) else { throw FileBackupError.unavailable }
+        guard let folder = try openStore(false, create: true) else { throw FileBackupError.unavailable }
         defer { folder.close() }
+        // Reading the index, writing a blob and writing the index back is one
+        // thing: two saves that overlap would each write the whole index and
+        // one of the two entries would be lost, and a rollback of a whole turn
+        // would then miss a file that really changed. The prune that follows
+        // belongs to the same lock.
+        try folder.lock()
+        // Validate the index before writing even a blob; corrupt evidence stays intact.
+        let known = try manifest(in: folder)
         let digest = Self.hash(data)
         if let newest = try copies(of: path, in: folder).first, Self.parts(newest.name)?.contentHash == digest {
             _ = try load(newest, in: folder)
@@ -94,28 +165,28 @@ struct FileBackups: Sendable {
     static let manifestName = "paths.json"
 
     func readManifest() throws -> [String: String] {
-        guard let folder = try Folder(directory, missingAllowed: true) else { return [:] }
+        guard let folder = try openStore() else { return [:] }
         defer { folder.close() }
         return try manifest(in: folder)
     }
 
     /// Every copy of `path`, newest first.
     func copies(of path: String) throws -> [Copy] {
-        guard let folder = try Folder(directory, missingAllowed: true) else { return [] }
+        guard let folder = try openStore() else { return [] }
         defer { folder.close() }
         return try copies(of: path, in: folder)
     }
 
     /// Every copy in the folder, newest first.
     func all() throws -> [Copy] {
-        guard let folder = try Folder(directory, missingAllowed: true) else { return [] }
+        guard let folder = try openStore() else { return [] }
         defer { folder.close() }
         return try all(in: folder)
     }
 
     /// The newest copy of `path` with its bytes.
     func newest(of path: String) throws -> (copy: Copy, data: Data)? {
-        guard let folder = try Folder(directory, missingAllowed: true) else { return nil }
+        guard let folder = try openStore() else { return nil }
         defer { folder.close() }
         guard let copy = try copies(of: path, in: folder).first else { return nil }
         return (copy, try load(copy, in: folder))
@@ -126,7 +197,7 @@ struct FileBackups: Sendable {
         // The argument is a leaf name, never a path, and must belong to the requested file.
         guard let parts = Self.parts(name) else { return nil }
         if let path, parts.pathHash != Self.hash(Data(path.utf8)) { throw FileBackupError.wrongPath }
-        guard let folder = try Folder(directory, missingAllowed: true) else { return nil }
+        guard let folder = try openStore() else { return nil }
         defer { folder.close() }
         guard let data = try folder.read(name, limit: Self.maxBytes, missingAllowed: true) else { return nil }
         guard Self.hash(data) == parts.contentHash else { throw FileBackupError.corrupt }
@@ -134,15 +205,16 @@ struct FileBackups: Sendable {
     }
 
     func load(_ copy: Copy) throws -> Data {
-        guard let folder = try Folder(directory, missingAllowed: true) else { throw FileBackupError.corrupt }
+        guard let folder = try openStore() else { throw FileBackupError.corrupt }
         defer { folder.close() }
         return try load(copy, in: folder)
     }
 
     /// Removes the copies past `limit`, oldest first.
     func prune() throws {
-        guard let folder = try Folder(directory, missingAllowed: true) else { return }
+        guard let folder = try openStore() else { return }
         defer { folder.close() }
+        try folder.lock()
         try prune(in: folder)
     }
 
@@ -153,27 +225,55 @@ struct FileBackups: Sendable {
     /// `open(2)` follows a symbolic link in a *parent* component, so a path
     /// like `<store>/paths.json` answered with whatever a linked store pointed
     /// at — another project's copies — while `O_NOFOLLOW` on the leaf only ever
-    /// refused a link standing for the leaf itself. `O_DIRECTORY` and
-    /// `O_NOFOLLOW` on the folder, and `openat`/`renameat`/`unlinkat` under it,
-    /// make every read and write land in the folder this process opened, or
-    /// nowhere at all.
+    /// refused a link standing for the leaf itself. So the folder is reached
+    /// from the anchor one component at a time, each with `O_DIRECTORY` and
+    /// `O_NOFOLLOW` and each opened against the last descriptor held, and
+    /// `openat`/`renameat`/`unlinkat` under it make every read and write land
+    /// in the folder this process opened, or nowhere at all.
     private struct Folder {
         let descriptor: Int32
 
-        /// Opens `directory` itself, refusing a link in its place. A caller
-        /// allowed to find nothing gets nil only for a folder that is not
-        /// there; a folder that is something else is refused.
-        init?(_ directory: URL, missingAllowed: Bool = false) throws {
-            let descriptor = open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-            guard descriptor >= 0 else {
-                if errno == ENOENT, missingAllowed { return nil }
-                throw errno == ENOENT ? FileBackupError.unavailable : FileBackupError.foreign
+        /// Opens `directory` from `anchor` down, refusing a link at any level.
+        /// A caller allowed to find nothing gets nil only for a folder that is
+        /// not there; a folder that is something else — a file, a link, or a
+        /// level that is not below the anchor — is refused.
+        init?(_ directory: URL, anchor: URL, missingAllowed: Bool = false, create: Bool = false) throws {
+            guard let levels = FileBackups.relative(directory, to: anchor), !levels.isEmpty else {
+                throw FileBackupError.foreign
             }
-            self.descriptor = descriptor
+            var current = Darwin.open(anchor.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+            guard current >= 0 else {
+                throw errno == ENOENT && missingAllowed ? FileBackupError.unavailable : FileBackupError.foreign
+            }
+            for level in levels {
+                var next = openat(current, level, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+                if next < 0, errno == ENOENT, create {
+                    // One level, made under the descriptor this process already
+                    // holds: never a path the store may have moved under.
+                    _ = mkdirat(current, level, 0o755)
+                    next = openat(current, level, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+                }
+                if next < 0 {
+                    let code = errno
+                    _ = Darwin.close(current)
+                    if code == ENOENT, missingAllowed { return nil }
+                    throw code == ENOENT ? FileBackupError.unavailable : FileBackupError.foreign
+                }
+                _ = Darwin.close(current)
+                current = next
+            }
+            self.descriptor = current
         }
 
         func close() {
             _ = Darwin.close(descriptor)
+        }
+
+        /// Holds the folder while the index is read, changed and written back,
+        /// so two saves cannot lose each other's entry. Released when the
+        /// folder closes, which every caller does in a `defer`.
+        func lock() throws {
+            guard flock(descriptor, LOCK_EX) == 0 else { throw FileBackupError.unavailable }
         }
 
         /// One leaf inside, read through the folder's own descriptor: never a
@@ -198,9 +298,17 @@ struct FileBackups: Sendable {
         /// Every regular file inside, by name and size, newest name first.
         /// Nothing is followed: an entry that is a link or a special file is
         /// not a copy and is left out.
+        ///
+        /// A read of a folder shares its offset with the folder itself, and
+        /// `save` lists this one twice — once for the copies of the path, once
+        /// to trim — so the duplicate is rewound before it is read: without
+        /// that, the trim reads an empty folder and the store grows without
+        /// limit.
         func entries() throws -> [(name: String, bytes: Int)] {
             let duplicate = dup(descriptor)
-            guard duplicate >= 0, let stream = fdopendir(duplicate) else {
+            guard duplicate >= 0, lseek(duplicate, 0, SEEK_SET) >= 0,
+                  let stream = fdopendir(duplicate)
+            else {
                 if duplicate >= 0 { _ = Darwin.close(duplicate) }
                 throw FileBackupError.corrupt
             }

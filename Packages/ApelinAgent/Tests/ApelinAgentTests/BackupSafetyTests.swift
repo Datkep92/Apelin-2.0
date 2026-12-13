@@ -1,4 +1,5 @@
 @testable import ApelinAgent
+import Dispatch
 import Foundation
 import Testing
 
@@ -141,5 +142,70 @@ struct BackupSafetyTests {
             _ = try tools.patchFile(["path": "utf8.txt", "old_text": "2", "new_text": "3", "expected_sha256": .string(ProjectFileTools.digest(before))])
         }
         #expect(try Data(contentsOf: file) == Data("Sếp\r\nvalue = 2\r\n".utf8))
+    }
+
+    @Test
+    func aLinkAboveTheStoreFolderIsRefused() throws {
+        defer { home.remove() }
+        try home.write("a.txt", "keep\n")
+        // Another project's store, with a real copy and a real index, and a
+        // link standing where *one of the store's parents* should be. Refusing
+        // a link at the store's own folder alone left this open: opening that
+        // folder by path walked through the linked parent into the other
+        // project, so its copies read as this project's own.
+        let other = home.home.appendingPathComponent("other-project/backups", isDirectory: true)
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        let foreign = Data("another project's file\n".utf8)
+        let foreignName = try #require(try FileBackups(directory: other).save(foreign, path: "a.txt"))
+        let anchored = home.home.appendingPathComponent("anchored", isDirectory: true)
+        try FileManager.default.createDirectory(at: anchored, withIntermediateDirectories: true)
+        let link = anchored.appendingPathComponent("ancestor")
+        try FileManager.default.createSymbolicLink(at: link,
+                                                  withDestinationURL: home.home.appendingPathComponent("other-project"))
+        let store = FileBackups(directory: link.appendingPathComponent("backups"))
+        #expect(throws: (any Error).self) { _ = try store.readManifest() }
+        #expect(throws: (any Error).self) { _ = try store.all() }
+        #expect(throws: (any Error).self) { _ = try store.find(named: foreignName, for: "a.txt") }
+        #expect(throws: (any Error).self) { _ = try store.save(Data("lost\n".utf8), path: "a.txt") }
+        #expect(throws: (any Error).self) { try store.prune() }
+        let writer = ProjectFileTools(root: try ScopedRoot(home.projectURL), backups: store)
+        #expect(throws: (any Error).self) { _ = try writer.writeFile(["path": "a.txt", "content": "lost\n"]) }
+        #expect(throws: (any Error).self) { _ = try writer.revertFile(["path": "a.txt"]) }
+        // Nothing here changed, and nothing was written into the other project.
+        #expect(try home.read("a.txt") == "keep\n")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: other.path).sorted() == ["paths.json", foreignName].sorted())
+        // The rule is about that path, not about refusing every store beside
+        // it: an ordinary one under the same folder still saves and reads back.
+        let control = FileBackups(directory: anchored.appendingPathComponent("control/copies", isDirectory: true))
+        let name = try #require(try control.save(Data("kept\n".utf8), path: "a.txt"))
+        #expect(try control.find(named: name)?.data == Data("kept\n".utf8))
+    }
+
+    @Test
+    func concurrentSavesKeepEveryEntry() throws {
+        defer { home.remove() }
+        // Reading the index, changing one entry and writing the whole thing
+        // back must be one thing: two saves that overlap otherwise each write
+        // the whole index and one of the two entries is lost, and a rollback of
+        // a whole turn, which reads that index, then misses a file that really
+        // changed.
+        let store = FileBackups(directory: home.home.appendingPathComponent("concurrent/copies", isDirectory: true))
+        let writers = 8
+        let rounds = 4
+        for round in 0 ..< rounds {
+            let gate = DispatchGroup()
+            let queue = DispatchQueue(label: "concurrent-saves", attributes: .concurrent)
+            for writer in 0 ..< writers {
+                gate.enter()
+                queue.async {
+                    defer { gate.leave() }
+                    _ = try? store.save(Data("r\(round)-w\(writer)\n".utf8), path: "f\(round)-\(writer).txt")
+                }
+            }
+            #expect(gate.wait(timeout: .now() + 60) == .success)
+        }
+        let expected = rounds * writers
+        #expect(try store.readManifest().count == expected)
+        #expect(try store.all().count == expected)
     }
 }

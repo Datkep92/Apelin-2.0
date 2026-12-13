@@ -1,3 +1,4 @@
+import Dispatch
 import Foundation
 
 func rejected(_ body: () throws -> Void) -> Bool { do { try body(); return false } catch { return true } }
@@ -22,8 +23,8 @@ func copyName(_ path: String, _ bytes: Data, at milliseconds: Int = 1_797_000_00
         let base = URL(fileURLWithPath: CommandLine.arguments[1])
         let fm = FileManager.default
         var rows: [[String: Any]] = []
-        func row(_ task: String, _ name: String, _ n: Int, _ pass: Bool) {
-            rows.append(["task": task, "case": name, "trial": n, "pass": pass])
+        func row(_ task: String, _ name: String, _ n: Int, _ pass: Bool, detail: String = "") {
+            rows.append(["task": task, "case": name, "trial": n, "pass": pass, "detail": detail])
         }
         for n in 1 ... 3 {
             let home = base.appendingPathComponent("trial-\(n)")
@@ -174,6 +175,78 @@ func copyName(_ path: String, _ bytes: Data, at milliseconds: Int = 1_797_000_00
             let readRefused = rejected { _ = try store.find(named: planted.lastPathComponent, for: "utf8.txt") }
             let notACopy = try store.copies(of: "utf8.txt").allSatisfy { $0.name != planted.lastPathComponent }
             row("B06", "copy-that-is-a-link-is-not-a-copy", n, readRefused && notACopy)
+
+            // B07: a link standing where an *ancestor* of the store must be,
+            // the store's own folder a real directory inside the link's target.
+            // Refusing a link at the leaf alone left this open: opening the leaf
+            // walked through `ancestor` into the other project.
+            let foreignRoot = home.appendingPathComponent("foreign/backups")
+            try fm.createDirectory(at: foreignRoot, withIntermediateDirectories: true)
+            let foreignBytes = Data("another project's file\n".utf8)
+            let foreignName = copyName("utf8.txt", foreignBytes)
+            try foreignBytes.write(to: foreignRoot.appendingPathComponent(foreignName))
+            try Data("{\"\(foreignName)\":\"utf8.txt\"}".utf8)
+                .write(to: foreignRoot.appendingPathComponent(FileBackups.manifestName))
+            let anchored = home.appendingPathComponent("anchored")
+            try fm.createDirectory(at: anchored, withIntermediateDirectories: true)
+            let ancestor = anchored.appendingPathComponent("ancestor")
+            try fm.createSymbolicLink(at: ancestor,
+                                      withDestinationURL: home.appendingPathComponent("foreign"))
+            let anchoredStore = FileBackups(directory: ancestor.appendingPathComponent("backups"))
+            let anchoredTools = ProjectFileTools(root: try ScopedRoot(project), backups: anchoredStore)
+            let anchoredBefore = try Data(contentsOf: file)
+            let anchorIndex = rejected { _ = try anchoredStore.readManifest() }
+            let anchorList = rejected { _ = try anchoredStore.all() }
+            let anchorFind = rejected { _ = try anchoredStore.find(named: foreignName, for: "utf8.txt") }
+            let anchorSave = rejected { _ = try anchoredStore.save(Data("lost\n".utf8), path: "utf8.txt") }
+            let anchorPrune = rejected { try anchoredStore.prune() }
+            let anchorRevert = rejected { _ = try anchoredTools.revertFile(arg(["path": "utf8.txt"])) }
+            let anchorWrite = rejected {
+                _ = try anchoredTools.writeFile(arg(["path": "utf8.txt", "content": "lost"]))
+            }
+            let anchoredKept = try Data(contentsOf: file) == anchoredBefore
+            let foreignKept = ((try? fm.contentsOfDirectory(atPath: foreignRoot.path)) ?? []).sorted()
+                == [foreignName, FileBackups.manifestName].sorted()
+            // The control: an ordinary store beside the link, not reached
+            // through it, still saves and reads back — the rule is about the
+            // path, not about refusing everything under the caller's folder.
+            let control = FileBackups(directory: anchored.appendingPathComponent("control/copies"))
+            let controlName = try control.save(Data("kept\n".utf8), path: "utf8.txt")
+            let controlBest = try control.newest(of: "utf8.txt")
+            let controlOK = controlName != nil && controlBest?.data == Data("kept\n".utf8)
+            let refusals = [anchorIndex, anchorList, anchorFind, anchorSave, anchorPrune,
+                            anchorRevert, anchorWrite].filter { $0 }.count
+            row("B07", "linked-ancestor-of-the-store-is-refused", n,
+                refusals == 7 && anchoredKept && foreignKept && controlOK,
+                detail: "refused \(refusals)/7 anchorKept \(anchoredKept) foreignKept \(foreignKept) control \(controlOK)")
+
+            // B08: eight writers saving different files at once. Reading the
+            // index, changing one entry and writing the whole thing back is not
+            // one step, so two writers that overlap lose one entry — and a
+            // rollback of a whole turn, which reads that index, then misses a
+            // file that really changed.
+            let concurrentStore = FileBackups(directory: home.appendingPathComponent("concurrent/copies"))
+            let writers = 8
+            let rounds = 4
+            for round in 0 ..< rounds {
+                let gate = DispatchGroup()
+                let queue = DispatchQueue(label: "concurrent-saves", attributes: .concurrent)
+                for writer in 0 ..< writers {
+                    gate.enter()
+                    queue.async {
+                        defer { gate.leave() }
+                        _ = try? concurrentStore.save(Data("r\(round)-w\(writer)\n".utf8),
+                                                      path: "f\(round)-\(writer).txt")
+                    }
+                }
+                guard gate.wait(timeout: .now() + 60) == .success else { break }
+            }
+            let concurrentIndex = try concurrentStore.readManifest()
+            let concurrentListed = try concurrentStore.all()
+            let expectedSaves = rounds * writers
+            row("B08", "concurrent-saves-keep-every-entry", n,
+                concurrentIndex.count == expectedSaves && concurrentListed.count == expectedSaves,
+                detail: "index \(concurrentIndex.count) listed \(concurrentListed.count) of \(expectedSaves)")
         }
         print(String(decoding: try JSONSerialization.data(withJSONObject: rows, options: [.prettyPrinted, .sortedKeys]), as: UTF8.self))
         if rows.contains(where: { ($0["pass"] as? Bool) != true }) { exit(1) }
