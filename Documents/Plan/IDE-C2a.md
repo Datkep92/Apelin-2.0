@@ -1,7 +1,8 @@
 # C2a — Editor một tệp (I20)
 
-Trạng thái: **mã xong, CI xanh, đã cài 0.4.184; kiểm hành vi lúc chạy còn pending**
-(daemon còn tiến trình cũ, máy khoá). CI lượt `49111820868` tại `34d4e56`.
+Trạng thái: **mã xong, CI xanh, đã cài 0.4.184; kiểm hành vi lúc chạy đã làm (13/12 tối).
+Một lỗi thật — *Khôi phục bản sao* luôn báo «Không khôi phục được» — đã sửa gốc ở `fdb33b5`;
+CI `49121536753` cho `fdb33b5`.** Mã cũ: CI lượt `49111820868` tại `34d4e56`.
 
 ## Mục tiêu
 
