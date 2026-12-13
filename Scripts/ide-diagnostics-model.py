@@ -23,6 +23,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 SDK = "/var/mobile/Documents/wiki.qaq.apelin/SDKs/iphoneos16.4-7e4638db"
 ENTITLEMENTS = ROOT / "Attachments/IDE-B0/integration-c1b-after-1797130209498969000/Tool.entitlements"
 ITEM = "Apelin/Interface/Diagnostics/DiagnosticItem.swift"
+FRAME = "Apelin/Interface/Diagnostics/FrameSource.swift"
 PROJECT = "Packages/ApelinKit/Sources/ApelinProtocol/Operations/Project.swift"
 START = "public enum DiagnosticSeverity"
 END = "/// What a check is for beyond building."
@@ -69,6 +70,23 @@ let many = DiagnosticItem.list([
 report("list-keeps-order", many.count == 2 && many[0].code == "a" && many[1].code == "c" && many[0].severity == .warning)
 report("list-carries-revision-nil-by-default", many[0].revision == nil)
 
+// FrameSource: a build machine's path matched by its longest existing suffix,
+// and only when exactly one suffix is.
+func match(_ path: String, _ files: Set<String>) -> String? {
+    FrameSource.projectRelativePath(for: path) { files.contains($0) }
+}
+let project = ["Packages/Apelinkit/Sources/ApelinBuild/ToolDiagnostics.swift"]
+report("frame-runner-path-maps", match("/Users/runner/work/Apelin-2.0/Apelin-2.0/Packages/Apelinkit/Sources/ApelinBuild/ToolDiagnostics.swift", Set(project)) == project[0])
+report("frame-unknown-path-nil", match("/usr/lib/libSystem.B.dylib", Set(project)) == nil)
+report("frame-bare-name-nil", match("ToolDiagnostics.swift", Set(project)) == nil)
+report("frame-climbing-nil", match("/a/b/../../etc/passwd", Set(project)) == nil)
+report("frame-trailing-slash-nil", match("/x/Packages/Apelinkit/Sources/Apelinkit/ToolDiagnostics.swift/", Set(project)) == nil)
+report("frame-ambiguous-nil", match("/x/Apelinkit/Sources/Apelinkit/ToolDiagnostics.swift",
+                                   ["Apelinkit/Sources/Apelinkit/ToolDiagnostics.swift",
+                                    "Sources/Apelinkit/ToolDiagnostics.swift"]) == nil)
+report("inside-project-read-directly", FrameSource.relativePath(insideProject: "/p/Apelin/main.swift", projectRoot: "/p") == "Apelin/main.swift")
+report("inside-project-elsewhere-nil", FrameSource.relativePath(insideProject: "/q/Apelin/main.swift", projectRoot: "/p") == nil)
+
 let data = try! JSONSerialization.data(withJSONObject: results, options: [])
 print(String(data: data, encoding: .utf8)!)
 '''
@@ -91,11 +109,13 @@ def main():
     item = (ROOT / ITEM).read_text()
     assert "import ApelinProtocol\n" in item, "DiagnosticItem no longer imports ApelinProtocol"
     (out / "DiagnosticItem.swift").write_text(item.replace("import ApelinProtocol\n", ""))
+    (out / "FrameSource.swift").write_text((ROOT / FRAME).read_text())
     (out / "main.swift").write_text(drop_trailing_commas(HARNESS))
 
     compiler = [
         "swiftc", "-target", "arm64-apple-ios16.0", "-sdk", SDK,
-        str(out / "main.swift"), str(out / "DiagnosticItem.swift"), str(out / "Model.swift"),
+        str(out / "main.swift"), str(out / "DiagnosticItem.swift"), str(out / "FrameSource.swift"),
+        str(out / "Model.swift"),
         "-o", str(out / "model"),
     ]
     record = {"dir": str(out), "commands": []}

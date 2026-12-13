@@ -16,6 +16,9 @@ final class DiagnosticsViewController: UIViewController {
 
     private let tableView = UITableView(frame: .zero, style: .insetGrouped)
     private let emptyLabel = UILabel()
+    /// Above this a file is not hashed: the editor would not open it either,
+    /// and hashing a large file on a tap would stall the screen.
+    private static let maximumHashBytes: Int64 = 4 << 20
 
     init(projectName: String) {
         self.projectName = projectName
@@ -91,6 +94,7 @@ final class DiagnosticsViewController: UIViewController {
                 guard !Task.isCancelled else { return }
                 self.items = DiagnosticItem.list(response.diagnostics)
                 self.finishLoad()
+                await self.markStaleRows()
             } catch is CancellationError {
                 return
             } catch {
@@ -123,35 +127,68 @@ final class DiagnosticsViewController: UIViewController {
     }
 
     /// The content hash of a project file now, in `sha256:<hex>` as the host
-    /// writes it; nil when the file cannot be read.
-    private func currentRevision(of relativePath: String) -> String? {
-        guard let root = projectRoot() else { return nil }
-        let url = URL(fileURLWithPath: root).appendingPathComponent(relativePath)
-        guard let data = try? Data(contentsOf: url) else { return nil }
-        return "sha256:" + SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    /// writes it; nil when the file cannot be read or is too large to hash.
+    /// Read off the main thread, so a tap does not stall the screen.
+    private static func revision(ofFileAt path: String) async -> String? {
+        await Task.detached(priority: .userInitiated) { () -> String? in
+            guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
+                  let size = (attributes[.size] as? NSNumber)?.int64Value,
+                  size > 0, size <= maximumHashBytes,
+                  let data = try? Data(contentsOf: URL(fileURLWithPath: path))
+            else { return nil }
+            return "sha256:" + SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        }.value
+    }
+
+    /// Marks the rows whose file no longer holds the revision the check
+    /// recorded, when the list appears — not only after an item is tapped.
+    private func markStaleRows() async {
+        guard let root = projectRoot() else { return }
+        var stale: Set<Int> = []
+        for (row, item) in items.enumerated() {
+            guard let relative = item.projectRelativePath, item.revision != nil else { continue }
+            let current = await Self.revision(ofFileAt: root + "/" + relative)
+            if item.staleness(currentRevision: current) == .stale { stale.insert(row) }
+        }
+        guard !Task.isCancelled, stale != staleRows else { return }
+        staleRows = stale
+        tableView.reloadData()
     }
 
     private func open(_ item: DiagnosticItem, at row: Int) {
         guard let relative = item.projectRelativePath, let root = projectRoot() else {
-            presentNotice(
-                title: "No File for This Diagnostic",
-                message: "The diagnostic names a location outside the project, so its file cannot be opened here.",
-            )
+            if item.file == nil {
+                presentNotice(
+                    title: "No File for This Diagnostic",
+                    message: "This diagnostic names no file, so there is nothing to open.",
+                )
+            } else {
+                presentNotice(
+                    title: "No File for This Diagnostic",
+                    message: "The diagnostic names a location outside the project, so its file cannot be opened here.",
+                )
+            }
             return
         }
-        if item.staleness(currentRevision: currentRevision(of: relative)) == .stale {
-            staleRows.insert(row)
-            tableView.reloadRows(at: [IndexPath(row: row, section: 0)], with: .none)
+        let path = root + "/" + relative
+        Task { [weak self] in
+            guard let self else { return }
+            let stale = item.staleness(currentRevision: await Self.revision(ofFileAt: path)) == .stale
+            if stale {
+                self.staleRows.insert(row)
+                self.tableView.reloadRows(at: [IndexPath(row: row, section: 0)], with: .none)
+            }
+            self.navigationController?.pushViewController(
+                FileViewerViewController(
+                    projectName: self.projectName,
+                    relativePath: relative,
+                    path: path,
+                    // A stale item is not pinned to a line it no longer means.
+                    jump: stale ? nil : item.line.map { .diagnostic(line: $0, revision: item.revision) },
+                ),
+                animated: true,
+            )
         }
-        navigationController?.pushViewController(
-            FileViewerViewController(
-                projectName: projectName,
-                relativePath: relative,
-                path: root + "/" + relative,
-                jump: item.line.map { .diagnostic(line: $0, revision: item.revision) },
-            ),
-            animated: true,
-        )
     }
 
     private func icon(for severity: DiagnosticSeverity) -> UIImage? {

@@ -1,5 +1,6 @@
 import ApelinCore
 import ApelinProtocol
+import Darwin
 import UIKit
 
 // FORK-PERSONALISATION: the IDE's crash reports (C2b) — a report is
@@ -155,6 +156,8 @@ final class CrashReportViewController: UIViewController {
     private struct Row {
         let title: String
         let detail: String
+        /// The source file the report named, if any.
+        let sourceFile: String?
         let relativePath: String?
         let line: Int?
     }
@@ -226,10 +229,10 @@ final class CrashReportViewController: UIViewController {
     private func apply(_ response: CrashSymbolicateResponse) {
         if response.matchedImageUUIDs.isEmpty {
             status = String(localized: "No symbol for this image (no matching dSYM/UUID).")
-        } else if response.suspects.isEmpty {
-            status = String(localized: "No symbols were matched for this report.")
+        } else if response.crashedThread.isEmpty {
+            status = String(localized: "A dSYM matched this report, but it has no frames to show.")
         } else {
-            status = response.suspects.joined(separator: ", ")
+            status = nil
         }
         let root = projectRoot()
         frames = response.crashedThread.map { frame in
@@ -241,6 +244,7 @@ final class CrashReportViewController: UIViewController {
             return Row(
                 title: frame.symbol ?? frame.image,
                 detail: detail,
+                sourceFile: frame.file,
                 relativePath: relative,
                 line: frame.line,
             )
@@ -256,29 +260,49 @@ final class CrashReportViewController: UIViewController {
         return path
     }
 
-    /// The project file a frame's path names, when it can be reached: a path
-    /// already inside the project root, or a build machine's path that ends
-    /// with a file the project actually has. A path that matches no existing
-    /// project file is left alone, never guessed at.
+    /// The project file a frame's path names, only when it resolves to a
+    /// regular file inside the project by canonical path. A path already inside
+    /// the project is read directly; a build machine's path is matched by its
+    /// longest suffix that is such a file, and only when exactly one suffix is.
+    /// A directory, a symlink out of the project, an ambiguous suffix, `..`, or
+    /// no match all answer nil: nothing is opened as a guess, and a frame with
+    /// no source is never reported as "outside the project".
     private func projectRelativePath(for file: String, root: String) -> String? {
-        guard !file.isEmpty, !file.split(separator: "/").contains("..") else { return nil }
-        if file.hasPrefix(root + "/") {
-            return String(file.dropFirst(root.count + 1))
+        guard !file.isEmpty else { return nil }
+        let rootCanonical = CanonicalPath.resolve(root) ?? root
+        if let direct = FrameSource.relativePath(insideProject: file, projectRoot: rootCanonical) {
+            return isProjectFile(direct, root: rootCanonical) ? direct : nil
         }
-        let components = file.split(separator: "/").map(String.init)
-        for start in components.indices {
-            let candidate = components[start...].joined(separator: "/")
-            if FileManager.default.fileExists(atPath: root + "/" + candidate) { return candidate }
+        return FrameSource.projectRelativePath(for: file) { candidate in
+            isProjectFile(candidate, root: rootCanonical)
         }
-        return nil
+    }
+
+    /// A project-relative path that is a regular file whose canonical path is
+    /// inside the project root.
+    private func isProjectFile(_ relative: String, root: String) -> Bool {
+        guard let canonical = CanonicalPath.resolve(root + "/" + relative),
+              canonical != root,
+              CanonicalPath.isCanonical(canonical, inside: root)
+        else { return false }
+        var info = stat()
+        guard stat(canonical, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { return false }
+        return true
     }
 
     private func open(_ row: Row) {
         guard let relative = row.relativePath, let root = projectRoot() else {
-            presentNotice(
-                title: "Frame Outside the Project",
-                message: "This frame names a location outside the project, so its file cannot be opened here.",
-            )
+            if row.sourceFile == nil {
+                presentNotice(
+                    title: "No Source for This Frame",
+                    message: "This frame carries no source file, which usually means no dSYM matched its image.",
+                )
+            } else {
+                presentNotice(
+                    title: "Frame Outside the Project",
+                    message: "This frame names a location the project does not have, so its file cannot be opened here.",
+                )
+            }
             return
         }
         navigationController?.pushViewController(
@@ -286,7 +310,7 @@ final class CrashReportViewController: UIViewController {
                 projectName: projectName,
                 relativePath: relative,
                 path: root + "/" + relative,
-                jump: row.line.map { .location(line: $0) },
+                jump: row.line.map { .frame(line: $0) },
             ),
             animated: true,
         )

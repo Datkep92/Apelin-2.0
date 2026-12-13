@@ -9,13 +9,15 @@ enum EditorJump {
     /// check ran. A mismatch, or no revision, warns that the position may
     /// have shifted.
     case diagnostic(line: Int, revision: String?)
-    /// A crash frame: just a location, with no revision to check.
-    case location(line: Int)
+    /// A crash frame: a location read from a dSYM, with no revision to check
+    /// against, so the editor says where the line came from rather than
+    /// presenting it as the current one.
+    case frame(line: Int)
 
     var line: Int {
         switch self {
         case let .diagnostic(line, _): line
-        case let .location(line): line
+        case let .frame(line): line
         }
     }
 }
@@ -31,8 +33,9 @@ final class FileViewerViewController: UIViewController {
     private let relativePath: String
     private let path: String
     /// Where on open the editor should land, from a diagnostics item or a
-    /// crash frame (C2b), and the line to mark there.
-    private let jump: EditorJump?
+    /// crash frame (C2b), and the line to mark there. Spent after the first
+    /// jump, so a reload does not move the caret again.
+    private var jump: EditorJump?
     private var highlightRange: NSRange?
     private let textView = UITextView()
 
@@ -432,29 +435,46 @@ final class FileViewerViewController: UIViewController {
 
     // MARK: - Diagnostics (C2b)
 
-    /// Reaches the line the list sent the editor to. A diagnostics item names
-    /// the revision the file had when the check ran: the line is highlighted
-    /// only when the file still holds that revision, and a warning is shown
-    /// when it does not. A crash frame is just a location.
+    /// Reaches the line the list sent the editor to, then spends the jump so a
+    /// reload does not move the caret again. A diagnostics item names the
+    /// revision the file had when the check ran: the line is highlighted only
+    /// when the file still holds that revision, a mismatch warns, and no
+    /// revision claims nothing. A crash frame names a line from the build that
+    /// crashed and always says so.
     private func jumpTo(_ jump: EditorJump) {
+        self.jump = nil
         guard let draft else { return }
         guard let offset = draft.offset(ofLine: jump.line) else { return }
         positionStack.append(textView.selectedRange.location)
         moveCaret(to: offset)
         switch jump {
-        case .location:
-            break
+        case .frame:
+            notice(
+                title: "Line From a Crash Report",
+                message: "This line comes from the build that crashed; the file may have changed since, so it may not be the line the frame means now.",
+            )
         case let .diagnostic(_, revision):
-            if revision != nil, revision == version?.sha256 {
+            if revision == nil {
+                break // No content mark to check against, so nothing is claimed.
+            }
+            if revision == version?.sha256 {
                 highlight(line: jump.line)
             } else {
-                presentNotice(
+                notice(
                     title: "Position May Have Shifted",
                     message: "The file changed since this diagnostic was found, so the line shown may not be the one it named.",
                 )
             }
         }
         refreshDirtyState()
+    }
+
+    /// A notice shown after the push finishes: presenting one while the editor
+    /// is still being pushed can drop it.
+    private func notice(title: String.LocalizationValue, message: String.LocalizationValue) {
+        DispatchQueue.main.async { [weak self] in
+            self?.presentNotice(title: title, message: message)
+        }
     }
 
     private func highlight(line: Int) {
@@ -472,14 +492,16 @@ final class FileViewerViewController: UIViewController {
     }
 
     /// The highlight marks the line a diagnostic named at a revision; the first
-    /// edit makes it stale, so it is lifted.
+    /// edit makes it stale, so it is lifted. The whole text storage is cleared,
+    /// and the typing attributes reset, so a character typed before the mark
+    /// cannot inherit its colour and the mark is never removed at the wrong
+    /// offset as the text shifts.
     private func clearHighlight() {
-        guard let highlightRange, highlightRange.upperBound <= textView.textStorage.length else {
-            self.highlightRange = nil
-            return
-        }
-        textView.textStorage.removeAttribute(.backgroundColor, range: highlightRange)
-        self.highlightRange = nil
+        guard highlightRange != nil || textView.typingAttributes[.backgroundColor] != nil else { return }
+        let whole = NSRange(location: 0, length: textView.textStorage.length)
+        textView.textStorage.removeAttribute(.backgroundColor, range: whole)
+        textView.typingAttributes.removeValue(forKey: .backgroundColor)
+        highlightRange = nil
     }
 
     @objc private func previewTapped() {

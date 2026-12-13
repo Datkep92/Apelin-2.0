@@ -459,9 +459,18 @@ final class TaskReporter: BuildReporter, @unchecked Sendable {
         emit(taskID, "diagnostic", try? JSONValue(encoding: diagnostic))
     }
 
+    /// Whether this diagnostic has already been reported. Its `revision` is
+    /// left out of the comparison on purpose: the same diagnostic at two build
+    /// steps is the same report even when a step rewrote the file between them,
+    /// so the content hash must not decide it.
     func reported(_ diagnostic: ProjectDiagnostic) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        return seen.contains(diagnostic)
+        return seen.contains {
+            $0.code == diagnostic.code && $0.severity == diagnostic.severity
+                && $0.message == diagnostic.message && $0.file == diagnostic.file
+                && $0.line == diagnostic.line && $0.column == diagnostic.column
+                && $0.field == diagnostic.field && $0.fixes == diagnostic.fixes
+        }
     }
 }
