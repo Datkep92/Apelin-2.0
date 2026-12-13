@@ -8,6 +8,15 @@ lỗi» + dSYM → nguồn, thiếu/lệch thì nói rõ) đều có mã, `Scrip
 (`Scripts/ide-diagnostics-model.py`). Đang chờ CI và kiểm thật trên máy. Nối tiếp
 C2a (`Documents/Plan/IDE-C2a.md`), nay **7/7 bước đạt trên máy**.
 
+**C2b-1b (14/12) đã có mã:** workspace khai một script kiểm dưới khoá `check`
+trong `apelin-project.json`; `apelin-build` chạy nó khi `projectCheck` được gọi
+và đọc đầu ra JSON (`{"errors":[{path,line,column,message}]}`) thành chẩn đoán có
+tệp/dòng/revision — qua đó màn Chẩn đoán của một **workspace** mới có mục để
+chạm và nhảy. Script dùng: `Scripts/ide-diagnostics.py` (mở rộng thư mục thành
+tệp `.swift` rồi gọi `check-swift-parse.py --json`). Phạm vi khai hiện tại:
+`Apelin/Interface/Diagnostics`, `Apelin/Interface/Files`,
+`Packages/ApelinKit/Sources/ApelinBuild` (15 tệp, ~10 giây).
+
 ## Mục tiêu
 
 1. Chạy cổng kiểm phù hợp → nhận **diagnostic** có tệp/dòng/cột/mức độ/**revision**

@@ -222,7 +222,7 @@ public final class BuildWorker: @unchecked Sendable {
     /// binding to switch: its check answers, field by field, with none.
     public func projectCheck(_ request: ProjectCheckRequest) throws -> ProjectCheckResponse {
         if let (_, root) = try? store.root(of: request.projectID), let manifest = Workspace.manifest(at: root) {
-            return Self.workspaceCheck(manifest, root: root)
+            return workspaceCheck(manifest, root: root)
         }
         let check = ProjectCheck(store: store, catalog: catalog, registry: registry)
         var candidate: ProjectDocument.EnvironmentBinding?
@@ -252,9 +252,14 @@ public final class BuildWorker: @unchecked Sendable {
         )
     }
 
-    /// A workspace has no description to check and no digests: it passes
-    /// when its `external` declaration reads and names a script in it.
-    static func workspaceCheck(_ manifest: JSONDocument, root: URL) -> ProjectCheckResponse {
+    /// A workspace has no description to check: its `external` declaration is
+    /// reported when it is missing or malformed, and, when the project
+    /// declares its own `check` script (`WorkspaceCheck`), that script runs
+    /// and its located diagnostics are added — so a workspace's check answers
+    /// with a file and a line, not only a field.
+    /// FORK-PERSONALISATION: IDE C2b-1b — a workspace's own check (owner, 2026-12-14).
+    func workspaceCheck(_ manifest: JSONDocument, root: URL) -> ProjectCheckResponse {
+        var diagnostics: [ProjectDiagnostic] = []
         let problem: String?
         do {
             problem = try ExternalBuildDeclaration.read(manifest, root: root) == nil
@@ -263,11 +268,31 @@ public final class BuildWorker: @unchecked Sendable {
         } catch {
             problem = (error as? ApelinError)?.message ?? "\(error)"
         }
-        var diagnostics: [ProjectDiagnostic] = []
         if let problem {
             diagnostics.append(ProjectDiagnostic(code: "external.build", severity: .error, message: problem, field: "/external"))
         }
-        return ProjectCheckResponse(passed: problem == nil, diagnostics: diagnostics, buildSystem: .external)
+        do {
+            if let check = try WorkspaceCheck.declaration(manifest, root: root) {
+                diagnostics += WorkspaceCheck.diagnostics(
+                    declaration: check,
+                    projectRoot: root.path,
+                    installRoot: installRoot,
+                    home: home,
+                )
+            }
+        } catch {
+            diagnostics.append(ProjectDiagnostic(
+                code: "check.declaration",
+                severity: .warning,
+                message: (error as? ApelinError)?.message ?? "\(error)",
+                field: "/check",
+            ))
+        }
+        return ProjectCheckResponse(
+            passed: !diagnostics.contains { $0.severity == .error },
+            diagnostics: diagnostics,
+            buildSystem: .external,
+        )
     }
 
     // MARK: Builds

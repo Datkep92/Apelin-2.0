@@ -56,17 +56,24 @@ public struct ExternalBuildDeclaration: Sendable, Equatable {
     /// `root`; nil when the manifest declares none. A declaration that is
     /// malformed, or names a script that is not a regular file in the
     /// project, is an error naming the field.
-    public static func read(_ manifest: JSONDocument, root: URL) throws -> ExternalBuildDeclaration? {
+    ///
+    /// `member` names the manifest key, `external` by default; a workspace's
+    /// check script is read from the same shape under `check`.
+    public static func read(
+        _ manifest: JSONDocument,
+        root: URL,
+        member: String = ExternalBuildDeclaration.member,
+    ) throws -> ExternalBuildDeclaration? {
         guard let value = manifest[member] else { return nil }
-        guard let object = value.objectValue else { throw invalid("/external", "must be an object") }
+        guard let object = value.objectValue else { throw invalid("/\(member)", "must be an object") }
         for key in object.keys where !["script", "interpreter", "arguments"].contains(key) {
-            throw invalid("/external/\(key)", "is not a member; external takes script, interpreter and arguments")
+            throw invalid("/\(member)/\(key)", "is not a member; \(member) takes script, interpreter and arguments")
         }
         guard let script = value["script"]?.stringValue else {
-            throw invalid("/external/script", "is required: the project file that builds the package")
+            throw invalid("/\(member)/script", "is required: the project file that builds the package")
         }
         guard isPlainRelative(script) else {
-            throw invalid("/external/script", "must be a path inside the project, such as scripts/build.sh")
+            throw invalid("/\(member)/script", "must be a path inside the project, such as scripts/build.sh")
         }
         do {
             let path = try ProjectFiles.resolve(script, in: root)
@@ -75,25 +82,25 @@ public struct ExternalBuildDeclaration: Sendable, Equatable {
                 throw ProjectFiles.Refused(description: "\(script) is not a regular file")
             }
         } catch {
-            throw invalid("/external/script", "\(error)")
+            throw invalid("/\(member)/script", "\(error)")
         }
         var interpreter = ProjectDocument.ScriptInterpreter.sh
         if let name = value["interpreter"] {
             guard let parsed = name.stringValue.flatMap(ProjectDocument.ScriptInterpreter.init(rawValue:)) else {
-                throw invalid("/external/interpreter", "must be sh, bash, zsh, python3 or perl")
+                throw invalid("/\(member)/interpreter", "must be sh, bash, zsh, python3 or perl")
             }
             interpreter = parsed
         }
         var arguments: [String] = []
         if let list = value["arguments"] {
             guard let items = list.arrayValue, items.count <= maximumArguments else {
-                throw invalid("/external/arguments", "must be a list of at most \(maximumArguments) strings")
+                throw invalid("/\(member)/arguments", "must be a list of at most \(maximumArguments) strings")
             }
             for (index, item) in items.enumerated() {
                 guard let argument = item.stringValue, argument.utf8.count <= maximumArgumentLength,
                       !CanonicalPath.containsNUL(argument), !argument.contains("\n")
                 else {
-                    throw invalid("/external/arguments/\(index)", "must be one line of at most \(maximumArgumentLength) bytes")
+                    throw invalid("/\(member)/arguments/\(index)", "must be one line of at most \(maximumArgumentLength) bytes")
                 }
                 arguments.append(argument)
             }
