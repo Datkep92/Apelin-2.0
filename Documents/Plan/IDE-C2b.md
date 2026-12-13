@@ -169,3 +169,18 @@ Mọi tệp thêm dấu `FORK-PERSONALISATION: IDE C2b …` trong chính tệp c
 Dấu `FORK-PERSONALISATION` trong tệp chứa nó; không đổi package/bundle/project ID;
 không force push; không tag/phát hành; không xoá dữ liệu người dùng; không nới
 test; không tự khởi động lại dịch vụ nền.
+
+## Kiểm thật trên máy (14/12, 0.4.186)
+
+- **Đã kiểm, đạt**: menu dự án có «Chẩn đoán» và «Báo cáo lỗi» (tiếng Việt); màn
+  Chẩn đoán mở, chạy `projectCheck` thật, hiện đúng một chẩn đoán của dự án này
+  (`external.build` — workspace chưa khai `external`); màn Báo cáo lỗi liệt kê
+  báo cáo thật trên máy và mở được; mở một `.ips` không phải crash thì hiện đúng
+  câu «… is not a crash report.», không bịa khung.
+- **Chưa kiểm**: chạm một chẩn đoán có **tệp + dòng** để nhảy vào editor và đánh
+  dấu; đánh dấu chẩn đoán **cũ**; chạm một **khung crash** để mở editor; câu «không
+  có ký hiệu». Lý do: máy này **không có dự án nào có mô tả dựng** (mọi dự án là
+  workspace), nên `projectCheck` không sinh chẩn đoán kèm tệp/dòng; và không có
+  báo cáo crash thật kèm dSYM khớp trên máy. Việc này thuộc **C2b-1b** (đường chạy
+  script kiểm của workspace) hoặc cần một dự án dev có mô tả dựng.
+
