@@ -268,8 +268,11 @@ final class FileViewerViewController: UIViewController {
     /// still refuses a version that moved.
     private func applyBackup(named name: String) {
         guard var draft else { return }
-        let backupPath = (NSHomeDirectory() as NSString)
-            .appendingPathComponent("Documents/wiki.qaq.apelin/backups/\(name)")
+        // `DataFolder.app`, not `NSHomeDirectory()`: the app is handed a data
+        // container, so the latter answers a path inside
+        // `Containers/Data/Application/<uuid>` and reads nothing, while the
+        // host's backups live in mobile's own `~/Documents/wiki.qaq.apelin`.
+        let backupPath = DataFolder.app.backups.appendingPathComponent(name).path
         guard let data = try? Data(contentsOf: URL(fileURLWithPath: backupPath)),
               let text = String(data: data, encoding: .utf8)
         else {
