@@ -295,6 +295,10 @@ Trạng thái tại lúc soạn: chỉ **R00 done (tài liệu)**; mọi chặng
 
 **Bước đầu khi được giao triển khai:** làm A00 + A01 + J60 chỉ đọc, đồng thời thiết kế fixture A02; không nhảy thẳng sang xây router/editor hoặc build. Kết quả của chúng quyết định A03. Không có permission push/cài thì vẫn có thể audit/kiểm fixture hợp lệ, nhưng không tự vượt bước S11/S12.
 
+### 14.1 Mẫu “Tiếp tục từ tài liệu này”
+
+> Đọc HEAD/git status, mục backlog đang làm và bằng chứng kiểm gần nhất; đối chiếu lại nguồn khi revision đã đổi. Chọn **một** lát cắt có dependency đã đạt và đủ quyền. Trước mã, ghi phạm vi tệp, tiêu chí đo, bài kiểm và rollback; nếu chạm dữ liệu phải nêu schema/migration, tương thích bản cũ và cách phục hồi. Chỉ cập nhật trạng thái khi có kết quả kiểm thực kèm lệnh, artifact và revision; thiếu runtime thì giữ `runtime-pending`. Ngưỡng %/thời gian chưa đo là mục tiêu đề xuất, không phải baseline. Chỉ đọc đủ vùng liên quan; full audit thuộc C0, không khảo sát lại cả kho mỗi lần tiếp tục. Tài liệu không bổ sung quyền push/cài/phát hành.
+
 ## 15. Checklist bàn giao và điểm dừng
 
 ### 15.1 Bản tài liệu này
