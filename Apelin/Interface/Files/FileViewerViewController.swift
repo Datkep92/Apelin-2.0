@@ -3,6 +3,23 @@ import ApelinProtocol
 import Darwin
 import UIKit
 
+/// Where an editor opens to, sent by the list that opened it (C2b).
+enum EditorJump {
+    /// A diagnostics item: the line and the revision the file had when the
+    /// check ran. A mismatch, or no revision, warns that the position may
+    /// have shifted.
+    case diagnostic(line: Int, revision: String?)
+    /// A crash frame: just a location, with no revision to check.
+    case location(line: Int)
+
+    var line: Int {
+        switch self {
+        case let .diagnostic(line, _): line
+        case let .location(line): line
+        }
+    }
+}
+
 /// One project file: read, and — where the host grants it — edited as a draft
 /// with a revision, saved through the same protected-edit path C1 built
 /// (backup first, atomic replace, a version that refuses an overwrite), with a
@@ -13,11 +30,9 @@ final class FileViewerViewController: UIViewController {
     private let projectName: String
     private let relativePath: String
     private let path: String
-    /// The line to reach on open, from a diagnostics item (C2b), and the
-    /// revision that item named: the line is highlighted only when the file
-    /// still holds that revision, and a warning is shown when it does not.
-    private let initialLine: Int?
-    private let expectedRevision: String?
+    /// Where on open the editor should land, from a diagnostics item or a
+    /// crash frame (C2b), and the line to mark there.
+    private let jump: EditorJump?
     private var highlightRange: NSRange?
     private let textView = UITextView()
 
@@ -47,14 +62,12 @@ final class FileViewerViewController: UIViewController {
         projectName: String,
         relativePath: String,
         path: String,
-        initialLine: Int? = nil,
-        expectedRevision: String? = nil,
+        jump: EditorJump? = nil,
     ) {
         self.projectName = projectName
         self.relativePath = relativePath
         self.path = path
-        self.initialLine = initialLine
-        self.expectedRevision = expectedRevision
+        self.jump = jump
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -131,8 +144,8 @@ final class FileViewerViewController: UIViewController {
         textView.delegate = self
         buildMenu()
         refreshDirtyState()
-        if let initialLine {
-            jumpToDiagnostic(line: initialLine)
+        if let jump {
+            jumpTo(jump)
         } else {
             restorePosition()
         }
@@ -419,22 +432,27 @@ final class FileViewerViewController: UIViewController {
 
     // MARK: - Diagnostics (C2b)
 
-    /// Reaches the line a diagnostics item named. The line is highlighted only
-    /// when the file still holds the revision the item carried; otherwise the
-    /// caret still moves but nothing is pinned onto content the item never saw.
-    private func jumpToDiagnostic(line: Int) {
+    /// Reaches the line the list sent the editor to. A diagnostics item names
+    /// the revision the file had when the check ran: the line is highlighted
+    /// only when the file still holds that revision, and a warning is shown
+    /// when it does not. A crash frame is just a location.
+    private func jumpTo(_ jump: EditorJump) {
         guard let draft else { return }
-        let matches = expectedRevision != nil && expectedRevision == version?.sha256
-        guard let offset = draft.offset(ofLine: line) else { return }
+        guard let offset = draft.offset(ofLine: jump.line) else { return }
         positionStack.append(textView.selectedRange.location)
         moveCaret(to: offset)
-        if matches {
-            highlight(line: line)
-        } else {
-            presentNotice(
-                title: "Position May Have Shifted",
-                message: "The file changed since this diagnostic was found, so the line shown may not be the one it named.",
-            )
+        switch jump {
+        case .location:
+            break
+        case let .diagnostic(_, revision):
+            if revision != nil, revision == version?.sha256 {
+                highlight(line: jump.line)
+            } else {
+                presentNotice(
+                    title: "Position May Have Shifted",
+                    message: "The file changed since this diagnostic was found, so the line shown may not be the one it named.",
+                )
+            }
         }
         refreshDirtyState()
     }

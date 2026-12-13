@@ -148,8 +148,7 @@ final class DiagnosticsViewController: UIViewController {
                 projectName: projectName,
                 relativePath: relative,
                 path: root + "/" + relative,
-                initialLine: item.line,
-                expectedRevision: item.revision,
+                jump: item.line.map { .diagnostic(line: $0, revision: item.revision) },
             ),
             animated: true,
         )
