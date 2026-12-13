@@ -21,6 +21,49 @@
     "B11": "blocked",
     "B12": "blocked"
   },
+  "supplemental_after_commit": {
+    "commit": "13e2069ff0c0a96764b2fd4efe1dc8e1a0cd9837",
+    "scope": "isolated native/source probes, not installed-app or AI benchmark",
+    "text_refs": {"task": "B01", "pass": 3, "n": 3, "semantic_identity": null, "evidence": "Attachments/IDE-B0/index-1797127183468802000/result.json"},
+    "memory_revision_delete": {"task": "B07", "cases": 3, "repetitions": 3, "pass": 9, "source_provenance": "not tested", "evidence": "Attachments/IDE-B0/memory-1797127152973859000/result.json"},
+    "integration": {
+      "oracle_sha256": "f452255ca14da419b745fffc0518ef1feb9e804311b8868d44c07d6a5526ebcb",
+      "before": {"commit": "879ec4120230bca8cdd98e65266f70fdb6f7d09e", "pass": 6, "fail": 15, "n": 21, "evidence": "Attachments/IDE-B0/integration-before-1797127552002006000/result.json"},
+      "after": {"pass": 15, "fail": 6, "n": 21, "evidence": "Attachments/IDE-B0/integration-1797127488495960000/result.json"},
+      "cases_each_n3": {"utf8_crlf_mode_backup": "pass before/after", "stale_precall_hash": "pass before/after", "foreign_copy": "fail before/pass after", "competing_writer_before_publication": "fail before/after", "stale_revert_revision": "fail before/after", "corrupt_index_blocks_replacements": "fail before/pass after", "backup_directory_failure": "fail before/pass after"},
+      "fixture_transformations": ["exact write/patch/revert/read methods with real ScopedRoot/CanonicalPath/GitDirectoryGuard/FileBackups", "JSON transport enum stub and real argument accessors", "fixture-only hook immediately before final publication", "Swift5.9 trailing-comma normalization"],
+      "initial_harness_compile_error": "legacy readText dependency omitted, corrected without changing oracle; not a product failure"
+    },
+    "legacy_boundary": {"legacy_valid_copy_pass": 3, "directory_symlink_refusal_fail": 3, "repetitions": 3, "evidence": "Attachments/IDE-B0/legacy-boundary-1797127645934231000/result.json", "risk": "backup directory parent symlink can read another project's same-relative-path copy; requires access outside project to backup storage"},
+    "remaining": ["full external-writer CAS", "revision-guarded revert", "backup-directory provenance", "64-bit legacy content hash is not full SHA256 integrity", "concurrent index/prune durability", "full live B0/holdout", "CI/artifact/runtime confirmation pending"]
+  },
+  "ci": {
+    "run_id": 49053823118,
+    "head_sha": "13e2069ff0c0a96764b2fd4efe1dc8e1a0cd9837",
+    "conclusion": "success",
+    "jobs": {"Host tests": "success", "Build and verify Debian packages": "success", "Parallel static checks": "success"},
+    "new_backup_safety_tests": {"pass": 8, "n": 8},
+    "agent_test_run": {"tests_passed": 566, "suites": 87},
+    "host_log": {"path": "Attachments/IDE-B0/ci-49053823118/host-tests.log", "bytes": 650457, "sha256": "37ff8c3e8e181d49459aa63692ee3bf5422794752e2514f9927ff953432d4bda"},
+    "artifact": {"id": 16651397777, "name": "apelin-13e2069ff0c0a96764b2fd4efe1dc8e1a0cd9837", "bytes": 142814624, "github_archive_sha256": "401c8b92051faf021fe47f7d08777bdabf68214b575a82617a3054a5fb182d91", "downloaded_package_verification": "pending"},
+    "installed": false,
+    "app_runtime_verified": false
+  },
+  "c1b": {
+    "change": "file_revert accepts an optional expected_sha256 of the target file and refuses before keeping a copy or committing; omit it and the previous behaviour stands",
+    "scope": "revision guard on one tool call, not check-to-rename CAS",
+    "production_ProjectFileTools_sha256": "caafbdff0601b8f3269748cda47a34a47b9acf48c90ef47f14151ef85338a604",
+    "integration": {
+      "oracle_sha256": "f452255ca14da419b745fffc0518ef1feb9e804311b8868d44c07d6a5526ebcb",
+      "before": {"fixture_ProjectFileTools_sha256": "243c69cf33c0bc41cad6ec16dce4b270be305875ba55fd20638659b94706c4e1", "pass": 15, "fail": 6, "n": 21, "failing_cases": ["competing-writer-before-publication", "stale-revert-revision"], "evidence": "Attachments/IDE-B0/integration-c1b-before-1797130191631249000/result.json"},
+      "after": {"fixture_ProjectFileTools_sha256": "582bead23b64ce85201a4aeafac82347da97ae59fb43938f7c968ecaf2baf18e", "pass": 18, "fail": 3, "n": 21, "failing_cases": ["competing-writer-before-publication"], "evidence": "Attachments/IDE-B0/integration-c1b-after-1797130209498969000/result.json"},
+      "moved": {"stale-revert-revision": "0/3 -> 3/3"}
+    },
+    "gates": {"quick-check.sh --full": "11 pass / 0 fail / 1 skipped (macOS-only translation gate)"},
+    "package_tests": "not run locally; CI host tests",
+    "installed": false,
+    "app_runtime_verified": false
+  },
   "runs": [
     {
       "label": "before",

@@ -145,8 +145,111 @@ production review round; no test oracle weakened. No full C4 holdout claim.
   tamper, NUL/invalid UTF-8, dedup collision, missing index, CRLF/mode/stale hash. They await
   real Swift6.1 CI; the native harness does not substitute for them or installed-app runtime.
 
-Next: CI0.4.178 via git_push after status/diff; no public tag/release/publish. Dedicated
+## Supplemental integration and remaining risks (13e2069)
+
+These are additional isolated probes, not upgraded live B0 completion. Initial C0-cut
+accounting above is retained as historical evidence; B03 is now also a reproduced failure.
+No full live task is declared passed, no model speed/cost claim is made.
+
+| Probe (each repeated3 times) | Before879ec4 | After13e2069 |
+|---|---|---|
+| Actual write/patch UTF-8 bytes, CRLF, mode0640 and backup snapshot | 3/3 | 3/3 |
+| Stale pre-call expected hash refused | 3/3 | 3/3 |
+| Foreign-path copy refused by revertFile | 0/3 | 3/3 |
+| Corrupt index blocks write, patch and revert without source mutation | 0/3 | 3/3 |
+| Backup directory-as-file failure blocks replacement | 0/3 | 3/3 |
+| Competing writer injected immediately before publication survives with conflict | 0/3 | 0/3 |
+| Revert with stale expected_sha256 refuses and keeps external bytes | 0/3 | 0/3 |
+
+Same oracle `f452255ca14da419b745fffc0518ef1feb9e804311b8868d44c07d6a5526ebcb`:
+6/21→15/21 subcases pass. Uses exact write/create/patch/revert/check/backup/read methods,
+real ScopedRoot, CanonicalPath, GitDirectoryGuard and FileBackups; only JSON transport
+is stubbed (argument accessors are actual), Swift5.9 trailing commas normalized, and a
+fixture-only hook before publication injects the competing writer. No production hook.
+First before-harness compile missed legacy readText; added the original method without
+changing oracle, then compiled/signed/ran. Infrastructure error is not a product failure.
+Raw: `Attachments/IDE-B0/integration-before-1797127552002006000/result.json` and
+`Attachments/IDE-B0/integration-1797127488495960000/result.json`. These support the C1a
+failure gate/provenance repair, not full CAS or app-runtime safety.
+
+Additional source/native probes:
+- B01 actual parser/text refs matched labelled lines3/3; semantic call identity remains
+  null. Raw `Attachments/IDE-B0/index-1797127183468802000/result.json`.
+- B07 actual isolated MemoryStore: delete stays deleted, stale create refused, stale
+  update refused, each3/3. No real memory changed; source provenance/staleness still
+  untested. Raw `Attachments/IDE-B0/memory-1797127152973859000/result.json`.
+- Legacy valid copies made by original879ec4 loaded3/3 in the new FileBackups. This is a
+  valid-copy compatibility fixture, not a migration/durability guarantee.
+- Independent review P2 confirmed3/3: if a caller with access outside the project changes
+  the backup directory itself to a symlink to another project's backup directory, the
+  same-relative-path copy is accepted. Leaf O_NOFOLLOW does not secure ancestors.
+  Only synthetic directories under Attachments were linked. Raw
+  `Attachments/IDE-B0/legacy-boundary-1797127645934231000/result.json`.
+- Backup filename hashes retain the legacy64-bit prefix of SHA256 for compatibility;
+  the new integrity check is **not full256-bit authentication**. ProjectFileTools'
+  expected_sha256 remains a full hash. At 13e2069 revert did not consume it; from C1b it
+  does (see *C1b: revision-aware revert* below).
+
+Open gates: competing-writer CAS, trusted/anchored backup-directory
+identity, concurrent index/prune durability, disk-full/interruption, live B0/independent
+holdout and installed app. These are explicitly not solved by C1a; do not open C2 based
+on native passes or a green build. Revision-aware revert was open here and is addressed by
+C1b (below), not yet by CI or installed-app runtime.
+
+## CI build and host tests
+
+`gh run view49053823118` confirms **success** at exact commit
+`13e2069ff0c0a96764b2fd4efe1dc8e1a0cd9837`: all three jobs (Host tests,
+Build and verify Debian packages, Parallel static checks) passed. No second build,
+tag, public release or publish. The eight new BackupSafetyTests all passed in the actual
+Swift package; its test run reports566 tests/87 suites passed. Full host log retained at
+`Attachments/IDE-B0/ci-49053823118/host-tests.log` (650457 bytes,
+SHA256 `37ff8c3e8e181d49459aa63692ee3bf5422794752e2514f9927ff953432d4bda`).
+This is CI package-test/build evidence, not installed-iPhone runtime proof.
+
+Artifact16651397777 is `apelin-13e2069ff0c0a96764b2fd4efe1dc8e1a0cd9837`,142814624 bytes,
+nonexpired, workflow_run49053823118/head_sha13e2069. GitHub archive digest:
+`401c8b92051faf021fe47f7d08777bdabf68214b575a82617a3054a5fb182d91`.
+Package/checksum/dSYM verification is pending artifact download; archive metadata is not
+a substitute for checking the downloaded package. First download timed out300s with no
+files extracted; one retry uses a fresh temporary directory and900s, no overwrite/install.
+
+Next: verify downloaded artifact for13e2069/0.4.178; no public tag/release/publish. Dedicated
 installer accepts only local build artifacts; this workspace has no build script, so do
 not try apelin_project_build or fabricate an artifact ID. App install/runtime is blocked.
 Before full S10: prove or fail-close conditional publication with competing writer; do not
 paper over check→rename with a second hash/advisory lock. Full B0/live model suite remains pending.
+
+## C1b: revision-aware revert (13/12/2026)
+
+The one open revert hole left by C1a closed, without touching the publication primitive.
+`ProjectFileTools.revertFile` reads the target once, then calls the same
+`requireUnchanged` a write or a patch uses, before it keeps a copy or commits: an optional
+`expected_sha256` that is the **target file's** current hash (from an earlier result, not
+the backup's) refuses the revert when the file changed since that hash was read; omit it
+and the previous behaviour stands. The refusal happens before the copy is kept, so a
+refused revert leaves neither the file nor the backup folder changed. `file_revert`'s
+schema, its tool description and its argument doc say so; marker
+`FORK-PERSONALISATION: revision-aware revert (Datkep92, 2026-12-13)` sits in both touched
+source files. Package test `a write keeps what it replaced, and a revert puts it back` now
+covers it: a stale hash is refused with the external bytes still on disk and no second
+copy, and the same call with the matching hash restores.
+
+Integration harness, same oracle `f452255…6ebcb`, same fixture sources, swiftc5.9.2 →
+ldid → run, reproduction recorded both ways. Fixture = the production revert body either
+as at 13e2069 or with the C1b check added beside it; production file
+`caafbdff0601b8f3269748cda47a34a47b9acf48c90ef47f14151ef85338a604`.
+
+| Run | Fixture ProjectFileTools | Pass | Failing cases |
+|---|---|---|---|
+| `Attachments/IDE-B0/integration-c1b-before-1797130191631249000/result.json` | `243c69cf…c4e1` (13e2069 body) | 15/21 | competing-writer-before-publication, stale-revert-revision |
+| `Attachments/IDE-B0/integration-c1b-after-1797130209498969000/result.json` | `582bead2…f18e` (+ C1b) | 18/21 | competing-writer-before-publication |
+
+So `stale-revert-revision` moves 0/3→3/3 and every other case keeps its result. The
+competing writer injected immediately before publication still loses,3/3: C1b is a
+revision guard on a tool call, **not** check→rename CAS, and this run does not touch it.
+
+Gates on the changed tree: `Scripts/quick-check.sh --full` **11 pass, 0 fail, 1 skipped**
+(the macOS-only translation gate). No install, no daemon restart, no tag, no release.
+Swift package tests, the package build and the installed-app runtime are CI's or a later
+step's; a green local gate is not runtime proof.

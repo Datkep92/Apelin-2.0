@@ -77,7 +77,16 @@ struct FileBackupTests {
         #expect(written.hasPrefix("Replaced notes.txt (7 bytes"))
         let copies = try backups.copies(of: "notes.txt")
         #expect(copies.count == 1, "the bytes the write replaced")
-        let restored = try tools.revertFile(["path": "notes.txt"])
+        // FORK-PERSONALISATION: revision-aware revert (Datkep92, 2026-12-13)
+        let stale = ProjectFileTools.digest(Data("second\n".utf8))
+        try home.write("notes.txt", "external")
+        #expect(throws: (any Error).self) {
+            _ = try tools.revertFile(["path": "notes.txt", "expected_sha256": .string(stale)])
+        }
+        #expect(try home.read("notes.txt") == "external")
+        #expect(try backups.copies(of: "notes.txt").count == 1)
+        try home.write("notes.txt", "second\n")
+        let restored = try tools.revertFile(["path": "notes.txt", "expected_sha256": .string(stale)])
         #expect(try home.read("notes.txt") == "first\n")
         #expect(restored.hasPrefix("Restored notes.txt from \(copies[0].name)"))
         #expect(restored.contains("sha256 \(ProjectFileTools.digest(Data("first\n".utf8)))"))

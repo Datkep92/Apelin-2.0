@@ -276,7 +276,7 @@ Trạng thái tại lúc soạn: chỉ **R00 done (tài liệu)**; mọi chặng
 | A02 | baseline-partial | P0 / A00 | 12 oracle B0-v1: 0 task full pass,2 fail,10 incomplete; native subset3/9→9/9, safety21/21 | Live model/36 lần/holdout còn blocked |
 | A03 | chosen-C1a | P0 / A01,A02,J60 | Chọn backup/provenance độc lập trước mã, báo admin; ngưỡng an toàn và rollback ở IDE-B0 | Không giả đã khép dependency full C1 |
 | S10 | partial / runtime-pending | P0 / A03 | C1a: backup lỗi dừng ghi, bản sao sai hash/đường dẫn bị chặn, patch một snapshot; native passed; package tests chờ CI | Full CAS chưa có primitive chứng minh; không công bố C1 done |
-| S11 | local-checked / CI-pending | P0 / C1a, quyền push | Swift parse xanh; quick-check11/0/1 skip; chuẩn bị CI0.4.178, không tag | Chờ đúng SHA/ba job/gói/checksum/dSYM |
+| S11 | C1a 13e2069 CI 49053823118 xanh 3/3, chưa cài; C1b: file_revert nhận `expected_sha256` của tệp đích, kiểm trước khi giữ bản sao — probe tích hợp 15/21→18/21, quick-check 11/0/1, chuẩn bị CI 0.4.179/build363 | P0 / C1a, quyền push | Còn competing-writer CAS; chưa cài, chưa runtime app | Chờ SHA/ba job/gói/checksum của CI mới |
 | S12 | blocked | P0 / S11, đường cài hỗ trợ | Dedicated installer chỉ nhận local build artifact, không nhận CI artifact; không dùng icli/shell thay thế | Chưa cài/chưa runtime app mới |
 | I20 | blocked | P0 / S12 | Editor một tệp: draft/diff/lưu/conflict/undo và tới dòng/quay lại; tái dùng phần draft đã làm ở S10 nếu đi nhánh thay thế | B02–B05, kiểm UI/VoiceOver trên máy |
 | I21 | blocked | P0 / I20 | Adapter diagnostics → editor; crash fixture đúng UUID/dSYM | B06, stale/mismatch không bịa nguồn |

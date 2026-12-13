@@ -207,6 +207,8 @@ struct ProjectFileTools: Sendable {
         }
         guard let (copy, data) = found else { throw ToolArgumentError("\(relative) has no saved copy") }
         let current = try? readData(target.finalPath, limit: FileBackups.maxBytes)
+        // FORK-PERSONALISATION: revision-aware revert (Datkep92, 2026-12-13)
+        try requireUnchanged(arguments, path: relative, current: current)
         let kept = try keepBackup(current, path: relative)
         try target.commit(data, exclusive: false)
         let when = ISO8601DateFormatter().string(from: copy.savedAt)
@@ -258,9 +260,9 @@ struct ProjectFileTools: Sendable {
 
     // MARK: - Writes: checks
 
-    /// Refuses a write whose `expected_sha256` is not the file's content: the
-    /// model read a revision that has changed since, and writing over it
-    /// would lose what someone else wrote.
+    /// Refuses a write or a revert whose `expected_sha256` is not the file's
+    /// content: the model read a revision that has changed since, and writing
+    /// over it — or reverting over it — would lose what someone else wrote.
     private func requireUnchanged(_ arguments: JSONValue, path: String, current: Data?) throws {
         guard let expected = arguments.argNonEmptyString("expected_sha256") else { return }
         guard let current else {
