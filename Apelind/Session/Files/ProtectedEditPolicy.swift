@@ -55,7 +55,7 @@ enum ProtectedEditPolicy {
         if CanonicalPath.isCanonical(canonical, inside: root), canonical != root {
             relative = relativeComponents(canonical, root: root)
             for tree in refusedTrees {
-                let parts = CanonicalPath.components(tree)
+                let parts = CanonicalPath.components(tree).map(String.init)
                 if relative.count >= parts.count, zip(relative, parts).allSatisfy({ $0 == $1 }) {
                     throw ApelinError(.denied, "\(canonical) is a package manager's or Apelin's own record")
                 }
@@ -90,7 +90,7 @@ enum ProtectedEditPolicy {
     }
 
     private static func relativeComponents(_ canonical: String, root: String) -> [String] {
-        CanonicalPath.components(String(canonical.dropFirst(root.count == 1 ? 0 : root.count)))
+        CanonicalPath.components(String(canonical.dropFirst(root.count == 1 ? 0 : root.count))).map(String.init)
     }
 
     static func evaluate(
