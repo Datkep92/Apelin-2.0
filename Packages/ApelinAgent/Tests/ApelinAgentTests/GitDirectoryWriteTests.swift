@@ -19,7 +19,8 @@ struct GitDirectoryWriteTests {
             at: home.projectURL.appendingPathComponent(".git/hooks", isDirectory: true),
             withIntermediateDirectories: true,
         )
-        tools = try ProjectFileTools(root: ScopedRoot(home.projectURL))
+        // FORK-PERSONALISATION: replacement tests require recovery storage (owner, 2026-12-13).
+        tools = try ProjectFileTools(root: ScopedRoot(home.projectURL), backups: FileBackups(directory: home.home.appendingPathComponent("backups")))
     }
 
     /// Refused as a git directory write, not for some other reason.

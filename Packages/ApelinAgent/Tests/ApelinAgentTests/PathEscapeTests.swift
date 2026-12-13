@@ -15,7 +15,8 @@ struct PathEscapeTests {
         outside = home.home.appendingPathComponent("outside", isDirectory: true)
         try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
         try "secret\n".write(to: outside.appendingPathComponent("secret.txt"), atomically: true, encoding: .utf8)
-        tools = try ProjectFileTools(root: ScopedRoot(home.projectURL))
+        // FORK-PERSONALISATION: replacement tests require recovery storage (owner, 2026-12-13).
+        tools = try ProjectFileTools(root: ScopedRoot(home.projectURL), backups: FileBackups(directory: home.home.appendingPathComponent("backups")))
     }
 
     private func link(_ name: String, to destination: String) throws {

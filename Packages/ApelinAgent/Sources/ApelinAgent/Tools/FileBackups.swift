@@ -1,5 +1,21 @@
 import CryptoKit
+import Darwin
 import Foundation
+
+// FORK-PERSONALISATION: fail closed on damaged or foreign backup data (owner, 2026-12-13).
+enum FileBackupError: Error, LocalizedError {
+    case unavailable
+    case corrupt
+    case wrongPath
+
+    var errorDescription: String? {
+        switch self {
+        case .unavailable: return "The recovery copy could not be kept; the project file was not changed."
+        case .corrupt: return "The recovery copy or its index is damaged; it was left untouched."
+        case .wrongPath: return "That recovery copy belongs to a different project file."
+        }
+    }
+}
 
 /// Copies of what a write replaces, kept outside the project so a rollback
 /// never lands in the user's repository: `~/Documents/wiki.qaq.apelin/
@@ -42,19 +58,21 @@ struct FileBackups: Sendable {
 
     /// Saves `data` as the newest copy of `path`, a path shown relative to
     /// the project root. Answers the copy's name, or nil when the same bytes
-    /// are already the newest copy of that path, or the file is over
-    /// `maxBytes`.
+    /// are already the newest verified copy of that path. An oversized or
+    /// unreadable recovery copy is an error, never permission to overwrite.
     @discardableResult
     func save(_ data: Data, path: String, at date: Date = Date()) throws -> String? {
-        guard data.count <= Self.maxBytes else { return nil }
+        guard data.count <= Self.maxBytes else { throw FileBackupError.unavailable }
+        // Validate the index before writing even a blob; corrupt evidence stays intact.
+        var paths = try readManifest()
         let digest = Self.hash(data)
-        if let newest = try copies(of: path).first, newest.name.contains("-\(digest)-") {
+        if let newest = try copies(of: path).first, Self.parts(newest.name)?.contentHash == digest {
+            _ = try load(newest)
             return nil
         }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let name = "\(Self.milliseconds(date))-\(Self.hash(Data(path.utf8)))-\(digest)-\(Self.label(path))"
         try data.write(to: directory.appendingPathComponent(name), options: .atomic)
-        var paths = try readManifest()
         paths[name] = path
         try writeManifest(paths)
         try prune()
@@ -68,9 +86,14 @@ struct FileBackups: Sendable {
 
     func readManifest() throws -> [String: String] {
         let url = directory.appendingPathComponent(Self.manifestName)
-        guard let data = try? Data(contentsOf: url),
-              let paths = try? JSONDecoder().decode([String: String].self, from: data)
-        else { return [:] }
+        guard let data = try readRegular(url, limit: Self.maxBytes, missingAllowed: true) else {
+            guard try all().isEmpty else { throw FileBackupError.corrupt }
+            return [:]
+        }
+        let paths = try JSONDecoder().decode([String: String].self, from: data)
+        guard paths.allSatisfy({ name, path in
+            Self.parts(name)?.pathHash == Self.hash(Data(path.utf8))
+        }) else { throw FileBackupError.corrupt }
         return paths
     }
 
@@ -89,11 +112,11 @@ struct FileBackups: Sendable {
     /// Every copy in the folder, newest first.
     func all() throws -> [Copy] {
         guard FileManager.default.fileExists(atPath: directory.path) else { return [] }
-        let entries = (try? FileManager.default.contentsOfDirectory(
+        let entries = try FileManager.default.contentsOfDirectory(
             at: directory,
             includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
             options: [.skipsHiddenFiles],
-        )) ?? []
+        )
         return entries.compactMap { url in
             guard Self.parts(url.lastPathComponent) != nil else { return nil }
             let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
@@ -114,17 +137,40 @@ struct FileBackups: Sendable {
     }
 
     /// One copy by its name, with its bytes; nil when the folder has none.
-    func find(named name: String) throws -> (copy: Copy, data: Data)? {
-        // The name comes from a tool argument: a copy is only ever a file of
-        // this folder, named as the folder names one.
-        guard Self.parts(name) != nil else { return nil }
-        let url = directory.appendingPathComponent(name)
-        guard let copy = try all().first(where: { $0.name == name }) else { return nil }
-        return (copy, try Data(contentsOf: url, options: .mappedIfSafe))
+    func find(named name: String, for path: String? = nil) throws -> (copy: Copy, data: Data)? {
+        // The argument is a leaf name, never a path, and must belong to the requested file.
+        guard let parts = Self.parts(name) else { return nil }
+        if let path, parts.pathHash != Self.hash(Data(path.utf8)) { throw FileBackupError.wrongPath }
+        guard let data = try readRegular(directory.appendingPathComponent(name), limit: Self.maxBytes, missingAllowed: true) else { return nil }
+        guard Self.hash(data) == parts.contentHash else { throw FileBackupError.corrupt }
+        return (Copy(name: name, savedAt: Self.date(name), bytes: data.count), data)
     }
 
     func load(_ copy: Copy) throws -> Data {
-        try Data(contentsOf: directory.appendingPathComponent(copy.name), options: .mappedIfSafe)
+        guard let parts = Self.parts(copy.name),
+              let data = try readRegular(directory.appendingPathComponent(copy.name), limit: Self.maxBytes),
+              Self.hash(data) == parts.contentHash
+        else { throw FileBackupError.corrupt }
+        return data
+    }
+
+    /// Read through one descriptor, never a leaf symlink/FIFO/device or an unbounded blob.
+    /// This validates a recovery copy; it is not a compare-and-swap for project writes.
+    private func readRegular(_ url: URL, limit: Int, missingAllowed: Bool = false) throws -> Data? {
+        let descriptor = open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
+        if descriptor < 0 {
+            if missingAllowed, errno == ENOENT { return nil }
+            throw FileBackupError.corrupt
+        }
+        defer { close(descriptor) }
+        var info = stat()
+        guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+              info.st_nlink == 1, info.st_size >= 0, info.st_size <= limit
+        else { throw FileBackupError.corrupt }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: false)
+        let data = try handle.read(upToCount: limit + 1) ?? Data()
+        guard data.count <= limit else { throw FileBackupError.corrupt }
+        return data
     }
 
     /// Removes the copies past `limit`, oldest first.

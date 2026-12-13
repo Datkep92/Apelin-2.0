@@ -11,8 +11,8 @@ struct ProjectFileTools: Sendable {
     /// shown under, as the system prompt names it, so a result can be read
     /// again; nil for the project, whose paths are shown relative to it.
     var shownRoot: String?
-    /// Where a copy of what a write replaces is kept, for `file_revert`;
-    /// nil when this session keeps none, and then a write reports no backup.
+    /// Required for replacement/edit/revert: nil allows reads and new-file creation only.
+    /// Failure to retain a recovery copy refuses a replacement before mutation.
     var backups: FileBackups?
 
     /// As much of a file as one reply shows. It bounds the reply, not the
@@ -44,7 +44,7 @@ struct ProjectFileTools: Sendable {
             before = try? readData(target.finalPath, limit: FileBackups.maxBytes)
         }
         try requireUnchanged(arguments, path: relative, current: before)
-        let backup = target.exists ? keepBackup(before, path: relative) : ""
+        let backup = target.exists ? try keepBackup(before, path: relative) : ""
         try target.commit(Data(content.utf8), exclusive: false)
         let change = LineDiff.counts(old: before.map { String(decoding: $0, as: UTF8.self) } ?? "", new: content)
         let written = Data(content.utf8)
@@ -74,7 +74,12 @@ struct ProjectFileTools: Sendable {
 
         let target = try root.resolveForWrite(path)
         guard target.exists else { throw PathPolicyError.notFound(path) }
-        let original = try readText(target.finalPath)
+        // FORK-PERSONALISATION: one snapshot for patch, digest and recovery (owner, 2026-12-13).
+        let originalBytes = try readData(target.finalPath, limit: Self.maxReadBytes)
+        if originalBytes.prefix(8192).contains(0) { throw ToolArgumentError("\(path) is a binary file") }
+        guard let original = String(data: originalBytes, encoding: .utf8) else {
+            throw ToolArgumentError("\(path) is not UTF-8 text")
+        }
         let occurrences = original.components(separatedBy: oldText).count - 1
         guard occurrences > 0 else { throw ToolArgumentError("old_text does not occur in \(path)") }
         if occurrences > 1, !replaceAll {
@@ -90,9 +95,8 @@ struct ProjectFileTools: Sendable {
             updated = original.replacingCharacters(in: range, with: newText)
         }
         let relative = root.relative(target.finalPath)
-        let originalBytes = try readData(target.finalPath, limit: Self.maxReadBytes)
         try requireUnchanged(arguments, path: relative, current: originalBytes)
-        let backup = keepBackup(originalBytes, path: relative)
+        let backup = try keepBackup(originalBytes, path: relative)
         try target.commit(Data(updated.utf8), exclusive: false)
         let diff = LineDiff.unified(old: original, new: updated, path: relative)
         let change = LineDiff.counts(old: original, new: updated)
@@ -195,7 +199,7 @@ struct ProjectFileTools: Sendable {
         let relative = root.relative(target.finalPath)
         let found: (copy: FileBackups.Copy, data: Data)?
         if let name = arguments.argNonEmptyString("backup") {
-            found = try backups.find(named: name)
+            found = try backups.find(named: name, for: relative)
             guard found != nil else { throw ToolArgumentError("\(relative) has no copy named \(name)") }
         } else {
             found = try backups.newest(of: relative)
@@ -203,7 +207,7 @@ struct ProjectFileTools: Sendable {
         }
         guard let (copy, data) = found else { throw ToolArgumentError("\(relative) has no saved copy") }
         let current = try? readData(target.finalPath, limit: FileBackups.maxBytes)
-        let kept = keepBackup(current, path: relative)
+        let kept = try keepBackup(current, path: relative)
         try target.commit(data, exclusive: false)
         let when = ISO8601DateFormatter().string(from: copy.savedAt)
         return "Restored \(relative) from \(copy.name) (saved \(when), \(data.count) bytes)"
@@ -269,18 +273,12 @@ struct ProjectFileTools: Sendable {
         }
     }
 
-    /// Keeps a copy of what a write is about to replace, and answers the
-    /// words the result adds: nothing when this session keeps none, the
-    /// copy's name when one was saved, and why when none could be.
-    private func keepBackup(_ data: Data?, path: String) -> String {
-        guard let backups else { return "" }
-        guard let data else { return " no backup (over \(FileBackups.maxBytes) bytes)" }
-        do {
-            guard let name = try backups.save(data, path: path) else { return " backup already current" }
-            return " backup \(name)"
-        } catch {
-            return " no backup (\(error.localizedDescription))"
-        }
+    /// A replacement is refused when its current bytes cannot be recovered.
+    /// This is a backup gate, not an external-writer CAS guarantee.
+    private func keepBackup(_ data: Data?, path: String) throws -> String {
+        guard let backups, let data else { throw FileBackupError.unavailable }
+        guard let name = try backups.save(data, path: path) else { return " backup already current" }
+        return " backup \(name)"
     }
 
     // MARK: - Reads

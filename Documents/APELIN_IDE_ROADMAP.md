@@ -1,8 +1,8 @@
 # Lộ trình Apelin IDE AI
 
-> **Trạng thái: kế hoạch, CHƯA thi hành.** Ngày 13/12/2026; đối chiếu nguồn tại `c796069317c6071ef740943268c871a9f5550c39`, nhánh `main`, cây làm việc sạch trước khi soạn. Tài liệu này không cấp quyền sửa mã, gọi model trả phí, push, build, cài, khởi động lại dịch vụ hay phát hành công khai.
+> **Trạng thái: đang thi hành, C0 có bằng chứng một phần; C1a đã có mã/kiểm native, CHƯA hoàn thành C1.** Cập nhật 13/12/2026; sổ kiểm, manifest một writer, 12 oracle B0-v1 và mọi chặn ở [Research/IDE-B0.md](Research/IDE-B0.md). Bản kế hoạch ban đầu đối chiếu nguồn tại `c796069317c6071ef740943268c871a9f5550c39`; không coi nguồn cũ là runtime hiện tại. Không cấp quyền cài/restart/phát hành.
 >
-> Phạm vi lượt soạn: chỉ tạo tài liệu này; khảo sát hẹp mã và trạng thái có sẵn. Chưa chạy bộ tác vụ baseline, chưa build app, chưa kiểm hành vi trên máy. Các tiêu chí bên dưới là **đích nghiệm thu đề xuất**, không phải kết quả đã đạt.
+> C0 đã tái hiện lỗi bản sao bằng công cụ đang chạy và native harness trên iPhone; chưa đo model thật, chưa đủ 36 lần/task. C1a gia cố backup/provenance, giữ full CAS/check→rename là **blocked**; build app thuộc CI, cài/runtime app là cổng riêng. C2–C7 chưa triển khai.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -271,13 +271,13 @@ Trạng thái tại lúc soạn: chỉ **R00 done (tài liệu)**; mọi chặng
 | ID | Status | Ưu tiên / phụ thuộc | Việc và bước đầu cụ thể | Điều kiện đóng |
 |---|---|---|---|---|
 | R00 | done (tài liệu) | P0 / không | Soạn roadmap chỉ một tệp, đối chiếu nguồn và kiểm cấu trúc/liên kết | Bản Markdown mở được, không sửa mã |
-| A00 | planned | P0 / R00 | Đối chiếu HEAD/version trên đĩa/app/daemon/worker với E02/E03, không restart | Bảng bản thực chạy và mọi độ lệch |
-| A01 | audit-needed | P0 / A00 | Lập manifest read→patch→backup→commit→revert và các writer; bắt đầu E06/E07 | Phân loại reuse/gap; test race xác định |
-| A02 | planned | P0 / A00 | Đóng fixture B01–B12, oracle/holdout, trần đo; nối usage từ E18 | B0 có version và báo cáo baseline, không ô số bịa |
-| A03 | planned | P0 / A01,A02,J60 | Chốt lát cắt C1 và ngưỡng trước sửa; kiểm checklist kho | Quyết định một lát, phạm vi và cách quay lui |
-| S10 | blocked | P0 / A03 | Nhánh mặc định: gia cố đường sửa một tệp đúng lỗ hổng audit. Nếu đã đủ an toàn: chuyển chính S10 sang draft→diff→lưu của C2, không bỏ cổng S10 | Nhánh được chốt có bài kiểm đầu–cuối; B02–B05/B09 xanh, không mất cập nhật |
-| S11 | blocked | P0 / S10, quyền push | Local check rồi CI build đầu tiên đúng SHA, không tag | Ba job xanh, gói/checksum/dSYM đầy đủ |
-| S12 | blocked | P0 / S11, quyền cài/thử | Cài theo đường hỗ trợ, kiểm đúng process rồi thử lát cắt | Runtime có bằng chứng; không pending giả done |
+| A00 | audited-partial | P0 / R00 | On-disk app0.4.177/build88, checkout0.4.177/build361; thời điểm process đã đo, version in-memory unknown; xem IDE-B0 | Không restart để che độ lệch |
+| A01 | audited-partial | P0 / A00 | Manifest read→backup→commit→revert và managed writers ở IDE-B0; cross-path restore/tampered backup tái hiện thật | Race check→rename vẫn chưa đạt |
+| A02 | baseline-partial | P0 / A00 | 12 oracle B0-v1: 0 task full pass,2 fail,10 incomplete; native subset3/9→9/9, safety21/21 | Live model/36 lần/holdout còn blocked |
+| A03 | chosen-C1a | P0 / A01,A02,J60 | Chọn backup/provenance độc lập trước mã, báo admin; ngưỡng an toàn và rollback ở IDE-B0 | Không giả đã khép dependency full C1 |
+| S10 | partial / runtime-pending | P0 / A03 | C1a: backup lỗi dừng ghi, bản sao sai hash/đường dẫn bị chặn, patch một snapshot; native passed; package tests chờ CI | Full CAS chưa có primitive chứng minh; không công bố C1 done |
+| S11 | local-checked / CI-pending | P0 / C1a, quyền push | Swift parse xanh; quick-check11/0/1 skip; chuẩn bị CI0.4.178, không tag | Chờ đúng SHA/ba job/gói/checksum/dSYM |
+| S12 | blocked | P0 / S11, đường cài hỗ trợ | Dedicated installer chỉ nhận local build artifact, không nhận CI artifact; không dùng icli/shell thay thế | Chưa cài/chưa runtime app mới |
 | I20 | blocked | P0 / S12 | Editor một tệp: draft/diff/lưu/conflict/undo và tới dòng/quay lại; tái dùng phần draft đã làm ở S10 nếu đi nhánh thay thế | B02–B05, kiểm UI/VoiceOver trên máy |
 | I21 | blocked | P0 / I20 | Adapter diagnostics → editor; crash fixture đúng UUID/dSYM | B06, stale/mismatch không bịa nguồn |
 | K30 | audit-needed | P1 / A02,S12 | Bọc index hiện có với revision/provenance trước khi thêm resolver | B01/B07 và holdout, đo context |
