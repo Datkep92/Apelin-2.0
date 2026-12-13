@@ -1,6 +1,7 @@
 # C2a — Editor một tệp (I20)
 
-Trạng thái: **đang làm**. HEAD `2321197` (sau bước 1 tài liệu), nền mã `cee630e`.
+Trạng thái: **mã xong, CI xanh, đã cài 0.4.184; kiểm hành vi lúc chạy còn pending**
+(daemon còn tiến trình cũ, máy khoá). CI lượt `49111820868` tại `34d4e56`.
 
 ## Mục tiêu
 
