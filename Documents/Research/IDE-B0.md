@@ -251,5 +251,18 @@ revision guard on a tool call, **not** check→rename CAS, and this run does not
 
 Gates on the changed tree: `Scripts/quick-check.sh --full` **11 pass, 0 fail, 1 skipped**
 (the macOS-only translation gate). No install, no daemon restart, no tag, no release.
-Swift package tests, the package build and the installed-app runtime are CI's or a later
-step's; a green local gate is not runtime proof.
+
+CI on `f1d59126d4261a52d40ae92a0c83b93ec1012c7c` (0.4.179/build363): run
+`49058898278` **success**, all three jobs — Host tests, Parallel static checks, Build and
+verify Debian packages. Host tests: 23 Swift Testing runs, 816 tests in 125 suites, none
+failed, no ✘ marker. Artifact `16653358583 apelin-f1d59126d4…2c7c` downloaded and checked
+against its own `SHA256SUMS`: every entry `OK`, including
+`wiki.qaq.apelin_0.4.179_iphoneos-arm64.deb`
+`66e2ce12a4f102e720f557de1b273e544412189dfb52fc49ccbf2c4622ea0d94` (arm64e
+`300414f7992f7e2c60389751b49dc0d203e9afea2fa552c5de07307753f66b99`) and
+`Apelin_0.4.179_dSYMs.zip`
+`cbe3577345321f38822f1cd966a326e91c1f40ef24b9b80b4bcfcb8ed275e95e`; `dpkg-deb -f` reads
+the package as `wiki.qaq.apelin 0.4.179 iphoneos-arm64`. The downloaded files were removed
+after the check. Nothing was installed or launched, the daemon was not restarted, nothing
+was tagged or published, so app runtime remains unverified and full C1 is still open on
+the competing-writer CAS.

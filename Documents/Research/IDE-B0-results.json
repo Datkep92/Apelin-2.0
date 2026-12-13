@@ -60,7 +60,20 @@
       "moved": {"stale-revert-revision": "0/3 -> 3/3"}
     },
     "gates": {"quick-check.sh --full": "11 pass / 0 fail / 1 skipped (macOS-only translation gate)"},
-    "package_tests": "not run locally; CI host tests",
+    "ci": {
+      "run_id": 49058898278,
+      "head_sha": "f1d59126d4261a52d40ae92a0c83b93ec1012c7c",
+      "conclusion": "success",
+      "jobs": {"Host tests": "success", "Parallel static checks": "success", "Build and verify Debian packages": "success"},
+      "host_tests": {"runs": 23, "tests_passed": 816, "suites": 125, "failed_markers": 0},
+      "artifact": {"id": 16653358583, "name": "apelin-f1d59126d4261a52d40ae92a0c83b93ec1012c7c", "bytes": 142813883, "downloaded": true, "sha256sums_check": "every entry OK"},
+      "packages": {
+        "wiki.qaq.apelin_0.4.179_iphoneos-arm64.deb": "66e2ce12a4f102e720f557de1b273e544412189dfb52fc49ccbf2c4622ea0d94",
+        "wiki.qaq.apelin_0.4.179_iphoneos-arm64e.deb": "300414f7992f7e2c60389751b49dc0d203e9afea2fa552c5de07307753f66b99",
+        "Apelin_0.4.179_dSYMs.zip": "cbe3577345321f38822f1cd966a326e91c1f40ef24b9b80b4bcfcb8ed275e95e"
+      },
+      "control": "wiki.qaq.apelin 0.4.179 iphoneos-arm64"
+    },
     "installed": false,
     "app_runtime_verified": false
   },
