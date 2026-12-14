@@ -43,8 +43,8 @@ extension ChangeVerification {
     /// evidence, or an empty file list, always gives `insufficientEvidence`
     /// whatever the checks said. Agreement by another person or model is
     /// noted but never counted, so a change backed by that alone is still
-    /// `insufficientEvidence`. `failed` is reached only with complete evidence
-    /// and a failing check.
+    /// `insufficientEvidence`. A failing check is `failed` even when evidence
+    /// is missing: a known error must never hide behind missing data.
     static func verify(
         files: [String],
         evidence: ChangeEvidence,
@@ -79,11 +79,13 @@ extension ChangeVerification {
         }
 
         let conclusion: ChangeConclusion
-        if !sufficient {
-            conclusion = .insufficientEvidence
-        } else if !checksPassed {
+        if !checksPassed {
+            // Mot loi da biet thi phai bao la khong dat, du bang chung con thieu:
+            // noi "khong du bang chung" trong khi da co loi la che mat loi.
             reasons.append("verification checks failed")
             conclusion = .failed
+        } else if !sufficient {
+            conclusion = .insufficientEvidence
         } else {
             conclusion = .passed
         }

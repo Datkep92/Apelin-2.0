@@ -56,13 +56,14 @@ struct ChangeVerificationTests {
     }
 
     @Test
-    func `insufficient evidence wins over a failed check`() {
+    func `a failed check wins over missing evidence`() {
         let result = ChangeVerification.verify(
             files: Self.files,
             evidence: ChangeEvidence(commit: "abc1234"),
             checksPassed: false,
         )
-        #expect(result.conclusion == .insufficientEvidence)
+        #expect(result.conclusion == .failed)
+        #expect(result.reasons.contains { $0.contains("checks failed") })
     }
 
     @Test
