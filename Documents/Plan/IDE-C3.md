@@ -229,8 +229,23 @@ nào" kèm được trích dẫn có dấu nội dung.
 
 Lớp này là mã Swift; phép đo của nó là `swift test` ở job Host tests của CI
 (`Packages/ApelinAgent/Tests/ApelinAgentTests/CodeCitationToolTests.swift`).
-Trên máy chỉ có `Scripts/quick-check.sh --full` (cổng cú pháp/khoá dịch), vì
-máy không có trình biên dịch Swift.
+Trên máy chỉ có `Scripts/quick-check.sh --full` (cổng cú pháp/khoá dịch, **không
+kiểm kiểu**), vì máy không có bộ công cụ Swift đầy đủ.
+
+**Nhưng máy CÓ `swiftc 5.9.2`** trong bootstrap, nên trước khi đẩy có thể tự
+kiểm nhanh (đã dùng ở lát này):
+
+1. `swiftc -typecheck <tệp mới>` cùng các mô-đun giả (`ApelinCore`, `KWWKAI`,
+   `ScopedRoot`) — bắt lỗi kiểu trong vài giây. Đây là chỗ CI đã bắt hai lỗi mà
+   cổng trên máy không thấy (`JSONValue` không có `stringValue`; helper `read(_:)`
+   che `read(2)`).
+2. Một tệp driver gộp cả lớp vào **một mô-đun**, dùng **đúng**
+   `Packages/ApelinKit/Sources/ApelinCore/CanonicalPath.swift` và
+   `MemorySource` thật, `ldid -S` rồi chạy: kiểm được cả bốn trạng thái, các
+   đường dẫn bị từ chối, `truncated`, và hình dạng JSON.
+3. **Lưu ý:** swiftc 5.9.2 **không** đọc dấu phẩy cuối dòng trong lời gọi hàm
+   (Swift 6.1 mới cho) — bản sao để kiểm phải bỏ dấu phẩy ấy trước, nếu không sẽ
+   thấy hàng loạt “unexpected ',' separator” giả.
 
 ### 2c.4 Bằng chứng
 
