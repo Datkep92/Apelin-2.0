@@ -191,14 +191,21 @@ struct CodeCitationToolTests {
 
     @Test
     func `the search never leaves the project it belongs to`() throws {
-        let mine = try TemporaryHome()
-        let other = try TemporaryHome()
+        // The two homes must not share a project name. With both called
+        // "Hello" — what `TemporaryHome()` gives — `"../Hello"` spelled from
+        // one project is that project itself, so such a spelling tests
+        // nothing. Measured on the device with this very code: `"../Hello"`
+        // with both named Hello resolves inside and finds the citation, while
+        // the spellings below are all refused.
+        let mine = try TemporaryHome(projectName: "Here")
+        let other = try TemporaryHome(projectName: "Away")
         defer { mine.remove(); other.remove() }
         try other.write("Sources/Greeter.swift", "struct Greeter {}\n")
         let tools = try Self.tools(mine)
-        // A spelling that climbs out, another project named in full, and a
-        // home-relative path: each refused before anything is read.
-        for path in ["../\(other.projectURL.lastPathComponent)", other.projectURL.path, "~"] {
+        // One level up, the Projects folder above it, the other project named
+        // in full, and a home-relative path: each refused before anything is
+        // read.
+        for path in ["..", "../Projects", other.projectURL.path, "~"] {
             #expect(throws: ToolArgumentError.self) {
                 try tools.resolve(["symbol": .string("Greeter"), "path": .string(path)])
             }
@@ -207,6 +214,12 @@ struct CodeCitationToolTests {
         let answer = try Self.decoded(Answer.self, try tools.resolve(["symbol": .string("Greeter")]))
         #expect(answer.citations.isEmpty)
         #expect(answer.files.isEmpty)
+        // The boundary is the project's own edge, not every path: a folder of
+        // this project is read, and answered.
+        try mine.write("Sources/Greeter.swift", "struct Greeter {}\n")
+        let inside = try Self.decoded(Answer.self, try tools.resolve(["symbol": .string("Greeter"), "path": .string("Sources")]))
+        #expect(inside.citations.contains { $0.relation == "declaration" })
+        #expect(inside.files.map(\.path) == ["Sources/Greeter.swift"])
     }
 
     @Test
