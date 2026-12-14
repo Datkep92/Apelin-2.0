@@ -71,7 +71,10 @@ struct CodeCitationToolTests {
     }
 
     /// The citations a `resolve` answered, as a `check` takes them back.
-    private static func pinned(_ answer: Answer) -> JSONValue {
+    ///
+    /// The type is spelled `KWWKAI.JSONValue`: `ApelinCore` declares a
+    /// `JSONValue` of its own, and a bare name here is ambiguous.
+    private static func pinned(_ answer: Answer) -> KWWKAI.JSONValue {
         .object([
             "citations": .array(answer.citations.map { citation in
                 .object(["path": .string(citation.path), "content_hash": .string(citation.contentHash)])
@@ -142,7 +145,7 @@ struct CodeCitationToolTests {
         #expect(removed.citations.first { $0.path == "Sources/Use.swift" }?.state == "gone")
 
         // A fingerprint that does not match is stale, never current.
-        let wrong = JSONValue.object([
+        let wrong = KWWKAI.JSONValue.object([
             "citations": .array([.object([
                 "path": .string("Sources/Greeter.swift"),
                 "content_hash": .string("sha256:" + String(repeating: "0", count: 64)),
@@ -152,7 +155,7 @@ struct CodeCitationToolTests {
         #expect(mismatched.citations.first?.state == "stale")
 
         // A path that leaves the project is unknown: not a conclusion.
-        let outside = JSONValue.object([
+        let outside = KWWKAI.JSONValue.object([
             "citations": .array([.object([
                 "path": .string("../outside.swift"),
                 "content_hash": .string(answer.citations[0].contentHash),
