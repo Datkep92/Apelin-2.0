@@ -1,3 +1,4 @@
+import ApelinCore
 import UIKit
 import WebKit
 
@@ -15,15 +16,20 @@ final class HTMLPlaygroundController: UIViewController {
     private let storageKey: String
 
     /// Shared file path the AI agent can write HTML to for display.
-    static let sharedFilePath = (NSHomeDirectory() as NSString)
-        .appendingPathComponent("Documents/wiki.qaq.apelin/playground.html")
+    ///
+    /// FORK-PERSONALISATION: data-home — the file lives in the shared data
+    /// folder `~/Documents/wiki.qaq.apelin` (`DataFolder.app`), never built
+    /// from `NSHomeDirectory()`: the app is handed a data container, so that
+    /// answers inside `Containers/Data/Application/<uuid>` (and on roothide
+    /// the system's `/var/mobile`), a different folder from the one the agent
+    /// writes to, and the page was never found (owner, 2026-12-14).
+    static let sharedFilePath = DataFolder.app.root.appendingPathComponent("playground.html").path
 
     /// Where the preview is rendered from: a real file in the same folder as
     /// the shared one, so a page's own relative assets — a picture, a style
     /// sheet, a script — resolve the way they would in a browser instead of
     /// not at all, and so the web process is granted the folder to read them.
-    static let previewFilePath = (NSHomeDirectory() as NSString)
-        .appendingPathComponent("Documents/wiki.qaq.apelin/.playground-preview.html")
+    static let previewFilePath = DataFolder.app.root.appendingPathComponent(".playground-preview.html").path
 
     init(chatID: UUID) {
         self.chatID = chatID
