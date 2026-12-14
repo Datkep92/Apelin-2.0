@@ -236,7 +236,7 @@ struct SkillLearningTests {
         // Fits the cases it learned on, fails the holdout: the old skill run
         // was better, so the new one is retired.
         let measurement = SkillLearningMeasurement(
-            before: Self.sample(cases: ["H-\($0)"], successes: 8),
+            before: Self.sample(cases: (1 ... 10).map { "H-\($0)" }, successes: 8),
             after: Self.sample(cases: (1 ... 10).map { "H-\($0)" }, successes: 1, regressions: 4),
             learningCaseIDs: ["B0-012"]
         )
@@ -256,7 +256,7 @@ struct SkillLearningTests {
         #expect(
             Self.refusal {
                 _ = try ledger.measure(entry.id, SkillLearningMeasurement(
-                    before: Self.sample(cases: [], successes: 5),
+                    before: Self.sample(cases: (1 ... 10).map { "B-\($0)" }, successes: 5),
                     after: Self.sample(cases: ["H-1", "H-2"], successes: 2),
                     learningCaseIDs: ["B0-012"]
                 ))
