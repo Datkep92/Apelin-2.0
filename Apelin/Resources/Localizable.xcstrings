@@ -1,6 +1,23 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "A source is a file this memory was written against, pinned to its content at that moment. Changed or missing means the memory may no longer be true. Swipe a source to remove it; the memory stays.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A source is a file this memory was written against, pinned to its content at that moment. Changed or missing means the memory may no longer be true. Swipe a source to remove it; the memory stays."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nguồn là tệp mà ghi nhớ này dựa vào, được ghim theo nội dung tệp lúc lưu. Đã đổi hoặc đã mất nghĩa là ghi nhớ có thể không còn đúng. Vuốt một nguồn để bỏ; ghi nhớ vẫn được giữ."
+          }
+        }
+      }
+    },
     "Back to Previous Position": {
       "extractionState": "manual",
       "localizations": {
@@ -205,6 +222,40 @@
         }
       }
     },
+    "Remove Source": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove Source"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bỏ nguồn"
+          }
+        }
+      }
+    },
+    "Remove Source?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove Source?"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bỏ nguồn này?"
+          }
+        }
+      }
+    },
     "Restore Backup…": {
       "extractionState": "manual",
       "localizations": {
@@ -256,6 +307,40 @@
         }
       }
     },
+    "Sources": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sources"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nguồn"
+          }
+        }
+      }
+    },
+    "Swipe to remove this source.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Swipe to remove this source."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vuốt để bỏ nguồn này."
+          }
+        }
+      }
+    },
     "That backup could not be read as text.": {
       "extractionState": "manual",
       "localizations": {
@@ -286,6 +371,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Số dòng cần tới."
+          }
+        }
+      }
+    },
+    "The memory stays and no longer rests on this file.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The memory stays and no longer rests on this file."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ghi nhớ vẫn giữ, chỉ không còn dựa vào tệp này."
           }
         }
       }
@@ -6999,6 +7101,40 @@
         }
       }
     },
+    "can’t check": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "can’t check"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "không kiểm được"
+          }
+        }
+      }
+    },
+    "changed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "changed"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "đã đổi"
+          }
+        }
+      }
+    },
     "https://": {
       "localizations": {
         "vi": {
@@ -9178,6 +9314,23 @@
         }
       }
     },
+    "missing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "missing"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "đã mất"
+          }
+        }
+      }
+    },
     "node": {
       "shouldTranslate": false,
       "localizations": {
@@ -10524,6 +10677,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Đặt SDK vào %@ rồi mở lại menu này."
+          }
+        }
+      }
+    },
+    "not pinned": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "not pinned"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "chưa ghim"
           }
         }
       }
@@ -16985,6 +17155,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Z.ai Coding Plan"
+          }
+        }
+      }
+    },
+    "still current": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "still current"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "còn đúng"
           }
         }
       }

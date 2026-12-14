@@ -1,6 +1,11 @@
 import ApelinCore
 import UIKit
 
+// FORK-PERSONALISATION: IDE C3 — the memory settings screen shows, for each
+// record, the files it rests on and whether each is still current, changed,
+// missing, unpinned or cannot be checked (owner, 2026-12-14). Read-only:
+// judging a source opens it to fingerprint it, never to write.
+
 final class MemoriesController: TableController {
     private enum Section: Hashable { case allChats, project(String) }
     private enum Row: Hashable { case memory(String), empty }
@@ -36,6 +41,9 @@ final class MemoriesController: TableController {
 
     private let store = MemoryStore(root: DataFolder.app.root)
     private var memories: MemorySnapshot?
+    /// Each record's sources judged against its project's folder now
+    /// (`MemorySource.state`), by record id, in the record's own order.
+    private var sourceStates: [String: [MemorySourceState]] = [:]
     private var dataSource: DataSource!
     private var loader: Task<Void, Never>?
     private let pacing = ListPacing()
@@ -69,8 +77,11 @@ final class MemoriesController: TableController {
                 var parts: [String] = [kind == "handoff" ? "Handoff" : "Memory"]
                 if let status = record.status { parts.append(status) }
                 if !record.body.isEmpty { parts.append(record.body) }
+                if let sources = record.sources, !sources.isEmpty {
+                    parts.append(MemoriesController.describe(sources, states: self?.sourceStates[record.id] ?? []))
+                }
                 content.secondaryText = parts.joined(separator: " • ")
-                content.secondaryTextProperties.numberOfLines = 2
+                content.secondaryTextProperties.numberOfLines = 3
                 cell.accessoryType = .disclosureIndicator
                 cell.selectionStyle = .default
             } else {
@@ -91,6 +102,16 @@ final class MemoriesController: TableController {
         load()
     }
 
+    /// A record's sources as one line: each file, and what its fingerprint
+    /// says now when it has been judged.
+    static func describe(_ sources: [MemorySource], states: [MemorySourceState]) -> String {
+        let judged = states.count == sources.count
+        let described = sources.enumerated().map { index, source in
+            judged ? "\(source.path) (\(states[index].settingsName))" : source.path
+        }
+        return String(localized: "Sources") + ": " + described.joined(separator: " · ")
+    }
+
     private func load() {
         loader?.cancel()
         pacing.beginLoad()
@@ -99,6 +120,10 @@ final class MemoriesController: TableController {
             do {
                 let snapshot = try await Task.detached { try store.read() }.value
                 let projects = await (try? ProjectSummary.load()) ?? []
+                let roots = await MemorySourceStates.projectRoots(projects)
+                let states = await Task.detached {
+                    MemorySourceStates.states(of: snapshot, roots: roots)
+                }.value
                 guard !Task.isCancelled, let self else { return }
                 let names = Dictionary(
                     projects.compactMap { project in project.projectID.map { ($0, project.displayTitle) } },
@@ -107,7 +132,9 @@ final class MemoriesController: TableController {
                 let renamed = Set(names.keys.filter { dataSource.projectNames[$0] != names[$0] })
                     .union(dataSource.projectNames.keys.filter { names[$0] == nil })
                 dataSource.projectNames = names
-                apply(snapshot, renamedProjects: renamed)
+                let statesChanged = self.sourceStates != states
+                self.sourceStates = states
+                apply(snapshot, renamedProjects: renamed, statesChanged: statesChanged)
                 refreshControl?.endRefreshing()
                 navigationItem.rightBarButtonItem?.isEnabled = true
             } catch {
@@ -118,7 +145,11 @@ final class MemoriesController: TableController {
         }
     }
 
-    private func apply(_ value: MemorySnapshot, renamedProjects: Set<String> = []) {
+    private func apply(
+        _ value: MemorySnapshot,
+        renamedProjects: Set<String> = [],
+        statesChanged: Bool = false,
+    ) {
         let previous = dataSource.snapshot()
         let oldRecords = Dictionary(uniqueKeysWithValues: (memories?.records ?? []).map { ($0.id, $0) })
         let changedIDs = Set(
@@ -126,6 +157,7 @@ final class MemoriesController: TableController {
                 .map(\.id),
         )
         let changed = memories?.records != value.records || !renamedProjects.isEmpty
+            || statesChanged
         memories = value
         var snapshot = NSDiffableDataSourceSnapshot<Section, Row>()
         snapshot.appendSections([.allChats])
@@ -152,7 +184,7 @@ final class MemoriesController: TableController {
         ) : nil
         snapshot.reconfigureItems(snapshot.itemIdentifiers.filter {
             guard case let .memory(id) = $0 else { return false }
-            return changedIDs.contains(id) && previous.indexOfItem($0) != nil
+            return (changedIDs.contains(id) || statesChanged) && previous.indexOfItem($0) != nil
         })
         snapshot.reloadSections(snapshot.sectionIdentifiers.filter {
             guard case let .project(id) = $0 else { return false }
@@ -206,6 +238,65 @@ final class MemoriesController: TableController {
             }
         }
         return UISwipeActionsConfiguration(actions: [action])
+    }
+}
+
+extension MemorySourceState {
+    /// The state in the few words the settings screen uses, beside the path.
+    var settingsName: String {
+        switch self {
+        case .current: String(localized: "still current")
+        case .stale: String(localized: "changed")
+        case .gone: String(localized: "missing")
+        case .unpinned: String(localized: "not pinned")
+        case .unknown: String(localized: "can’t check")
+        }
+    }
+}
+
+/// Where a record's sources are judged: the folder of the project the record
+/// belongs to, and each source's state in it (`MemorySource.state`). A record
+/// whose project this device no longer has, and an all-chats record, have no
+/// folder — their sources are `unknown`, which is never "still true".
+enum MemorySourceStates {
+    /// A project id → its canonical folder, for every project there is now.
+    static func projectRoots(_ projects: [ProjectSummary]) async -> [String: String] {
+        await Task.detached {
+            var roots: [String: String] = [:]
+            for project in projects {
+                guard let id = project.projectID,
+                      let folder = DataFolder.app.project(named: project.name),
+                      let path = CanonicalPath.resolve(folder.path)
+                else { continue }
+                roots[id] = path
+            }
+            return roots
+        }.value
+    }
+
+    static func states(
+        of snapshot: MemorySnapshot,
+        roots: [String: String],
+    ) -> [String: [MemorySourceState]] {
+        var judged: [String: [MemorySourceState]] = [:]
+        for record in snapshot.records {
+            guard let sources = record.sources, !sources.isEmpty else { continue }
+            judged[record.id] = states(of: sources, projectID: record.projectID, roots: roots)
+        }
+        return judged
+    }
+
+    static func states(
+        of sources: [MemorySource],
+        projectID: String?,
+        roots: [String: String],
+    ) -> [MemorySourceState] {
+        let root = projectID.flatMap { roots[$0] }
+        return sources.map { source in
+            guard source.contentHash != nil else { return .unpinned }
+            guard let root else { return .unknown }
+            return source.state(inRoot: root)
+        }
     }
 }
 

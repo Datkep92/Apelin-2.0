@@ -259,6 +259,67 @@ Ghi ở §9 và ở ghi nhớ `handoff` của lượt này (SHA commit, ba job C
 - Nhãn hiển thị `Find citations` chưa nhìn thấy trên màn hình (máy không dựng
   được app; công cụ màn hình bị host chặn với chính Apelin).
 
+## 2d. Lát cắt C3d — Cài đặt ▸ Ghi nhớ hiện trạng thái nguồn (đã làm, 14/12/2026)
+
+Lát này là phần *giao diện* còn lại của K31 (mục 2 ở §3): C3b đã lưu nguồn và
+biết trạng thái, nhưng người dùng chưa nhìn thấy gì. Đây là lát nhìn thấy được,
+nên chữ phải đúng và có bản dịch tiếng Việt.
+
+### 2d.1 Việc làm
+
+1. **`MemoriesController`** — mỗi dòng ghi nhớ có nguồn thì thêm một phần
+   `Nguồn: <đường dẫn> (<trạng thái>) · …` vào dòng phụ (nhiều nhất 3 dòng chữ).
+   Trạng thái tính **một lần mỗi lần tải**, ngoài luồng chính (`Task.detached`),
+   và đổi trạng thái thì dòng được vẽ lại (`statesChanged` như một thay đổi).
+2. **`MemorySourceStates`** (mới, cùng tệp): `projectID` → thư mục dự án đã
+   canonical hoá (`ProjectSummary.load()` + `DataFolder.app.project(named:)`),
+   rồi hỏi từng nguồn bằng **`MemorySource.state(inRoot:)` của C3b** — một luật,
+   một chỗ. Bản ghi toàn cục, và bản ghi của dự án máy này không còn, **không có
+   gốc** ⇒ `unknown`, không bao giờ thành "còn đúng".
+3. **`MemorySourceState.settingsName`** — năm trạng thái thành chữ, không chỉ
+   màu: *còn đúng · đã đổi · đã mất · chưa ghim · không kiểm được*.
+4. **`MemoryEditorController`** — thêm mục **Nguồn**: mỗi tệp một dòng (đường dẫn
+   kèm `:dòng` khi có) và trạng thái; chân mục giải thích ngắn. **Vuốt một dòng**
+   là **bỏ nguồn**, có hộp xác nhận, ghi nhớ vẫn giữ.
+5. **Sửa gốc — nguồn bị xoá khi sửa ghi nhớ:** `save()` của màn sửa dựng lại bản
+   ghi với `sources: nil`, nên chỉ sửa tiêu đề là **mất sạch nguồn** (và lần lưu
+   sau không có gì để hồi sinh). Nay bản ghi mang `sources` hiện có vào lần lưu;
+   bỏ một nguồn thì ghi lại **ngay** bằng `store.save(…, replacing: …)` với danh
+   sách đã bớt, nên lần đọc sau **không hồi sinh** nguồn đã bỏ.
+6. **Chữ mới:** 12 khoá en+vi trong `Apelin/Resources/Localizable.xcstrings`,
+   thêm dòng, không sửa mục cũ (`extractionState: manual`, như các khoá ghi nhớ
+   sẵn có).
+
+### 2d.2 Điều kiện xong
+
+- Mỗi mục có nguồn đều nói **dựa vào tệp nào** và tệp ấy **còn đúng / đã đổi /
+  đã mất**, trong danh sách và trong màn sửa. ✔ (về mã)
+- Người dùng bỏ được một nguồn; đọc lại ghi nhớ thì nguồn ấy **không quay lại**;
+  ghi nhớ vẫn còn. ✔ (về mã)
+- Sửa tiêu đề/nội dung **không** làm mất nguồn. ✔ (về mã)
+- Không có đường ghi mới nào vào dự án: chỉ `MemoryStore` ghi `memories.json` như
+  trước; đọc nguồn vẫn chỉ `open`+`read` để băm. ✔
+
+### 2d.3 Bằng chứng
+
+- `bash Scripts/quick-check.sh --full` — **11 đạt / 0 lỗi / 1 bỏ qua** (bản dịch
+  cần `plutil` của macOS nên chạy ở CI).
+- `swiftc -typecheck` (5.9.2 trong bootstrap) với SDK iPhoneOS 17.0 đã đăng ký:
+  hai màn mới cùng `MemorySource`/`CanonicalPath`/`TableController`/
+  `DiffableFirstFill`/`ListPacing` thật — **0 lỗi**, một cảnh báo `self` sẵn có
+  ở dòng cũ. Ghi chú: 5.9.2 không đọc dấu phẩy cuối dòng trong danh sách tham số
+  (Swift 6.1 mới cho), nên bản sao để kiểm đã bỏ dấu ấy trước.
+
+### 2d.4 Chưa kiểm
+
+- **Chưa nhìn thấy màn Cài đặt ▸ Ghi nhớ trên máy**: công cụ màn hình bị host chặn
+  với chính Apelin. Sếp kiểm bằng: mở app → Cài đặt ▸ Ghi nhớ → chọn một ghi nhớ
+  có nguồn → xem mục *Nguồn* và trạng thái từng tệp; vuốt một nguồn → *Bỏ nguồn*
+  → thoát ra vào lại, nguồn ấy không quay lại; sửa tiêu đề rồi Lưu, các nguồn
+  khác vẫn còn.
+- Chưa có bản ghi thật nào do agent tạo kèm `sources` để nhìn trạng thái
+  `stale`/`gone` trên máy; B07 vẫn chưa có số.
+
 ## 3. Còn lại của C3 (chưa làm — đừng đọc thành đã xong)
 
 1. **Cạnh `call / import / type`:** cần resolver ngữ nghĩa cho ngôn ngữ đầu tiên
@@ -266,9 +327,10 @@ Ghi ở §9 và ở ghi nhớ `handoff` của lượt này (SHA commit, ba job C
    `resolution`/`confidence` tách rời.
 2. **Bộ nhớ có nguồn (K31):** lát C3b (mục 2b) đã làm **nguồn + ghim nội dung +
    bốn trạng thái + kiểm hợp lệ + kiểm lưu/đọc**, gồm ca **bản ghi cũ vẫn đọc**
-   và ca **xoá thì không hồi sinh** (đã có từ trước, `MemoryStoreTests`). **Còn
-   lại:** phía *giao diện* chưa hiện trạng thái nguồn trong Cài đặt ▸ Ghi nhớ, và
-   chưa có số đo cho B07.
+   và ca **xoá thì không hồi sinh** (đã có từ trước, `MemoryStoreTests`).
+   **Lát C3d (mục 2d)** đã làm nốt **phía giao diện**: Cài đặt ▸ Ghi nhớ hiện
+   nguồn và trạng thái từng tệp, bỏ được một nguồn, và sửa ghi nhớ không còn xoá
+   nguồn. **Còn lại:** chưa có số đo cho B07.
 3. **Chọn ngữ cảnh trong ngân sách token** và **đo precision/recall/latency** so
    B0 — chưa có số, nên mọi ô số để `chưa đo`, không điền 0.
 4. **B01/B07 + holdout:** B0 ghi cả hai `blocked`; cần dựng fixture B01 (trùng tên
