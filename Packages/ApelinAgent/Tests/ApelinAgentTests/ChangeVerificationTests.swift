@@ -86,3 +86,16 @@ struct ChangeVerificationTests {
         #expect(result.conclusion == .insufficientEvidence)
     }
 }
+
+extension ChangeVerificationTests {
+    @Test
+    func `a failed check is failed even when evidence is missing`() {
+        let result = ChangeVerification.verify(
+            files: ["Apelin/Interface/Chat.swift"],
+            evidence: ChangeEvidence(commit: "abc1234", ciRun: nil, version: "0.4.148"),
+            checksPassed: false,
+        )
+        #expect(result.conclusion == .failed)
+        #expect(result.reasons.contains { $0.contains("checks failed") })
+    }
+}
