@@ -180,6 +180,70 @@ Chạy ở CI (máy này **không có** trình biên dịch Swift, nên SwiftPM 
 có đường công cụ trả về trạng thái); chưa có lượt chat thật nào của mô hình tự
 truyền `sources`; và mục 3 (đo so B0, fixture B01/B07) vẫn chưa có số.
 
+## 2c. Lát cắt C3c — nối lớp trích dẫn vào câu trả lời của agent (đã làm, 14/12/2026)
+
+Lát này là mục 5 của “Còn lại” ở §3: C3a mới chỉ là công cụ dòng lệnh; đây là
+đường để agent tự gọi được, và để một câu trả lời "đổi chỗ này ảnh hưởng chỗ
+nào" kèm được trích dẫn có dấu nội dung.
+
+### 2c.1 Việc làm
+
+1. **Công cụ mới `code_citations`** (`AgentToolName.codeCitations`), **chỉ-đọc**,
+   chạy trên **chính dự án của phiên** (`ToolRunner.root`), hai hành động:
+   - **`resolve`** (`symbol`, tuỳ chọn `path` để thu hẹp, `max_citations`): quét
+     tệp văn bản của dự án, mỗi **dòng** có tên ký hiệu là một trích dẫn, kèm
+     `path`, `line`, `text`, `matches`, và **`contentHash` = sha256 của cả tệp**
+     băm từ **đúng những byte đã đọc ra dòng ấy** (một lần đọc, một lần băm).
+     `relation` = `declaration` khi có **từ khoá khai báo** đứng ngay trước tên
+     trên dòng đó (`evidence: keyword`), ngược lại `reference` (`word`).
+     `confidence` luôn **`low`**: kết quả là **ứng viên** ảnh hưởng, không phải
+     đồ thị gọi đã phân giải.
+   - **`check`** (`citations: [{path, content_hash, line?, symbol?}]`): trả
+     **`current` / `stale` / `gone` / `unknown`** cho từng trích dẫn, dùng lại
+     đúng `MemorySource.state(inRoot:)` của C3b (một luật, một chỗ).
+2. **Nối vào đường công cụ**: `ToolRunner.execute` gọi lớp mới; `ToolCatalog`
+   khai báo mô tả + schema; xếp **`readOnly`** nên đi theo **preset đọc** và
+   không hỏi thẻ; `ChatTranscript` thêm nhãn hiển thị `Find citations`
+   (en+vi trong `Localizable.xcstrings`).
+3. **Không nới gì**: ngưỡng, bài kiểm cũ, danh sách tám công cụ đọc của trợ lý
+   phụ (`SubAgent.allowedToolNames`) đều để nguyên — công cụ này thuộc agent
+   chính, không cấp cho trợ lý phụ.
+4. **Quét có biên**: bỏ qua `.git`, `.build`, `.apelin`, `node_modules`, `Pods`,
+   `DerivedData`; chỉ đọc đuôi tệp văn bản (tệp được gọi tên thẳng thì đọc bất
+   kể đuôi); tệp có byte NUL trong 8 KiB đầu thì **không đọc**; trần 1 MiB/tệp,
+   20 000 mục khi dạo, 4 000 tệp, 40 trích dẫn mặc định (nhiều nhất 200); cắt
+   thì `truncated` nói ra. Tệp có dấu "generated / DO NOT EDIT" được gắn cờ và
+   ghi chú "không phải tệp để sửa".
+
+### 2c.2 Điều kiện xong
+
+- Agent gọi được từ một lượt trả lời; kết quả có dấu nội dung và trạng thái. ✔
+- **Không** đường ghi nào được thêm: không hàm nào mở tệp để ghi, và đọc ngữ
+  cảnh không cấp quyền sửa. ✔
+- Sửa tệp ⇒ `stale`; xoá tệp ⇒ `gone`; hash không khớp ⇒ `stale` (không được
+  nâng thành `current`); đường dẫn ra ngoài dự án ⇒ `unknown`. ✔
+- Tìm kiếm **không** rời dự án của phiên: `../`, đường dẫn tuyệt đối sang dự án
+  khác và `~` đều bị từ chối trước khi đọc. ✔
+
+### 2c.3 Cách chạy (ngoài phiên chat)
+
+Lớp này là mã Swift; phép đo của nó là `swift test` ở job Host tests của CI
+(`Packages/ApelinAgent/Tests/ApelinAgentTests/CodeCitationToolTests.swift`).
+Trên máy chỉ có `Scripts/quick-check.sh --full` (cổng cú pháp/khoá dịch), vì
+máy không có trình biên dịch Swift.
+
+### 2c.4 Bằng chứng
+
+Ghi ở §9 và ở ghi nhớ `handoff` của lượt này (SHA commit, ba job CI, số bản).
+
+### 2c.5 Chưa kiểm
+
+- Chưa có **lượt chat thật** nào của mô hình tự gọi `code_citations` rồi tự gọi
+  lại `check` sau khi sửa tệp.
+- Chưa có **số đo** precision/recall so B0 (B01/B07 vẫn `blocked`).
+- Nhãn hiển thị `Find citations` chưa nhìn thấy trên màn hình (máy không dựng
+  được app; công cụ màn hình bị host chặn với chính Apelin).
+
 ## 3. Còn lại của C3 (chưa làm — đừng đọc thành đã xong)
 
 1. **Cạnh `call / import / type`:** cần resolver ngữ nghĩa cho ngôn ngữ đầu tiên
@@ -194,8 +258,10 @@ truyền `sources`; và mục 3 (đo so B0, fixture B01/B07) vẫn chưa có s�
    B0 — chưa có số, nên mọi ô số để `chưa đo`, không điền 0.
 4. **B01/B07 + holdout:** B0 ghi cả hai `blocked`; cần dựng fixture B01 (trùng tên
    + local shadowing) và B07 (ghi nhớ → đổi/xóa nguồn → phiên mới) rồi mới có số.
-5. **Nối trích dẫn vào luồng trả lời của agent** (mục 4 của bản nháp): chưa nối;
-   hiện chỉ là công cụ dòng lệnh.
+5. ~~**Nối trích dẫn vào luồng trả lời của agent**~~ — **đã làm ở C3c** (mục
+   2c): công cụ `code_citations` (`resolve` + `check`), chỉ-đọc, chạy trên dự án
+   của phiên. Còn lại của mục này: chưa có lượt chat thật nào gọi nó, và chưa
+   hiện gì thêm trên giao diện.
 
 ## 4. Điều không được tuyên bố
 

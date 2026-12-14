@@ -828,6 +828,16 @@ actor ToolRunner {
 
         case .fileBackups: return try text(files.listBackups(arguments))
 
+        // FORK-PERSONALISATION: IDE C3c — trích dẫn chỉ-đọc, có dấu nội dung (owner, 2026-12-14)
+        // A reading of the session's own project: it opens nothing for
+        // writing, and a hit is a candidate for what a change touches.
+        case .codeCitations:
+            let citations = CodeCitationTools(root: root)
+            if arguments.argString("action") == "check" {
+                return try json(citations.check(arguments))
+            }
+            return try json(citations.resolve(arguments))
+
         case .projectCheckDistribution:
             let bootstrap = try Self.bootstrap(arguments)
             return try await json(backend.checkDistribution(DistributionCheckRequest(

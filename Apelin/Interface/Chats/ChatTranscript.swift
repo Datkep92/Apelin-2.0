@@ -652,6 +652,8 @@ struct ChatTranscript {
         case .memoryList: return String(localized: "Read memories")
         case .memorySave: return String(localized: "Save a memory")
         case .memoryDelete: return String(localized: "Delete a memory")
+        // FORK-PERSONALISATION: IDE C3c — trích dẫn có dấu nội dung (owner, 2026-12-14)
+        case .codeCitations: return String(localized: "Find citations")
         case .skillList: return String(localized: "List skills")
         case .skillRead: return String(localized: "Read a skill")
         case .skillSave: return String(localized: "Save a skill")

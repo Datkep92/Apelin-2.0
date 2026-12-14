@@ -93,6 +93,13 @@ public enum AgentToolName: String, Sendable, Hashable, Codable, CaseIterable {
     case memoryList = "apelin_memory_list"
     case memorySave = "apelin_memory_save"
     case memoryDelete = "apelin_memory_delete"
+    // FORK-PERSONALISATION: IDE C3c — trích dẫn có dấu nội dung (owner, 2026-12-14)
+    /// Where a symbol's name is found in the session's own project, each hit a
+    /// citation pinned to the fingerprint of the whole file it was read from,
+    /// and a later call that says whether those citations are still current,
+    /// stale (the file changed) or gone. A reading only, textual and
+    /// `confidence: low`: it never grants the right to change a file.
+    case codeCitations = "code_citations"
     case skillList = "apelin_skill_list"
     case skillRead = "apelin_skill_read"
     case skillSave = "apelin_skill_save"

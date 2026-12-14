@@ -625,6 +625,8 @@ public struct ApprovalPolicy: Sendable, Hashable {
         case .fileRead, .fileList, .fileGrep, .fileFind, .fileShow, .fileBackups, .sdkAnalyzeFramework, .sdkReadHeader,
              .packageList, .packageConfirmLoaded, .logRead, .crashList, .crashRead, .crashSymbolicate,
              .screenCapture, .screenReadTree, .memoryList, .skillList, .skillRead, .projectCheckDistribution,
+             // FORK-PERSONALISATION: IDE C3c — trích dẫn chỉ-đọc (owner, 2026-12-14)
+             .codeCitations,
              .templateList, .projectList, .gitStatus, .gitDiff, .gitReadSettings,
              .conversationList, .conversationRead, .toolchainList, .sdkList, .webFetch, .httpRequest, .webSearch, .runJavaScript, .feedbackRead,
              // FORK-PERSONALISATION: việc nền cho lệnh dài (owner, 2026-12-10)

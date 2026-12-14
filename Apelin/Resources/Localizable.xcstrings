@@ -6215,6 +6215,23 @@
         }
       }
     },
+    "Find citations": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Find citations"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tìm chỗ dùng mã"
+          }
+        }
+      }
+    },
     "Finding a compatible version…": {
       "extractionState": "manual",
       "localizations": {
