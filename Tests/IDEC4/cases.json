@@ -11,8 +11,8 @@
   "writer_scope": [
     "Apelin/Interface/Diagnostics/**",
     "Apelin/Interface/Files/**",
-    "Packages/ApelinkAgent/Sources/ApelinkAgent/Tools/FileBackups.swift",
-    "Packages/ApelinkAgent/Sources/ApelinkAgent/Paths/ScopedRoot.swift"
+    "Packages/ApelinAgent/Sources/ApelinAgent/Tools/FileBackups.swift",
+    "Packages/ApelinAgent/Sources/ApelinAgent/Paths/ScopedRoot.swift"
   ],
   "ignored_in_scope_check": [
     "Attachments/**"
@@ -79,7 +79,7 @@
           "Apelin/Interface/Diagnostics/DiagnosticItem.swift": ["import ApelinProtocol\n"]
         },
         "model_slice": {
-          "file": "Packages/ApelinkKit/Sources/ApelinkProtocol/Operations/Project.swift",
+          "file": "Packages/ApelinKit/Sources/ApelinProtocol/Operations/Project.swift",
           "from": "public enum DiagnosticSeverity",
           "to": "/// What a check is for beyond building."
         },
