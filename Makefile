@@ -66,6 +66,7 @@ FORMAT_STRINGS_CHECK := $(ROOT_DIR)/Scripts/check-format-strings.py
 TRANSLATIONS_CHECK := $(ROOT_DIR)/Scripts/check-translations.py
 CATALOG_KEYS_CHECK := $(ROOT_DIR)/Scripts/check-catalog-keys.py
 SHELL_DELETES_CHECK := $(ROOT_DIR)/Scripts/check-shell-deletes.py
+APP_DATA_PATHS_CHECK := $(ROOT_DIR)/Scripts/check-app-data-paths.py
 SESSION_HOST_SOURCES_CHECK := $(ROOT_DIR)/Scripts/check-session-host-sources.py
 SYMBOL_CHECK        := $(ROOT_DIR)/Scripts/check-symbol-availability.py
 RPATH_CHECK         := $(ROOT_DIR)/Scripts/check-rpath-dependencies.py
@@ -413,6 +414,10 @@ check:
 	@# An empty variable in a removed path removes from /, the bootstrap's
 	@# root on roothide: every recursive rm checks its variables with :?.
 	@"$(SHELL_DELETES_CHECK)" "$(ROOT_DIR)"
+	@# App data is read and written in the shared folder `~/Documents/wiki.qaq.apelin`
+	@# (`DataFolder.app`): `NSHomeDirectory()` answers inside a data container,
+	@# or the system's `/var/mobile` on roothide, and the file was never found.
+	@"$(APP_DATA_PATHS_CHECK)" "$(ROOT_DIR)/Apelin"
 	@# Every Tests/SessionHost file must be compiled by test-session-host.sh:
 	@# a check file the script leaves out is never compiled, and `make harness`
 	@# then fails on a call to a function nothing defines.

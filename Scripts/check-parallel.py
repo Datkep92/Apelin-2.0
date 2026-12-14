@@ -90,6 +90,9 @@ def build_checks(root: pathlib.Path, translations: bool, host_checks: bool) -> l
         Check("xoá đệ quy", (
             python, scripts / "check-shell-deletes.py", root,
         )),
+        Check("đường dẫn dữ liệu app", (
+            python, scripts / "check-app-data-paths.py", app,
+        )),
         Check("đường dẫn launchd", (
             python, scripts / "check-launchd-paths.py",
             root / "Packaging" / "wiki.qaq.apelind.plist",

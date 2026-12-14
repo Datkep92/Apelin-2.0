@@ -58,6 +58,7 @@ run 'nhãn điều khiển' python3 "$ROOT/Scripts/check-accessibility.py" "$ROO
 run 'khoá cũ' python3 "$ROOT/Scripts/check-stale-strings.py" "$ROOT/Apelin" "$ROOT/Widgets"
 run 'định dạng chuỗi' python3 "$ROOT/Scripts/check-format-strings.py" "$ROOT/Apelin" "$ROOT/Widgets"
 run 'xoá đệ quy' python3 "$ROOT/Scripts/check-shell-deletes.py" "$ROOT"
+run 'đường dẫn dữ liệu app' python3 "$ROOT/Scripts/check-app-data-paths.py" "$ROOT/Apelin"
 run 'hướng dẫn còn đúng' python3 "$ROOT/Scripts/check-guides.py" --path "$ROOT"
 run 'diff git' git -C "$ROOT" diff --check
 

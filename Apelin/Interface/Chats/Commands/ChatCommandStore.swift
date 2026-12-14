@@ -1,3 +1,4 @@
+import ApelinCore
 import Foundation
 import UIKit
 
@@ -23,10 +24,14 @@ final class ChatCommandStore {
         if let directory {
             self.directory = directory
         } else {
-            self.directory = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
-                .appendingPathComponent("Documents", isDirectory: true)
-                .appendingPathComponent("wiki.qaq.apelin", isDirectory: true)
-                .appendingPathComponent("commands", isDirectory: true)
+            // FORK-PERSONALISATION: data-home — the commands live in the
+            // shared data folder `~/Documents/wiki.qaq.apelin/commands`
+            // (`DataFolder.app`), never built from `NSHomeDirectory()`: the app
+            // is handed a data container, so that answers inside
+            // `Containers/Data/Application/<uuid>` (and on roothide the
+            // system's `/var/mobile`), and the folder read was never the one
+            // the agent writes to (owner, 2026-12-14).
+            self.directory = DataFolder.app.root.appendingPathComponent("commands", isDirectory: true)
         }
     }
 
