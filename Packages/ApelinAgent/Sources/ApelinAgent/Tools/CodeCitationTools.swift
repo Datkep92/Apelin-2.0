@@ -1,6 +1,7 @@
 import enum ApelinCore.MemorySourceState
 import struct ApelinCore.MemorySource
 import CryptoKit
+import Darwin
 import Foundation
 import KWWKAI
 
@@ -275,7 +276,7 @@ struct CodeCitationTools: Sendable {
         declaration: NSRegularExpression,
         into state: inout Scan,
     ) {
-        guard root.contains(file), let data = Self.read(file), data.prefix(8192).contains(0) == false else { return }
+        guard root.contains(file), let data = Self.contents(ofFileAt: file), data.prefix(8192).contains(0) == false else { return }
         state.scanned += 1
         let relative = root.relative(file)
         let text = String(decoding: data, as: UTF8.self)
@@ -355,9 +356,13 @@ struct CodeCitationTools: Sendable {
             guard case let .object(fields) = item, case let .string(path)? = fields["path"], !path.isEmpty else {
                 throw ToolArgumentError(#"every citation is an object with a path and the content_hash it was pinned to"#)
             }
-            guard let hash = fields["content_hash"].flatMap({ $0.stringValue }) ?? fields["contentHash"].flatMap({ $0.stringValue }),
-                  MemorySource.isValidHash(hash)
-            else {
+            let hash: String
+            switch fields["content_hash"] ?? fields["contentHash"] {
+            case let .string(text)?: hash = text
+            default:
+                throw ToolArgumentError("\(path): content_hash must be the sha256:… value the citation carried")
+            }
+            guard MemorySource.isValidHash(hash) else {
                 throw ToolArgumentError("\(path): content_hash must be the sha256:… value the citation carried")
             }
             var line: Int?
@@ -399,7 +404,10 @@ struct CodeCitationTools: Sendable {
 
     /// The bytes of a regular file inside the root, opened without following
     /// a link; nil when it is not one, cannot be read, or is too large.
-    private static func read(_ path: String) -> Data? {
+    ///
+    /// Named `contents(ofFileAt:)` so `read(2)` is never shadowed by a method
+    /// of this type inside itself.
+    private static func contents(ofFileAt path: String) -> Data? {
         let descriptor = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
         guard descriptor >= 0 else { return nil }
         defer { close(descriptor) }
@@ -411,7 +419,7 @@ struct CodeCitationTools: Sendable {
         var offset = 0
         var buffer = [UInt8](repeating: 0, count: 64 * 1024)
         while true {
-            let got = read(descriptor, &buffer, buffer.count)
+            let got = Darwin.read(descriptor, &buffer, buffer.count)
             if got < 0 {
                 if errno == EINTR { continue }
                 return nil

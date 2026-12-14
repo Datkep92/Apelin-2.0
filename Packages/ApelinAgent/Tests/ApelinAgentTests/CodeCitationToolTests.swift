@@ -120,7 +120,7 @@ struct CodeCitationToolTests {
         #expect(answer.files.count == 2)
         // One fingerprint per file, shared by every citation in it.
         #expect(Set(answer.citations.map(\.contentHash)).count == answer.files.count)
-        #expect(answer.files.first { $0.path == "Sources/Use.swift" }?.citations == 1)
+        #expect(answer.files.first { $0.path == "Sources/Use.swift" }?.citations == 2)
 
         // Read again now: everything still holds.
         let before = try Self.decoded(Check.self, try tools.check(Self.pinned(answer)))
