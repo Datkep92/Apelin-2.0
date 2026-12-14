@@ -342,3 +342,29 @@ Sáu chốt, thiết kế để vi phạm là phát hiện được:
 ---
 
 **Báo cáo trung thực về tiêu chí xong:** nội dung kế hoạch đã xong và in đầy đủ ở trên, nhưng tệp `_coord/outbox/result-c7plan.md` **chưa được ghi** — lệnh Write đang chờ Sếp cấp quyền (đã thử 2 lần, đều "chưa được cấp"), đường vòng PowerShell/Bash bị hook chặn ghi tệp trong thư mục làm việc và bộ phân tích lệnh không nhận lệnh nhiều dòng. Sếp cho phép ghi thì tôi lưu nguyên văn nội dung trên vào đúng tệp đó, không đụng tệp nào khác.
+
+---
+
+## C7a — trạng thái triển khai trên điện thoại (2026-12-14)
+
+Lát cắt đầu, nhánh `auto/c7a`, chỉ thêm tệp mới, không nối vào công cụ nào:
+
+`Packages/ApelinAgent/Sources/ApelinAgent/Skills/SkillLearning.swift` —
+
+- `SkillLearningProposal` (tên, khi nào dùng, nội dung, bằng chứng kèm số lần và mã ca,
+  quyền tối thiểu, phép kiểm, công tắc tắt, nguồn gốc) và `SkillLearningLedger` trên đĩa
+  (`skill-learning.json`, ghi cả tệp, quyền `0600`, đọc lại trước khi hành động).
+- Cổng chặn trước khi đề xuất hiện: tên hợp lệ theo `SkillTools.nameProblem`, mô tả một
+  dòng, nội dung ≤ 64 KB, phải có bằng chứng + phép kiểm + công tắc tắt, **quét bí mật**
+  và **quét câu mở quyền**; chỉ ba quyền được phép, quyền khác bị từ chối chứ không thương lượng.
+- `approve` chỉ ghi khi văn bản duyệt **trùng từng byte** với văn bản đã hiện (so cả hash);
+  lời từ chối thành tombstone mà phiên sau đọc thấy, không đề xuất lại cùng tên.
+- Đo trước/sau: Wilson 95%; chỉ gọi là *cải thiện* khi **biên dưới** của sau vượt tỉ lệ
+  thành công của trước; thoái bộ thì tự thu hồi; ca holdout trùng ca đã dạy bị từ chối.
+- Phiên bản: mỗi lần duyệt là một phiên bản; xoá phiên bản là đánh dấu, khôi phục phiên bản
+  đã xoá bị từ chối (không hồi sinh từ cache).
+
+**Chưa làm ở lát này (việc của lát sau):** chưa có công cụ nào gọi vào sổ này, chưa có thẻ
+`ApprovalDetail.skillChange` hiện toàn văn/diff, chưa có màn Cài đặt ▸ Kỹ năng, chưa chạy
+lần chấm nào trên bộ đo B0 (chưa có bộ đo), và chưa đo được kỹ năng thật nào. Vì vậy không
+có tuyên bố "C7 đạt"; trạng thái vẫn là chỉ-đề-xuất.
