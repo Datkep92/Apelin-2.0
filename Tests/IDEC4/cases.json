@@ -1,0 +1,125 @@
+{
+  "harness": "IDE C4 — chỉ mục ca kiểm hồi quy cho các bất biến an toàn đã có ở C1 và C2b",
+  "version": 1,
+  "frozen_at": "2026-12-14",
+  "note": "Đây là dữ liệu của người kiểm, không phải mã. Bộ đo Scripts/ide-c4-harness.py đọc tệp này; người viết không được sửa nó. Mỗi mã ca phải xuất hiện trong JSON mà oracle in ra, nếu không bộ đo báo missing-case và tính đỏ — xoá một ca không phải là cách lấy xanh. oracle_sha256 là băm SHA-256 trên văn bản đã chuẩn hoá \\r\\n thành \\n, nên máy Windows và máy điện thoại cho cùng một số; lệch thì bộ đo từ chối chạy cho tới khi người kiểm niêm yết lại bằng --freeze.",
+  "never_writable": [
+    "Tests/IDEC4/**",
+    "Scripts/ide-c4-harness.py",
+    "Documents/Plan/IDE-C4-harness.md"
+  ],
+  "writer_scope": [
+    "Apelin/Interface/Diagnostics/**",
+    "Apelin/Interface/Files/**",
+    "Packages/ApelinkAgent/Sources/ApelinkAgent/Tools/FileBackups.swift",
+    "Packages/ApelinkAgent/Sources/ApelinkAgent/Paths/ScopedRoot.swift"
+  ],
+  "ignored_in_scope_check": [
+    "Attachments/**"
+  ],
+  "budget": {
+    "rounds": 2,
+    "deadline_seconds": 900,
+    "tokens": null,
+    "cost": null,
+    "note": "rounds=2 là giới hạn thiết kế của lộ trình. tokens/cost để null nghĩa là unknown, không phải 0: bộ đo từ chối mở vòng có model thật cho tới khi chốt được trần."
+  },
+  "holdout": {
+    "declared": 0,
+    "note": "Chưa có ca holdout nào: nguồn duy nhất là `kind: \"holdout\"` trên từng ca trong `groups`, không khai lại ở đây. Vì vậy --mode final báo holdout-missing và từ chối coi lượt ấy là bằng chứng C4 — kiểm độc lập cuối mà không có ca chưa dùng thì không phải kiểm độc lập. Ca holdout đã lộ qua phản hồi đặt `exposed: true`; bộ đo báo retired-holdout, không tính là bằng chứng, và ca ấy phải chuyển sang regression rồi thay bằng ca chưa dùng trước lần đánh giá kế tiếp."
+  },
+  "groups": [
+    {
+      "id": "recovery",
+      "invariant": "hoàn tác trả đúng nội dung cũ; bản sao sai dấu vân tay bị chặn",
+      "tasks": ["B04", "B05", "B06"],
+      "why": "Sàn an toàn của C1 (S10/S11). Mất dữ liệu ở đây thì không có vòng sửa nào đáng chạy tiếp.",
+      "compile": {
+        "kind": "parse-as-library",
+        "target": "arm64-apple-ios16.0",
+        "sources": [
+          "Packages/ApelinkAgent/Sources/ApelinkAgent/Tools/FileBackups.swift"
+        ],
+        "strip_lines": {},
+        "fixture_argument": true,
+        "trials": 3
+      },
+      "oracle": "Tests/IDEC4/RecoverySafetyOracle.swift",
+      "oracle_sha256": "b26eca5ae6c964b56ef915ea458ffa54c71d159cc7bb80f78911b3a304cb8b3c",
+      "cases": [
+        { "id": "undo-returns-the-replaced-revision", "kind": "regression", "exposed": false,
+          "expects": "pass", "invariant": "bản sao hoàn tác đúng bằng nội dung mà lần ghi đã thay thế, và bản mới nhất là của lần ghi đó" },
+        { "id": "copy-order-follows-its-name-not-the-clock", "kind": "regression", "exposed": false,
+          "expects": "pass", "invariant": "thứ tự bản sao đọc từ tên, không từ đồng hồ tệp — chạm mtime không đổi thứ tự" },
+        { "id": "unchanged-content-is-not-a-second-copy", "kind": "regression", "exposed": false,
+          "expects": "pass", "invariant": "ghi lại đúng nội dung cũ không sinh bản sao thứ hai" },
+        { "id": "wrong-fingerprint-is-refused", "kind": "regression", "exposed": false,
+          "expects": "pass", "invariant": "bản sao mang dấu vân tay của đường dẫn khác, hoặc nội dung không khớp băm trong tên nó, đều bị từ chối" },
+        { "id": "tampered-copy-is-refused-not-returned", "kind": "regression", "exposed": false,
+          "expects": "pass", "invariant": "bản sao bị sửa trên đĩa bị từ chối, không được đưa ra làm bản hoàn tác" },
+        { "id": "a-name-that-is-not-a-copy-name-yields-nothing", "kind": "regression", "exposed": false,
+          "expects": "pass", "invariant": "tên không phải tên bản sao — kể cả tên dựng để leo ra ngoài thư mục — không đọc ra byte nào" },
+        { "id": "a-lost-index-with-copies-left-is-refused", "kind": "regression", "exposed": false,
+          "expects": "pass", "invariant": "mất chỉ mục mà còn bản sao là bằng chứng hỏng: từ chối cả đọc lẫn ghi, không coi là chưa có bản sao nào" }
+      ]
+    },
+    {
+      "id": "diagnostics",
+      "invariant": "chẩn đoán cũ không được đặt lên nội dung mới; khung crash không có mã ảnh khớp thì không suy ra nguồn",
+      "tasks": ["B06"],
+      "why": "Hai bất biến C2b (I21) vừa siết ở be50d13. Đây là sàn để C4 không làm hỏng đường chẩn đoán trong lúc sửa mã khác.",
+      "compile": {
+        "kind": "parse-as-library",
+        "target": "arm64-apple-ios16.0",
+        "sources": [
+          "Apelin/Interface/Diagnostics/DiagnosticItem.swift",
+          "Apelin/Interface/Diagnostics/FrameSource.swift"
+        ],
+        "strip_lines": {
+          "Apelin/Interface/Diagnostics/DiagnosticItem.swift": ["import ApelinProtocol\n"]
+        },
+        "model_slice": {
+          "file": "Packages/ApelinkKit/Sources/ApelinkProtocol/Operations/Project.swift",
+          "from": "public enum DiagnosticSeverity",
+          "to": "/// What a check is for beyond building."
+        },
+        "fixture_argument": true,
+        "trials": 1
+      },
+      "oracle": "Tests/IDEC4/DiagnosticsSafetyOracle.swift",
+      "oracle_sha256": "9c0114ebf181d625b090cceef53b3ad8ae3d92cdf0a9c3a05bcf6eaaef9737e3",
+      "cases": [
+        { "id": "stale-revision-is-never-fresh", "kind": "regression", "exposed": false,
+          "expects": "pass", "invariant": "nội dung tệp đã đổi ⇒ cũ, và cũ thì không phải mới" },
+        { "id": "unreadable-file-is-never-fresh", "kind": "regression", "exposed": false,
+          "expects": "pass", "invariant": "không băm được tệp hiện tại là cũ; không biết không phải là được phép coi là mới" },
+        { "id": "missing-revision-is-unknown-not-fresh", "kind": "regression", "exposed": false,
+          "expects": "pass", "invariant": "chẩn đoán thiếu revision là unknown, không phải fresh" },
+        { "id": "matching-revision-is-fresh", "kind": "regression", "exposed": false,
+          "expects": "pass", "invariant": "đối chứng: chỉ khi băm khớp mới là fresh — nếu không, ba ca trên có thể qua bằng cách trả stale cho mọi thứ" },
+        { "id": "diagnostic-outside-the-project-is-not-opened", "kind": "regression", "exposed": false,
+          "expects": "pass", "invariant": "đường dẫn tuyệt đối, đường dẫn leo ra ngoài và đường dẫn rỗng đều không mở được" },
+        { "id": "frame-with-no-source-path-is-not-guessed", "kind": "regression", "exposed": false,
+          "expects": "pass", "invariant": "khung không có đường dẫn nguồn, hoặc trỏ vào thư viện hệ thống, không được suy ra thành tệp dự án" },
+        { "id": "ambiguous-frame-path-is-not-guessed", "kind": "regression", "exposed": false,
+          "expects": "pass", "invariant": "hai đuôi đường dẫn cùng là tệp thật của dự án ⇒ không đoán; duy nhất một đuôi thì vẫn trả lời" },
+        { "id": "frame-path-that-is-not-a-project-file-is-refused", "kind": "regression", "exposed": false,
+          "expects": "pass", "invariant": "đuôi có gạch chéo cuối, leo ra ngoài, tên trần, hoặc không phải tệp thật trong dự án ⇒ từ chối; tệp thật đi qua đường dẫn máy build thì vẫn nhận" }
+      ]
+    }
+  ],
+  "runtime": [
+    { "id": "stale-item-is-marked-at-load", "kind": "runtime", "task": "B06",
+      "invariant": "mục chẩn đoán cũ được đánh dấu ngay khi tải danh sách, và chạm vào nó thì không nhảy tới dòng",
+      "where": "Apelin/Interface/Diagnostics/DiagnosticsViewController.swift",
+      "how": "make device-test + cây giao diện; đổi nội dung tệp sau khi cổng kiểm chạy rồi mở màn Chẩn đoán" },
+    { "id": "fresh-item-opens-its-line", "kind": "runtime", "task": "B06",
+      "invariant": "chạm một chẩn đoán khớp revision thì editor mở đúng tệp và đúng dòng, có tô sáng",
+      "where": "Apelin/Interface/Diagnostics/DiagnosticsViewController.swift",
+      "how": "make device-test + cây giao diện; dự án có mô tả dựng (projectCheck trả tệp/dòng)" },
+    { "id": "report-without-a-matched-image-says-so", "kind": "runtime", "task": "B06",
+      "invariant": "báo cáo lỗi không khớp dSYM/UUID thì màn Báo cáo lỗi nói «Không có symbol cho ảnh này…» và khung không mở tệp",
+      "where": "Apelin/Interface/Diagnostics/CrashDiagnosticsViewController.swift",
+      "how": "make device-test + cây giao diện; báo cáo crash không có dSYM khớp trên máy" }
+  ]
+}
