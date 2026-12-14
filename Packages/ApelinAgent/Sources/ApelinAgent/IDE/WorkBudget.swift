@@ -61,8 +61,10 @@ struct WorkBudget: Equatable, Sendable {
     /// otherwise returns the reason and leaves the counters untouched.
     @discardableResult
     mutating func spendCall() -> WorkBudgetSpendResult {
-        guard secondsElapsed < secondLimit else { return .refused(.timeExhausted) }
+        // The dimension's own limit is checked first: a budget with no calls
+        // left must say "calls", not "time", even when both are at zero.
         guard callsUsed < callLimit else { return .refused(.callsExhausted) }
+        guard secondsElapsed < secondLimit else { return .refused(.timeExhausted) }
         callsUsed += 1
         return .allowed
     }
@@ -70,8 +72,8 @@ struct WorkBudget: Equatable, Sendable {
     /// Spend one retry, with the same refusal rules as `spendCall()`.
     @discardableResult
     mutating func spendRetry() -> WorkBudgetSpendResult {
-        guard secondsElapsed < secondLimit else { return .refused(.timeExhausted) }
         guard retriesUsed < retryLimit else { return .refused(.retriesExhausted) }
+        guard secondsElapsed < secondLimit else { return .refused(.timeExhausted) }
         retriesUsed += 1
         return .allowed
     }
