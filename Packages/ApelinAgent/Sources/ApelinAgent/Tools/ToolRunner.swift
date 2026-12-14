@@ -670,7 +670,7 @@ actor ToolRunner {
                 }
                 let tools = try await memoryTools(memory, naming: arguments.argNonEmptyString("project"))
                 switch name {
-                case .memoryList: return try json(tools.list())
+                case .memoryList: return try json(tools.view())
                 case .memorySave: return try json(tools.save(arguments))
                 default: return try json(tools.delete(arguments))
                 }
@@ -1560,7 +1560,8 @@ actor ToolRunner {
             let refusal = project.isTemporary
                 ? "General Chat has no project of its own: name it with project (its projectID or folder name, as apelin_project_list answers them), or use scope global."
                 : nil
-            return MemoryTools(store: store, projectID: project.id, newRecordRefusal: refusal)
+            return MemoryTools(store: store, projectID: project.id, newRecordRefusal: refusal,
+                               root: project.isTemporary ? nil : root)
         }
         let target: ProjectIdentity
         do {

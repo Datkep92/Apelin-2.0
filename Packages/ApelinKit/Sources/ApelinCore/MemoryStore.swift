@@ -1,5 +1,121 @@
+import CryptoKit
 import Darwin
 import Foundation
+
+// FORK-PERSONALISATION: IDE C3b — a memory can carry the files it rests on,
+// each pinned to the content it had when the record was saved (owner,
+// 2026-12-14). Nothing here writes: a source is read to be fingerprinted and
+// read again to be judged, and the memory stays the agent's own note.
+
+/// One file a memory rests on: a path inside the project the record belongs
+/// to, and, when it was pinned, the content fingerprint the record was
+/// written against.
+public struct MemorySource: Codable, Equatable, Sendable {
+    /// The file's path relative to the project folder, `/`-separated.
+    public let path: String
+    /// `sha256:<hex>` of the whole file when the record was saved; nil when
+    /// the record names a file without pinning its content.
+    public let contentHash: String?
+    /// The line the record points at, when it points at one.
+    public let line: Int?
+    /// The symbol the record is about, when it names one.
+    public let symbol: String?
+
+    public init(path: String, contentHash: String? = nil, line: Int? = nil, symbol: String? = nil) {
+        self.path = path
+        self.contentHash = contentHash
+        self.line = line
+        self.symbol = symbol
+    }
+
+    /// At most this many sources in one record.
+    public static let maximumSources = 8
+    /// At most this many bytes of paths in one record.
+    public static let maximumPathBytes = 2048
+    /// A file larger than this is not fingerprinted: "not known", never
+    /// "unchanged".
+    public static let maximumFileBytes = 4 << 20
+
+    /// Whether `path` may be a source's: inside the project, spelled
+    /// relatively, with no NUL and no `.` or `..` component.
+    public static func isSafePath(_ path: String) -> Bool {
+        guard !path.isEmpty, path.utf8.count <= 512, !path.utf8.contains(0),
+              !path.hasPrefix("/"), !path.hasPrefix("~")
+        else { return false }
+        return !path.split(separator: "/", omittingEmptySubsequences: false).contains { $0 == "." || $0 == ".." }
+    }
+
+    /// Whether `hash` is one this store wrote: `sha256:` and 64 lowercase
+    /// hex digits.
+    public static func isValidHash(_ hash: String) -> Bool {
+        guard hash.hasPrefix("sha256:"), hash.utf8.count == 7 + 64 else { return false }
+        return hash.utf8.dropFirst(7).allSatisfy { byte in
+            (byte >= 48 && byte <= 57) || (byte >= 97 && byte <= 102)
+        }
+    }
+
+    /// `sha256:<hex>` of the whole file at `path`; nil when it is not a
+    /// regular file, cannot be read, or is larger than `maximumFileBytes`.
+    public static func digest(ofFileAt path: String) -> String? {
+        let descriptor = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        guard descriptor >= 0 else { return nil }
+        defer { close(descriptor) }
+        var info = stat()
+        guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size >= 0,
+              info.st_size <= maximumFileBytes
+        else { return nil }
+        var hasher = SHA256()
+        var buffer = [UInt8](repeating: 0, count: 64 * 1024)
+        var total = 0
+        while true {
+            let got = read(descriptor, &buffer, buffer.count)
+            if got < 0 {
+                if errno == EINTR { continue }
+                return nil
+            }
+            if got == 0 { break }
+            total += got
+            guard total <= maximumFileBytes else { return nil }
+            hasher.update(data: Data(buffer[0 ..< got]))
+        }
+        return "sha256:" + hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Whether the file still holds what the record was written against.
+    /// The decision is the fingerprint alone: a file whose content changed is
+    /// `stale` even when the symbol or the line is still there, one that is
+    /// not there is `gone`, and one that cannot be read — or whose path
+    /// leaves `rootPath`, by a link or by its spelling — is `unknown`, which
+    /// is never "still current".
+    public func state(inRoot rootPath: String) -> MemorySourceState {
+        guard let contentHash else { return .unpinned }
+        guard Self.isSafePath(path) else { return .unknown }
+        guard let realRoot = CanonicalPath.resolve(rootPath) else { return .unknown }
+        let joined = realRoot.hasSuffix("/") ? realRoot + path : realRoot + "/" + path
+        guard let real = CanonicalPath.resolve(joined) else {
+            var info = stat()
+            return lstat(joined, &info) == 0 ? .unknown : .gone
+        }
+        guard CanonicalPath.isCanonical(real, inside: realRoot) else { return .unknown }
+        guard let digest = Self.digest(ofFileAt: real) else { return .unknown }
+        return digest == contentHash ? .current : .stale
+    }
+}
+
+/// What a source says now, four answers plus the one that says nothing was
+/// pinned, so "not known" is never read as "still true".
+public enum MemorySourceState: String, Codable, Equatable, Sendable {
+    /// The file is there and holds the content that was pinned.
+    case current
+    /// The file is there and its content has changed since the pin.
+    case stale
+    /// The file is not there any more.
+    case gone
+    /// The record names the file without pinning content: nothing to compare.
+    case unpinned
+    /// The file cannot be read, or its path leaves the project.
+    case unknown
+}
 
 public struct MemoryRecord: Codable, Equatable, Identifiable, Sendable {
     public let id: String
@@ -17,6 +133,10 @@ public struct MemoryRecord: Codable, Equatable, Identifiable, Sendable {
     public let commit: String?
     /// For handoff: next steps.
     public let nextSteps: [String]?
+    /// The files the record rests on, each pinned to the content it had when
+    /// the record was saved. Optional, so a record an earlier build wrote
+    /// still reads.
+    public let sources: [MemorySource]?
 
     public init(
         id: String = UUID().uuidString.lowercased(),
@@ -28,6 +148,7 @@ public struct MemoryRecord: Codable, Equatable, Identifiable, Sendable {
         affectedFiles: [String]? = nil,
         commit: String? = nil,
         nextSteps: [String]? = nil,
+        sources: [MemorySource]? = nil,
     ) {
         self.id = id
         self.title = title
@@ -38,6 +159,7 @@ public struct MemoryRecord: Codable, Equatable, Identifiable, Sendable {
         self.affectedFiles = affectedFiles
         self.commit = commit
         self.nextSteps = nextSteps
+        self.sources = sources
     }
 }
 
@@ -94,6 +216,7 @@ public struct MemoryStore: Sendable {
                 affectedFiles: record.affectedFiles,
                 commit: record.commit,
                 nextSteps: record.nextSteps,
+                sources: record.sources,
             )
             if let existingID {
                 guard existingID == record.id, let index = records.firstIndex(where: { $0.id == existingID }),
@@ -140,6 +263,29 @@ public struct MemoryStore: Sendable {
                   !record.title.contains(where: \.isNewline),
                   !record.title.utf8.contains(0), !record.body.utf8.contains(0),
                   record.projectID.map({ !$0.isEmpty && $0.utf8.count <= 255 && !$0.utf8.contains(0) }) ?? true
+            else {
+                throw MemoryStoreError.invalidContent
+            }
+            try Self.validate(record.sources)
+        }
+    }
+
+    /// A record's sources: inside the project, at most
+    /// `MemorySource.maximumSources` of them, each with a path, and a
+    /// fingerprint when it has one, that this store could have written.
+    private static func validate(_ sources: [MemorySource]?) throws {
+        guard let sources else { return }
+        guard sources.count <= MemorySource.maximumSources,
+              sources.reduce(0, { $0 + $1.path.utf8.count }) <= MemorySource.maximumPathBytes,
+              Set(sources.map(\.path)).count == sources.count
+        else {
+            throw MemoryStoreError.invalidContent
+        }
+        for source in sources {
+            guard MemorySource.isSafePath(source.path),
+                  source.contentHash.map(MemorySource.isValidHash) ?? true,
+                  source.line.map({ $0 > 0 && $0 <= 10_000_000 }) ?? true,
+                  source.symbol.map({ !$0.isEmpty && $0.utf8.count <= 200 && !$0.utf8.contains(0) && !$0.contains(where: \.isNewline) }) ?? true
             else {
                 throw MemoryStoreError.invalidContent
             }

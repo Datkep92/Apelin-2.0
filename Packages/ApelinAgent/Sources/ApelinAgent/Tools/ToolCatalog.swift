@@ -186,8 +186,8 @@ public extension AgentToolName {
         // One call, one thing, on the page Apelin itself draws in the chat.
         case .page:
             "Drive the web page Apelin shows inside this chat, by its page rather than by the screen: it is the page the user sees in the conversation. One call does one thing. action open shows url or html; read answers the page's words and its elements, each with a number a later click names; find answers the elements whose text contains match; click clicks element, the number an earlier read answered; type fills the field in focus with text; key presses one key; scroll moves the page about distance from the point x, y; wait waits for the page; eval runs script in it; check answers whether it holds expect, and what is wrong with it; close takes the page down. An element number comes from an earlier read: once the page navigates, the numbers are stale, so read again rather than click one that may no longer be there, and never say a click happened without reading after it. The page only runs while Apelin is in front, so a call made while Apelin is in the background runs out and says to ask the user to open Apelin. A page that is too long is cut short and the answer says truncated; an iframe of another origin cannot be reached and the note says so. While <system-state> says Ask Before Using the Screen is on, ask first, in Strict and Relaxed: tell the user what you will open, read or do on the page and why, and call this only after they reply with explicit consent; a request to do a task is not consent. In Full mode nothing asks."
-        case .memoryList: "Read saved user preferences and facts for all chats and this project (or the project named, or every project), with their current revision."
-        case .memorySave: "Create or update a concise durable memory, in this project or the one named. Read apelin_memory_list first and supply its revision; never overwrite a user's correction or recreate a deleted memory from older context."
+        case .memoryList: "Read saved user preferences and facts for all chats and this project (or the project named, or every project), with their current revision. A record's sources come back with the state each one is in now — current, stale (the file changed since the record was saved), gone, unpinned or unknown — so a fact that rested on a file which has since changed is never read as still true."
+        case .memorySave: "Create or update a concise durable memory, in this project or the one named. Read apelin_memory_list first and supply its revision; never overwrite a user's correction or recreate a deleted memory from older context. When the fact rests on files of this project, name them in sources (a path, and optionally a line and a symbol) so each is pinned to the content it has now; apelin_memory_list then says whether it is still current."
         case .memoryDelete: "Delete a memory that is outdated or that the user asks to forget, in this project or the one named. Read apelin_memory_list first and supply its revision."
         case .skillList: "List the skills every conversation is offered: the built-in ones and the user's, each with its name, description and files, where a user skill sits in the skills folder, and anything in the folder that is not offered and why."
         case .skillRead: "Read a skill's full instructions by name, or one file from its folder."
@@ -468,6 +468,18 @@ public extension AgentToolName {
                     "type": "array",
                     "items": .object(["type": "string"]),
                     "description": "For handoff records: next steps.",
+                ]),
+                "sources": .object([
+                    "type": "array",
+                    "description": .string(#"The files of this project the record rests on, such as [{"path": "Apelin/main.swift", "line": 12, "symbol": "main"}]. Each path is pinned to the file's content as it is now, and apelin_memory_list then says whether it is still current, stale or gone. Absent on an update keeps the sources the record has; an empty list takes them away."#),
+                    "items": Schema.object([
+                        "path": .object([
+                            "type": .string("string"),
+                            "description": .string("A path inside the project, relative to its folder."),
+                        ]),
+                        "line": Schema.integer("The line the record points at."),
+                        "symbol": Schema.string("The symbol the record is about."),
+                    ], required: ["path"]),
                 ]),
                 "project": Self.memoryProjectParameter,
             ], required: ["revision", "title", "body"])

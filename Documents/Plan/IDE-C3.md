@@ -105,15 +105,91 @@ python3 Scripts/ide-code-query.py --self-test
 **Chưa kiểm:** chưa chạy trên một dự án thật *khác* ngoài kho này; chưa có số
 precision/recall so B0 (B01/B07 vẫn `blocked` ở B0).
 
+## 2b. Lát cắt C3b — ghi nhớ dài hạn có nguồn và dấu vân tay (đã làm, 14/12/2026)
+
+Chọn lát thứ **2** trong ba gợi ý (bộ nhớ có nguồn), vì đây là lát **đo được ngay
+trong CI** (`swift test` của `ApelinKit` và `ApelinAgent` chạy ở job Host tests),
+không cần một lượt chat thật với mô hình để biết nó có tác dụng hay không. Lát
+này cũng là điều kiện để dựng fixture **B07** (ghi nhớ → đổi/xoá nguồn → phiên
+mới) ở mục 3. **Không có tệp nào chỉ cần máy tính viết**: toàn bộ nằm trong tệp
+đã có, cộng một tệp kiểm mới.
+
+### 2b.1 Việc làm
+
+1. **`MemorySource`** (`Packages/ApelinKit/Sources/ApelinCore/MemoryStore.swift`):
+   `path` (tương đối trong dự án), `contentHash` (`sha256:<hex>` **cả tệp**, ghim
+   lúc lưu), `line`, `symbol`. `MemoryRecord` thêm `sources: [MemorySource]?` —
+   **tuỳ chọn**, nên `memories.json` của bản cũ vẫn đọc, và tệp do bản này ghi
+   vẫn đọc được bởi bản cũ (JSONDecoder bỏ khoá lạ).
+2. **Bốn trạng thái, không có trạng thái thứ năm để nói dối**
+   (`MemorySource.state(inRoot:)`): `current` (hash khớp) · `stale` (tệp còn,
+   nội dung đã khác — **không** nâng thành "còn đúng" chỉ vì tên ký hiệu còn) ·
+   `gone` (tệp không còn) · `unpinned` (bản ghi nêu tệp mà không ghim) ·
+   `unknown` (không đọc được, quá 4 MiB, hoặc đường dẫn **ra ngoài dự án** kể cả
+   qua liên kết). Quyết định chỉ dựa trên hash nội dung, không dùng mtime/size.
+3. **Ghim lúc lưu, ở đúng một chỗ** (`MemoryTools.pinnedSources`): `apelin_memory_save`
+   nhận `sources: [{path, line?, symbol?}]`; mỗi đường dẫn đi qua `ScopedRoot.resolveExisting`
+   (canonical hoá, chặn ra ngoài dự án) rồi mới băm, và **lưu đường dẫn tương đối
+   đã canonical hoá**. `sources` vắng mặt khi cập nhật ⇒ **giữ nguyên** nguồn cũ;
+   danh sách rỗng ⇒ bỏ hết. Một cuộc gọi trỏ sang dự án khác **theo id** (không
+   có thư mục của dự án ấy) thì **từ chối** ghim thay vì ghim sai.
+4. **`apelin_memory_list` trả kèm trạng thái** (`MemoryTools.view()` →
+   `MemoryView`): mỗi nguồn có `state`. Hình dạng JSON giữ nguyên các trường cũ,
+   chỉ thêm `state`. Ghi nhớ vẫn được nạp vào prompt dưới dạng JSON như trước
+   (hash là **giá trị đã lưu**, không tính lại mỗi lượt, nên prompt vẫn ổn định
+   cho bộ nhớ đệm của nhà cung cấp).
+5. **Kiểm hợp lệ khi ghi** (`MemoryStore.validate(_ sources:)`): tối đa 8 nguồn,
+   tổng đường dẫn ≤ 2048 byte, không trùng đường dẫn, mỗi đường dẫn an toàn
+   (không tuyệt đối, không `~`, không thành phần `.`/`..`, không NUL), hash phải
+   đúng dạng `sha256:` + 64 hex thường, `line` trong 1…10 000 000.
+6. **Chỉ đọc.** Không hàm nào ghi tệp mã hay cấp quyền sửa; `MemorySource` chỉ
+   `open`+`read` để băm. Quyền sửa vẫn ở C1 + approval.
+
+### 2b.2 Điều kiện xong (đã đạt về mặt mã; xem 2b.3 về phép đo)
+
+- Nguồn được lưu cùng bản ghi, ghim nội dung, và đọc lại thì có trạng thái. ✔
+- `current/stale/gone/unpinned/unknown` phân biệt đúng trên bộ ca tối thiểu. ✔
+- Bản ghi của bản cũ vẫn đọc; cập nhật không âm thầm làm mất ghim. ✔
+- Không có đường ghi mới nào được thêm. ✔
+
+### 2b.3 Bằng chứng
+
+Chạy trên máy:
+
+- `bash Scripts/quick-check.sh --full` — **11 đạt / 0 lỗi / 1 bỏ qua** (cổng
+  "cú pháp Swift" xanh trên cả tệp mã và tệp kiểm mới).
+- `python3 Scripts/check-parallel.py` — **10 đạt / 0 lỗi / 4 bỏ qua** (bốn cổng
+  cần macOS: dữ liệu lược đồ, mẫu dự án, đăng ký dịch vụ nền, bản dịch).
+
+Chạy ở CI (máy này **không có** trình biên dịch Swift, nên SwiftPM chỉ chạy được
+ở runner macOS — đây là phép đo thật của lát này, ghi theo kết quả CI):
+
+- `swift test` của `ApelinKit` — tệp kiểm mới
+  `Packages/ApelinKit/Tests/ApelinCoreTests/MemorySourceTests.swift` (4 ca):
+  trạng thái theo nội dung, đường dẫn thoát dự án và liên kết ra ngoài là
+  `unknown`, tệp quá lớn không băm được, lưu/đọc lại nguồn, **từ chối** đường dẫn
+  độc hại và hash sai dạng, và **bản ghi bản cũ vẫn đọc**.
+- `swift test` của `ApelinAgent` — ca mới trong `MemoryTests.swift`: ghim 2 nguồn
+  → `current/current`; sửa một tệp + xoá một tệp → `stale/gone`; cập nhật không
+  nêu nguồn → giữ nguyên; danh sách rỗng → bỏ hết; nguồn không ghim → `unpinned`;
+  đường dẫn `../outside.swift`, `/etc/passwd`, tệp không có, vật thể thiếu
+  `path`, `line` không phải số → đều bị từ chối; cuộc gọi không có thư mục dự án
+  → `unknown` và bị từ chối ghim.
+
+**Chưa kiểm:** chưa thấy trên màn hình (ghi nhớ vẫn hiện trong Cài đặt như cũ, chỉ
+có đường công cụ trả về trạng thái); chưa có lượt chat thật nào của mô hình tự
+truyền `sources`; và mục 3 (đo so B0, fixture B01/B07) vẫn chưa có số.
+
 ## 3. Còn lại của C3 (chưa làm — đừng đọc thành đã xong)
 
 1. **Cạnh `call / import / type`:** cần resolver ngữ nghĩa cho ngôn ngữ đầu tiên
    B0 chọn; chưa có, nên chưa dựng. Chỉ thêm sau khi đo được, và phải kèm
    `resolution`/`confidence` tách rời.
-2. **Bộ nhớ có nguồn (K31 — `blocked`):** mở rộng `MemoryRecord` thêm metadata
-   provenance/revision theo hướng tương thích (không đổi định dạng cũ theo cách
-   phá đọc), kèm kiểm **deletion** (xóa thì không hồi sinh) và **conflict**
-   (`MemoryStore` đã có `revision` + `flock`, dùng lại). Chưa làm.
+2. **Bộ nhớ có nguồn (K31):** lát C3b (mục 2b) đã làm **nguồn + ghim nội dung +
+   bốn trạng thái + kiểm hợp lệ + kiểm lưu/đọc**, gồm ca **bản ghi cũ vẫn đọc**
+   và ca **xoá thì không hồi sinh** (đã có từ trước, `MemoryStoreTests`). **Còn
+   lại:** phía *giao diện* chưa hiện trạng thái nguồn trong Cài đặt ▸ Ghi nhớ, và
+   chưa có số đo cho B07.
 3. **Chọn ngữ cảnh trong ngân sách token** và **đo precision/recall/latency** so
    B0 — chưa có số, nên mọi ô số để `chưa đo`, không điền 0.
 4. **B01/B07 + holdout:** B0 ghi cả hai `blocked`; cần dựng fixture B01 (trùng tên

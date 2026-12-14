@@ -285,4 +285,70 @@ struct MemoryTests {
         _ = try await Self.run(runner, .memorySave, ["revision": .string(store.read().revision), "title": "Units", "body": "Celsius.", "project": "Weather"])
         #expect(try store.read().records.map(\.projectID) == [nil, Self.weather.id])
     }
+
+    @Test(.timeLimit(.minutes(1)))
+    func `a record knows the files it rests on, and says so when one of them changes or goes`() async throws {
+        let home = try TemporaryHome()
+        defer { home.remove() }
+        try home.write("Sources/One.swift", "let one = 1\n")
+        try home.write("Sources/Two.swift", "let two = 2\n")
+        let store = MemoryStore(root: home.dataRoot.url)
+        let tools = MemoryTools(store: store, projectID: home.project.id, root: try ScopedRoot(home.projectURL))
+        var snapshot = try tools.save([
+            "revision": .string(tools.list().revision), "title": "Entry point", "body": "main starts the app.",
+            "sources": .array([
+                .object(["path": "Sources/One.swift", "line": 1, "symbol": "one"]),
+                .object(["path": "Sources/Two.swift"]),
+            ]),
+        ])
+        let record = try #require(snapshot.records.first)
+        #expect(record.sources?.map(\.path) == ["Sources/One.swift", "Sources/Two.swift"])
+        #expect(record.sources?.first?.line == 1)
+        #expect(record.sources?.first?.symbol == "one")
+        #expect(record.sources?.allSatisfy { $0.contentHash.map(MemorySource.isValidHash) == true } == true)
+        // The pin is over the whole file, so a change anywhere in it counts.
+        #expect(try tools.view().records.first?.sources?.map(\.state) == [.current, .current])
+
+        try home.write("Sources/One.swift", "let one = 111\n")
+        try FileManager.default.removeItem(at: home.projectURL.appendingPathComponent("Sources/Two.swift"))
+        #expect(try tools.view().records.first?.sources?.map(\.state) == [.stale, .gone])
+
+        // An update that names no sources keeps the record's own.
+        snapshot = try tools.save(["revision": .string(snapshot.revision), "id": .string(record.id), "title": "Entry point", "body": "main starts the app, still."])
+        #expect(snapshot.records.first?.sources?.count == 2)
+        // An empty list takes them away, and what is not pinned says nothing.
+        snapshot = try tools.save(["revision": .string(snapshot.revision), "id": .string(record.id), "title": "Entry point", "body": "main starts the app.", "sources": .array([])])
+        #expect(snapshot.records.first?.sources == nil)
+        snapshot = try tools.save([
+            "revision": .string(snapshot.revision), "id": .string(record.id), "title": "Entry point", "body": "Started by main.",
+            "sources": .array([.object(["path": "Sources/One.swift"])]),
+        ])
+        #expect(try tools.view().records.first?.sources?.map(\.state) == [.unpinned])
+
+        // A path outside the project cannot be pinned, and a file that is not
+        // there is refused rather than stored as a pin that proves nothing.
+        for sources: KWWKAI.JSONValue in [
+            .array([.object(["path": "../outside.swift"])]),
+            .array([.object(["path": "/etc/passwd"])]),
+            .array([.object(["path": "Sources/Absent.swift"])]),
+            .array([.object([:])]),
+            .array([.object(["path": "Sources/One.swift", "line": "x"])]),
+        ] {
+            #expect(throws: ToolArgumentError.self) {
+                try tools.save(["revision": .string(snapshot.revision), "id": .string(record.id), "title": "Entry point", "body": "Started by main.", "sources": sources])
+            }
+        }
+        #expect(try store.read().records.first?.sources?.map(\.path) == ["Sources/One.swift"])
+
+        // A call that reaches another project by id holds no folder to pin
+        // against, so it pins nothing rather than pretending.
+        let elsewhere = MemoryTools(store: store, projectID: home.project.id)
+        #expect(try elsewhere.view().records.first?.sources?.map(\.state) == [.unknown])
+        #expect(throws: ToolArgumentError.self) {
+            try elsewhere.save([
+                "revision": .string(try store.read().revision), "id": .string(record.id), "title": "Entry point", "body": "Started by main.",
+                "sources": .array([.object(["path": "Sources/One.swift"])]),
+            ])
+        }
+    }
 }
