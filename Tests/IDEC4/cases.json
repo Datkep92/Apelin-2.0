@@ -38,7 +38,7 @@
         "kind": "parse-as-library",
         "target": "arm64-apple-ios16.0",
         "sources": [
-          "Packages/ApelinkAgent/Sources/ApelinkAgent/Tools/FileBackups.swift"
+          "Packages/ApelinAgent/Sources/ApelinAgent/Tools/FileBackups.swift"
         ],
         "strip_lines": {},
         "fixture_argument": true,
