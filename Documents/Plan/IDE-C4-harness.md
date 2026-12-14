@@ -1,9 +1,11 @@
 # C4 — Bộ kiểm độc lập và vòng tự sửa có giới hạn (V40)
 
-- **Trạng thái:** **khung xương đã thêm** (14/12/2026, nhánh `pc/c4-harness`). Chưa
-  chạy vòng sửa nào: chưa gọi model thật, chưa đo token/tiền, chưa build oracle
-  (máy Windows này không có `swiftc`, SDK iPhoneOS hay `ldid`). Phần nào đã kiểm
-  được tới đâu ghi ở §10.
+- **Trạng thái:** **đã ghép vào `main` và đã chạy thật trên máy điện thoại**
+  (14/12/2026). Bộ đo biên dịch **nguồn thật** và chạy cả hai oracle: 15/15 ca
+  xanh, 15/15 ca đỏ được ở lượt mutation — xem §10. Vẫn **chưa** mở vòng sửa nào
+  có model thật (chưa đo token/tiền), và ba ca màn hình còn `runtime-pending`;
+  V40 giữ `blocked`. Khi ghép đã sửa tên gói viết sai trong chỉ mục
+  (`ApelinkAgent`/`ApelinkKit` → `ApelinAgent`/`ApelinKit`).
 - **Chặng:** C4 trong lộ trình “Apelin IDE AI” —
   [APELIN_IDE_ROADMAP.md](../APELIN_IDE_ROADMAP.md) §9, mục **V40**.
 - **Phụ thuộc:** C2 (I20/I21 đã xong) và C3 (K30 `audit-needed`, K31 `blocked`).
@@ -281,59 +283,38 @@ cho qua) · `regression ở chức năng cạnh` (⇒ nhóm `recovery` là sàn)
 - **Chưa hứa** B08 đỏ-trước/xanh-sau, chưa hứa ngưỡng %/thời gian nào: chưa có
   vòng nào chạy.
 
-## 10. Phần chưa kiểm được trong lượt này
+## 10. Đã kiểm trên máy điện thoại (14/12/2026)
 
-Lượt này làm trên **Windows**, nơi phiên làm việc **không chạy được `python3`
-lẫn `swiftc`** (mọi lệnh Python đều bị từ chối quyền trong phiên này). Vì vậy
-phần “đã kiểm” ở đây chỉ là **đọc và đối chiếu**, không có lần chạy nào.
+Bộ đo đã được ghép vào `main` và **chạy thật trên máy**, không chỉ đọc mã:
 
-**Đã kiểm được ngay tại đây (đọc mã, không build, không chạy)**
+- `python3 -m py_compile Scripts/ide-c4-harness.py` — xanh.
+- `--mode plan --writer w1 --verifier v1` — thoát 0, in đủ 15 mã ca của hai nhóm
+  và 3 ca `runtime`; dấu vân tay `oracle_sha256` khớp, ngân sách trong trần.
+- `python3 Scripts/check-swift-syntax.py --path Tests/IDEC4` — quét 2 tệp, 263
+  nút cú pháp, xanh.
+- `bash Scripts/quick-check.sh --full` — 11 đạt / 0 lỗi / 1 bỏ qua.
+- `--mode dev --round 1 --writer w1 --verifier v1` — thoát 0, **kết luận green**:
+  `cases: pass 15`, `mutation: red-as-required 15`. Nghĩa là bộ đo **biên dịch
+  nguồn thật** (`FileBackups.swift`, `DiagnosticItem.swift`, `FrameSource.swift`
+  và lát `Project.swift`), ký bằng `ldid`, chạy cả hai oracle, mọi ca xanh, và
+  **mỗi ca đều đỏ được** khi bị đảo (mutation) — nên ca không rỗng.
+  Bằng chứng: `Attachments/IDE-C4/c4-dev-1-<ns>/result.json`.
 
-- Đọc mã nguồn thật mà oracle biên dịch — `FileBackups.swift`,
-  `DiagnosticItem.swift`, `FrameSource.swift`, và hai khai báo
-  `DiagnosticSeverity`/`ProjectDiagnostic` trong `Project.swift` — để chắc tên
-  hàm, nhãn tham số và kiểu mà oracle gọi là đúng chứ không phải phỏng đoán:
-  `FileBackups.save(_:path:at:)`, `newest(of:)`, `find(named:for:)`,
-  `copies(of:)`, `readManifest()`, `parts(_:)`, `hash(_:)`, `maxBytes`,
-  `manifestName`; `DiagnosticItem.staleness(currentRevision:)`,
-  `projectRelativePath`, `canOpen`; `FrameSource.projectRelativePath(for:)`,
-  `relativePath(insideProject:projectRoot:)`.
-- Chỉ mục `Tests/IDEC4/cases.json` đọc được bằng `ConvertFrom-Json` (JSON hợp
-  lệ): `harness`, `version` 1, `frozen_at`, hai nhóm, và 15 mã ca khớp đúng tên
-  ca mà hai oracle gọi.
-- Dấu vân tay `oracle_sha256` trong chỉ mục khớp **đúng** tệp oracle đã viết
-  (`Get-FileHash -Algorithm SHA256`), và cả hai tệp chỉ có ký tự xuống dòng
-  LF — nên con số trên máy Windows này và trên điện thoại là cùng một số.
-- Chỉ có **năm tệp mới** được thêm; không tệp nào đang có bị sửa (xem danh sách
-  tệp trong kết quả bàn giao).
+Khi ghép đã sửa một lỗi thật của bản nháp: chỉ mục `cases.json` viết tên gói
+thành `ApelinkAgent`/`ApelinkKit` (chữ “k” thừa) ở ba chỗ — `compile.sources`,
+`writer_scope` và `model_slice.file` — khiến bộ đo đọc nguồn không thấy tệp; đã
+sửa về `ApelinAgent`/`ApelinKit`/`ApelinProtocol`, sau đó lượt `dev` mới xanh.
 
-**Chưa kiểm được ở đây, và vì sao (đừng đọc thành đã đạt)**
+**Vẫn chưa kiểm, và cách kiểm (đừng đọc thành đã đạt)**
 
-- **Chưa chạy `python3 -m py_compile`** trên `Scripts/ide-c4-harness.py`: phiên
-  này không được phép gọi Python. Mã đã được đọc lại từng nhánh, nhưng **một lỗi
-  cú pháp hay một lỗi thời gian chạy vẫn có thể còn**.
-- **Chưa chạy `--mode plan`**, nên chưa có bằng chứng bộ đo đọc được chỉ mục và
-  in kế hoạch đúng.
-- **Chưa chạy `Scripts/check-swift-syntax.py`** trên hai tệp oracle mới (cổng ấy
-  cũng là Python), và chưa chạy `bash Scripts/quick-check.sh`.
-- **Chưa biên dịch** bất cứ tệp Swift nào: máy này không có `swiftc`, SDK
-  iPhoneOS hay `ldid`.
-
-**Máy điện thoại phải kiểm (chưa có bằng chứng nào)**
-
-1. `python3 -m py_compile Scripts/ide-c4-harness.py`, rồi `--mode plan` — phải
-   in kế hoạch với 15 mã ca và thoát 0. Đây là điều kiện đầu tiên để coi bộ đo
-   là **chạy được**.
-2. `python3 Scripts/check-swift-syntax.py --path .` và
-   `bash Scripts/quick-check.sh --full` — hai tệp oracle mới phải qua cổng cú
-   pháp của kho.
-3. Biên dịch và chạy thật hai oracle: `--mode dev`, cả lượt thường (mọi ca phải
-   xanh) lẫn lượt mutation (mỗi ca phải đỏ được). Nếu một nhóm đỏ ở bước biên
-   dịch, bộ đo xếp loại `infra` — đọc `stderr` trong `result.json`, đừng sửa
-   oracle cho vừa.
-4. Ba ca màn hình ở §5 (mục chẩn đoán cũ, nhảy đúng dòng, khung crash không
-   khớp dSYM) — cần `make device-test` và cây giao diện.
-5. Chốt trần `tokens`/`cost` trước khi mở vòng có model thật; tới lúc đó
-   `--with-model` phải **bị từ chối**.
-6. Sau `make format`, chạy lại `--freeze` nếu swiftformat đụng vào hai tệp
-   oracle (dấu vân tay đổi là chuyện đúng, không phải lỗi).
+1. **Ba ca `runtime` ở §5** (mục chẩn đoán cũ đánh dấu khi tải, chẩn đoán mới mở
+   đúng dòng, báo cáo không khớp dSYM thì nói rõ) — cần `make device-test` và cây
+   giao diện; hiện `runtime-pending`.
+2. **`--mode final`** hiện **bị từ chối** vì chưa có ca `holdout` (`holdout-missing`)
+   — đúng thiết kế: kiểm độc lập cuối cần ca chưa dùng. Muốn chạy `final` thật
+   thì phải thêm ca `kind: "holdout"` chưa lộ và `--freeze` lại.
+3. **`--with-model`** hiện **bị từ chối** vì `tokens`/`cost` còn `null` — đúng
+   thiết kế; chốt trần token/tiền trước khi mở vòng có model thật.
+4. **B08 đỏ-trước/xanh-sau** giữa các vòng chưa có số: lượt `dev` này là vòng đầu,
+   nên `carried` = 0. Cần một vòng thứ hai trên một bản vá thật để thấy một ca đỏ
+   ở vòng 1 rồi xanh ở vòng 2.
