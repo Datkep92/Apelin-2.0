@@ -319,11 +319,16 @@ struct MemoryTests {
         // An empty list takes them away, and what is not pinned says nothing.
         snapshot = try tools.save(["revision": .string(snapshot.revision), "id": .string(record.id), "title": "Entry point", "body": "main starts the app.", "sources": .array([])])
         #expect(snapshot.records.first?.sources == nil)
+        // A source naming a file is pinned to what the file holds now, so a
+        // save through the tool can never leave one unpinned: `unpinned` is
+        // the answer for a record written elsewhere without a fingerprint
+        // (`MemorySourceTests` reads the state itself; the last block here
+        // reads the tool's own answer for one).
         snapshot = try tools.save([
             "revision": .string(snapshot.revision), "id": .string(record.id), "title": "Entry point", "body": "Started by main.",
             "sources": .array([.object(["path": "Sources/One.swift"])]),
         ])
-        #expect(try tools.view().records.first?.sources?.map(\.state) == [.unpinned])
+        #expect(try tools.view().records.first?.sources?.map(\.state) == [.current])
 
         // A path outside the project cannot be pinned, and a file that is not
         // there is refused rather than stored as a pin that proves nothing.
@@ -350,5 +355,19 @@ struct MemoryTests {
                 "sources": .array([.object(["path": "Sources/One.swift"])]),
             ])
         }
+
+        // A record written without a fingerprint — what a record older than
+        // pinning, or one edited by hand, holds — reads through the tool as
+        // `unpinned`: nothing was pinned, so nothing is claimed either way.
+        _ = try store.save(
+            MemoryRecord(
+                title: "Loose end",
+                body: "Names a file without pinning it.",
+                sources: [MemorySource(path: "Sources/One.swift")],
+            ),
+            revision: store.read().revision,
+        )
+        let loose = try #require(tools.view().records.first { $0.title == "Loose end" })
+        #expect(loose.sources?.map(\.state) == [.unpinned])
     }
 }

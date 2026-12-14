@@ -352,7 +352,10 @@ struct PromptCacheTests {
     func `a change a dropped message carried is told again, and a compaction takes the prompt afresh`() async throws {
         let home = try TemporaryHome()
         defer { home.remove() }
-        let provider = await registerFauxProvider()
+        // A window wide enough that kwwk's own compaction cannot fire inside
+        // this scripted conversation: this test is about the one the app asks
+        // for (SpaciousFauxProvider.swift).
+        let provider = await registerSpaciousFauxProvider()
         defer { provider.unregister() }
         let requests = Requests()
         let store = MemoryStore(root: home.dataRoot.url)

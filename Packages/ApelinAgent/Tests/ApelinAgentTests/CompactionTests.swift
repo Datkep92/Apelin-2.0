@@ -11,7 +11,10 @@ struct CompactionTests {
     func `a long conversation is compacted, saved, and the next message runs on the summary`() async throws {
         let home = try TemporaryHome()
         defer { home.remove() }
-        let faux = await registerFauxProvider()
+        // A window wide enough that kwwk's own compaction cannot fire inside
+        // this scripted conversation: this test is about the one the app asks
+        // for (SpaciousFauxProvider.swift).
+        let faux = await registerSpaciousFauxProvider()
         defer { faux.unregister() }
         // three replies of about 10k tokens each: more than the 20k kwwk keeps as they are
         let long = String(repeating: "The build log says the hook loaded. ", count: 1200)
