@@ -11,6 +11,24 @@ public struct SkillFolder {
     public static let maximumBytes = 32 << 20
     public static let maximumEntries = 2000
 
+    /// The small marker a learned skill carries in its own folder: what the
+    /// agent learned from, in a line, and when it was written. Settings ▸
+    /// Skills reads it to label a skill the agent proposed and the user
+    /// approved, without a new command between the app and the agent.
+    // FORK-PERSONALISATION: IDE C7c — dấu vết kỹ năng do agent học (owner, 2026-12-15)
+    public struct Learned: Codable, Equatable, Sendable {
+        public var from: String
+        public var at: Date
+
+        public init(from: String, at: Date) {
+            self.from = from
+            self.at = at
+        }
+    }
+
+    public static let learnedFileName = "learned.json"
+    private static let maximumMarkerBytes = 4096
+
     public enum Failure: Error, Equatable {
         /// Neither a folder with a `SKILL.md` at its top nor a Markdown
         /// file a folder can be named for.
@@ -119,6 +137,55 @@ public struct SkillFolder {
             throw Failure.invalidLocation
         }
         try FileManager.default.removeItem(at: target)
+    }
+
+    // MARK: - Learned marker
+
+    /// The learned-skill marker at `location`, when the skill has one. No
+    /// marker, a broken one, or one that cannot be read is simply no marker:
+    /// the list shows the skill as it always did.
+    // FORK-PERSONALISATION: IDE C7c — dấu vết kỹ năng do agent học (owner, 2026-12-15)
+    public func learned(at location: String) -> Learned? {
+        guard let folder = try? resolved(location), Self.isDirectory(folder) else { return nil }
+        let file = folder.appendingPathComponent(Self.learnedFileName)
+        guard let data = try? Data(contentsOf: file), data.count <= Self.maximumMarkerBytes else { return nil }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try? decoder.decode(Learned.self, from: data)
+    }
+
+    /// Writes a learned-skill marker at `location`. An existing marker is kept:
+    /// `from` and `at` say when the skill was first learned, not when a later
+    /// version of it was saved. Nothing is written through a link out of the
+    /// folder, or over a place that is not a skill folder.
+    // FORK-PERSONALISATION: IDE C7c — dấu vết kỹ năng do agent học (owner, 2026-12-15)
+    public func markLearned(at location: String, from: String, at date: Date = Date()) throws {
+        let folder = try resolved(location)
+        guard Self.isDirectory(folder) else { throw Failure.notASkill }
+        let file = folder.appendingPathComponent(Self.learnedFileName)
+        guard !Self.exists(file) else { return }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        let data = try encoder.encode(Learned(from: from, at: date))
+        guard data.count <= Self.maximumMarkerBytes else { throw Failure.tooLarge }
+        try data.write(to: file, options: .withoutOverwriting)
+    }
+
+    /// A place inside the folder: every part is a plain name, and no part
+    /// resolves through a link to outside it.
+    private func resolved(_ location: String) throws -> URL {
+        let parts = location.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        guard !parts.isEmpty, parts.allSatisfy({ (try? Self.checked($0)) != nil }) else {
+            throw Failure.invalidLocation
+        }
+        let target = parts.reduce(root) { $0.appendingPathComponent($1) }
+        let folder = root.resolvingSymlinksInPath().path
+        let parent = target.deletingLastPathComponent().resolvingSymlinksInPath().path
+        guard parent == folder || parent.hasPrefix(folder + "/") else {
+            throw Failure.invalidLocation
+        }
+        return target
     }
 
     // MARK: - Copying

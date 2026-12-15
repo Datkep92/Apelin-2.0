@@ -12,6 +12,7 @@
 // later slice and call into this ledger.
 
 import CryptoKit
+import struct ApelinCore.SkillFolder
 import Foundation
 
 // MARK: - Proposal
@@ -52,6 +53,16 @@ struct SkillLearningProposal: Codable, Equatable {
     static func hash(of text: String) -> String {
         let digest = SHA256.hash(data: Data(text.utf8))
         return "sha256:" + digest.map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// The short line a learned skill's marker records: the work that prompted
+    /// it, as the evidence the user approved with the proposal.
+    // FORK-PERSONALISATION: IDE C7c — dấu vết kỹ năng do agent học (owner, 2026-12-15)
+    var learnedFrom: String {
+        let tasks = evidence.map(\.task)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        return String((tasks.first ?? whenToUse).prefix(160))
     }
 
     /// Everything that stops this proposal from being offered at all. The
@@ -634,6 +645,10 @@ struct SkillLearningStore {
 
     var fileURL: URL { directory.appendingPathComponent(Self.fileName) }
 
+    /// The skills folder beside the ledger, where an approved proposal's
+    /// `SKILL.md` and its learned marker live.
+    var skillsDirectory: URL { directory.appendingPathComponent("skills", isDirectory: true) }
+
     func read() throws -> SkillLearningLedger {
         guard FileManager.default.fileExists(atPath: fileURL.path) else {
             return SkillLearningLedger()
@@ -680,6 +695,24 @@ struct SkillLearningStore {
             _ = try FileManager.default.replaceItemAt(fileURL, withItemAt: temporary)
         } else {
             try FileManager.default.moveItem(at: temporary, to: fileURL)
+        }
+        writeLearnedMarkers(for: ledger)
+    }
+
+    /// Gives every approved proposal a marker in its skill folder, so
+    /// Settings ▸ Skills can say the agent learned it. This rides the ledger
+    /// write the approval already makes: no new command between the app and
+    /// the agent, and no change to the proposal tool. A marker that cannot be
+    /// written only leaves that skill unlabelled; it never fails the approval.
+    // FORK-PERSONALISATION: IDE C7c — dấu vết kỹ năng do agent học (owner, 2026-12-15)
+    private func writeLearnedMarkers(for ledger: SkillLearningLedger) {
+        let folder = SkillFolder(root: skillsDirectory)
+        for entry in ledger.entries where entry.state == .approved {
+            try? folder.markLearned(
+                at: entry.proposal.name,
+                from: entry.proposal.learnedFrom,
+                at: entry.approvedAt ?? Date(),
+            )
         }
     }
 }

@@ -17331,6 +17331,7 @@
     "Not answering": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Not answering"}},"vi":{"stringUnit":{"state":"translated","value":"Không trả lời"}}}},
     "iOS only": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"iOS only"}},"vi":{"stringUnit":{"state":"translated","value":"Chỉ iOS"}}}},
     "Unable to Save Skill": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Unable to Save Skill"}},"vi":{"stringUnit":{"state":"translated","value":"Không lưu được kỹ năng"}}}},
+    "Learned by Agent": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Learned by Agent"}},"vi":{"stringUnit":{"state":"translated","value":"Do agent học"}}}},
     "Add Server": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Add Server"}},"vi":{"stringUnit":{"state":"translated","value":"Thêm máy chủ"}}}},
     "Address": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Address"}},"vi":{"stringUnit":{"state":"translated","value":"Địa chỉ"}}}},
     "Arguments": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Arguments"}},"vi":{"stringUnit":{"state":"translated","value":"Đối số"}}}},

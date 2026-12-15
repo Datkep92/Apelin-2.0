@@ -140,10 +140,16 @@ final class SkillsController: TableController {
             // A device-only skill says so, so the list shows why a web
             // project never sees it.
             // FORK-PERSONALISATION: Settings ▸ Skills labels a device-only skill (owner, 2026-12-09)
-            content.secondaryText = skill.audience == SkillAudience.applePlatform.rawValue
+            var secondary = skill.audience == SkillAudience.applePlatform.rawValue
                 ? skill.description + " · " + String(localized: "iOS only")
                 : skill.description
-            content.secondaryTextProperties.numberOfLines = 2
+            // FORK-PERSONALISATION: IDE C7c — dấu vết kỹ năng do agent học (owner, 2026-12-15)
+            let learned = skill.location.flatMap { folder.learned(at: $0) }
+            if let learned {
+                secondary += "\n" + String(localized: "Learned by Agent") + " · " + learned.from
+            }
+            content.secondaryText = secondary
+            content.secondaryTextProperties.numberOfLines = learned == nil ? 2 : 3
             // The switch is the accessory; the row still opens the text.
             // FORK-PERSONALISATION: a skill can be switched off in Settings ▸ Skills (owner, 2026-12-09)
             let toggle = UISwitch()
