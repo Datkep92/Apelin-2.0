@@ -34,6 +34,13 @@ enum ApprovalCardText {
             result.append(Section(title: change.counts, text: change.diff, isDiff: true))
             return result
         }
+        // A skill a chat proposes to keep from work it met: the whole proposal
+        // under its own headings, never as the call's arguments.
+        // FORK-PERSONALISATION: IDE C7b — thẻ duyệt đề nghị kỹ năng (owner, 2026-12-15)
+        if let proposal = skillProposal(payload) {
+            result += sections(for: proposal)
+            return result
+        }
         if let diff = payload?["detail"]?["descriptionChanged"]?["diff"]?.stringValue, !diff.isEmpty {
             result.append(Section(text: diff, isCode: true))
         }
@@ -47,6 +54,70 @@ enum ApprovalCardText {
             }
         }
         return result
+    }
+
+    /// FORK-PERSONALISATION: IDE C7b — thẻ duyệt đề nghị kỹ năng (owner, 2026-12-15)
+    /// A skill a chat proposes to keep from work it met, as
+    /// `apelin_skill_propose` sends it: its name and when to use it, the whole
+    /// `SKILL.md` it would save, the evidence, the checks and the way to
+    /// switch it off. Nil for any other request.
+    static func skillProposal(_ payload: JSONValue?) -> SkillProposal? {
+        guard let detail = payload?["detail"]?["skillProposal"],
+              let proposal = try? detail.decode(SkillProposal.self),
+              !proposal.name.isEmpty
+        else { return nil }
+        return proposal
+    }
+
+    /// The proposal's sections: one heading per thing the user is judging.
+    static func sections(for proposal: SkillProposal) -> [Section] {
+        var sections = [Section(text: proposal.whenToUse.isEmpty ? proposal.name : "\(proposal.name)\n\(proposal.whenToUse)")]
+        let evidence = proposal.evidence.compactMap(\.line)
+        if !evidence.isEmpty {
+            sections.append(Section(title: String(localized: "Evidence"), text: evidence.joined(separator: "\n")))
+        }
+        if !proposal.checks.isEmpty {
+            sections.append(Section(title: String(localized: "Checks"), text: proposal.checks.joined(separator: "\n")))
+        }
+        if !proposal.offSwitch.isEmpty {
+            sections.append(Section(title: String(localized: "Off Switch"), text: proposal.offSwitch))
+        }
+        if !proposal.text.isEmpty {
+            sections.append(Section(title: "SKILL.md", text: proposal.text, isCode: true))
+        }
+        return sections
+    }
+
+    /// A proposal as the session sends it on a `skillProposal` card.
+    struct SkillProposal: Decodable {
+        struct Evidence: Decodable {
+            var task: String
+            var occurrences: Int?
+            var caseIDs: [String]?
+            var note: String?
+
+            /// One line for the card: the task, how often it was met, the
+            /// cases that record it and any note.
+            var line: String? {
+                let task = task.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !task.isEmpty else { return nil }
+                var line = (occurrences ?? 1) > 1 ? "\(task) — \(occurrences ?? 1)×" : task
+                if let caseIDs, !caseIDs.isEmpty {
+                    line += " (" + String(localized: "Cases") + ": " + caseIDs.joined(separator: ", ") + ")"
+                }
+                if let note, !note.isEmpty {
+                    line += " — " + note
+                }
+                return line
+            }
+        }
+
+        var name: String
+        var whenToUse: String
+        var evidence: [Evidence]
+        var checks: [String]
+        var offSwitch: String
+        var text: String
     }
 
     /// Whether an `approvalRequested` is for a command that runs as root: the
