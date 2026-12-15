@@ -36,7 +36,11 @@ final class FileWriteBudget: @unchecked Sendable {
 
     var callsUsed: Int { budget.callsUsed }
     var callLimit: Int { budget.callLimit }
-    var isExhausted: Bool { budget.isExhausted }
+    /// The write tools spend calls and time only, never retries, so the
+    /// answer is the same refusal a write would get now. WorkBudget
+    /// counts a retry limit of zero as exhausted, which the write tools
+    /// never reach.
+    var isExhausted: Bool { refusal() != nil }
 
     /// The refusal a write would get now, in the same dimension order
     /// `WorkBudget.spendCall()` uses, without spending the call.
