@@ -16,6 +16,14 @@ struct RemoteJobEntry: Codable, Equatable, Sendable {
         /// The connection dropped. What the far end did meanwhile is not
         /// known and must never be read as a success.
         case unknown
+
+        /// Reads a phase written by another build. A word this build does not
+        /// know is `unknown` — something happened that is not understood here,
+        /// and that is never read as finished or as a success.
+        init(from decoder: Decoder) throws {
+            let raw = try decoder.singleValueContainer().decode(String.self)
+            self = Self(rawValue: raw) ?? .unknown
+        }
     }
 
     /// The id the far end gave the job.
