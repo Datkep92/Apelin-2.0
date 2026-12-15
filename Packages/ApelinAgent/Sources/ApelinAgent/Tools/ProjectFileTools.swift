@@ -2,6 +2,56 @@ import CryptoKit
 import Foundation
 import KWWKAI
 
+// FORK-PERSONALISATION: IDE C5h — ngan sach va kiem chung ngay trong cong cu sua tep (owner, 2026-12-15)
+
+/// Why a write was refused before it touched a file. The wording is short and
+/// says plainly that the budget is spent, so a caller can tell a budget stop
+/// from the tool's other refusals without guessing.
+struct FileWriteBudgetExhaustedError: Error, LocalizedError {
+    let refusal: WorkBudgetRefusal
+    var errorDescription: String? {
+        switch refusal {
+        case .callsExhausted: return "budget exhausted: no calls left; nothing was written"
+        case .timeExhausted: return "budget exhausted: the time allowance is used up; nothing was written"
+        case .retriesExhausted: return "budget exhausted: no retries left; nothing was written"
+        }
+    }
+}
+
+/// The shared call budget the write tools spend. A struct write method cannot
+/// hand a spent `WorkBudget` back to its caller, so this is a small reference:
+/// the caller keeps it and sees `callsUsed` grow after each successful write.
+/// `WorkBudget` stays the pure value that decides every answer.
+final class FileWriteBudget: @unchecked Sendable {
+    private var budget: WorkBudget
+
+    init(_ budget: WorkBudget) {
+        self.budget = budget
+    }
+
+    /// A plain call allowance, the only dimension the write tools spend.
+    convenience init(callLimit: Int) {
+        self.init(WorkBudget(callLimit: callLimit, retryLimit: 0, secondLimit: Int.max))
+    }
+
+    var callsUsed: Int { budget.callsUsed }
+    var callLimit: Int { budget.callLimit }
+    var isExhausted: Bool { budget.isExhausted }
+
+    /// The refusal a write would get now, in the same dimension order
+    /// `WorkBudget.spendCall()` uses, without spending the call.
+    func refusal() -> WorkBudgetRefusal? {
+        guard budget.callsUsed < budget.callLimit else { return .callsExhausted }
+        guard budget.secondsElapsed < budget.secondLimit else { return .timeExhausted }
+        return nil
+    }
+
+    @discardableResult
+    func spendCall() -> WorkBudgetSpendResult {
+        budget.spendCall()
+    }
+}
+
 /// The file tools, implemented here against the project root as mobile.
 /// Every path goes through `ScopedRoot`; nothing leaves the project. The
 /// reads also run against a read-only root outside it (`ReadOnlyRoots`).
@@ -14,6 +64,11 @@ struct ProjectFileTools: Sendable {
     /// Required for replacement/edit/revert: nil allows reads and new-file creation only.
     /// Failure to retain a recovery copy refuses a replacement before mutation.
     var backups: FileBackups?
+    /// FORK-PERSONALISATION: IDE C5h — ngan sach va kiem chung ngay trong cong cu sua tep (owner, 2026-12-15)
+    /// The shared budget the write tools ask before writing and spend on a
+    /// successful write. Nil leaves every other caller's behaviour as it was:
+    /// only a caller that supplies a meter is bounded.
+    var writeBudget: FileWriteBudget?
 
     /// As much of a file as one reply shows. It bounds the reply, not the
     /// file: a larger one is read a piece at a time and the window asked for
@@ -35,6 +90,7 @@ struct ProjectFileTools: Sendable {
     // MARK: - Writes
 
     func writeFile(_ arguments: JSONValue) throws -> String {
+        try askBudget()
         let path = try arguments.requireString("path")
         let content = try arguments.requireString("content")
         let target = try root.resolveForWrite(path)
@@ -49,13 +105,16 @@ struct ProjectFileTools: Sendable {
         // FORK-PERSONALISATION: publish over the bytes that were read, not over
         // whatever is there by then (Datkep92, 2026-12-13).
         try target.commit(Data(content.utf8), replacing: existing ? before : nil)
+        spendBudget()
         let change = LineDiff.counts(old: before.map { String(decoding: $0, as: UTF8.self) } ?? "", new: content)
         let written = Data(content.utf8)
         return "\(target.exists ? "Replaced" : "Created") \(relative) (\(written.count) bytes, \(change))"
             + " sha256 \(Self.digest(written))\(backup)"
+            + verificationLine(for: relative)
     }
 
     func createFile(_ arguments: JSONValue) throws -> String {
+        try askBudget()
         let path = try arguments.requireString("path")
         let content = try arguments.requireString("content")
         let target = try root.resolveForWrite(path)
@@ -63,12 +122,16 @@ struct ProjectFileTools: Sendable {
             throw PathPolicyError.alreadyExists(path)
         }
         try target.commit(Data(content.utf8), exclusive: true)
+        spendBudget()
         let written = Data(content.utf8)
-        return "Created \(root.relative(target.finalPath)) (\(written.count) bytes, \(LineDiff.counts(old: "", new: content)))"
+        let relative = root.relative(target.finalPath)
+        return "Created \(relative) (\(written.count) bytes, \(LineDiff.counts(old: "", new: content)))"
             + " sha256 \(Self.digest(written))"
+            + verificationLine(for: relative)
     }
 
     func patchFile(_ arguments: JSONValue) throws -> String {
+        try askBudget()
         let path = try arguments.requireString("path")
         let oldText = try arguments.requireString("old_text")
         let newText = try arguments.requireString("new_text")
@@ -103,11 +166,13 @@ struct ProjectFileTools: Sendable {
         // FORK-PERSONALISATION: publish over the bytes the patch was made from
         // (Datkep92, 2026-12-13).
         try target.commit(Data(updated.utf8), replacing: originalBytes)
+        spendBudget()
         let diff = LineDiff.unified(old: original, new: updated, path: relative)
         let change = LineDiff.counts(old: original, new: updated)
         let written = Data(updated.utf8)
         return "Patched \(relative) (\(replaceAll ? occurrences : 1) replacement\(replaceAll && occurrences > 1 ? "s" : ""), \(change))"
             + " sha256 \(Self.digest(written))\(backup)\n\(diff)"
+            + verificationLine(for: relative)
     }
 
     /// FORK-PERSONALISATION: the change a file write would make, read before
@@ -267,6 +332,34 @@ struct ProjectFileTools: Sendable {
     }
 
     // MARK: - Writes: checks
+
+    /// FORK-PERSONALISATION: IDE C5h — ngan sach va kiem chung ngay trong cong cu sua tep (owner, 2026-12-15)
+
+    /// Asks the budget before a write. A refusal names the spent dimension and
+    /// touches nothing: no path is resolved, no backup kept, no file changed.
+    private func askBudget() throws {
+        guard let writeBudget, let refusal = writeBudget.refusal() else { return }
+        throw FileWriteBudgetExhaustedError(refusal: refusal)
+    }
+
+    /// One successful write spends one call, and only then.
+    private func spendBudget() {
+        writeBudget?.spendCall()
+    }
+
+    /// The one verification line a write returns with its result. It is the
+    /// existing `ChangeVerification` deciding from the file just written: a
+    /// single file edit names no commit, CI run or version, so the honest
+    /// conclusion is `insufficientEvidence` with those named as the reason.
+    private func verificationLine(for path: String) -> String {
+        let result = ChangeVerification.verify(
+            files: [path],
+            evidence: ChangeEvidence(),
+            checksPassed: true,
+        )
+        let reason = result.reasons.isEmpty ? "no reasons given" : result.reasons.joined(separator: "; ")
+        return "\nVerification: \(result.conclusion.rawValue) — \(reason)"
+    }
 
     /// Refuses a write or a revert whose `expected_sha256` is not the file's
     /// content: the model read a revision that has changed since, and writing
