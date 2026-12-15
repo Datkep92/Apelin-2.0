@@ -60,9 +60,9 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
                 primaryAction: UIAction { [weak self] _ in self?.addCustomModel() },
             )
             add.accessibilityLabel = String(localized: "Add Custom Model")
-            navigationItem.rightBarButtonItems = [save, useSelectedButton, add]
+            navigationItem.rightBarButtonItems = [save, useSelectedButton, checkSelectedButton, add]
         } else {
-            navigationItem.rightBarButtonItems = [save, useSelectedButton]
+            navigationItem.rightBarButtonItems = [save, useSelectedButton, checkSelectedButton]
         }
         navigationItem.leftBarButtonItem = selectAllButton
         search.searchResultsUpdater = self
@@ -73,6 +73,22 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
         definesPresentationContext = true
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "model")
         updateRows()
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(modelHealthDidUpdate(_:)),
+            name: .modelHealthDidUpdate,
+            object: nil,
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(modelHealthCheckDidFinish(_:)),
+            name: .modelHealthCheckDidFinish,
+            object: nil,
+        )
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
     }
 
     private struct ModelRow: Equatable {
@@ -129,6 +145,7 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
                 UIAction(title: model) { [weak self] _ in self?.useSelectedModel(model) }
             },
         )
+        checkSelectedButton.isEnabled = !choices.isEmpty
     }
 
     /// Selects every shown model.
@@ -142,6 +159,16 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
         for model in shown { selected.remove(model) }
         updateRows()
     }
+
+    private lazy var checkSelectedButton: UIBarButtonItem = {
+        let button = UIBarButtonItem(
+            title: String(localized: "Check Selected"),
+            primaryAction: UIAction { [weak self] _ in self?.checkSelected() },
+        )
+        button.accessibilityLabel = String(localized: "Check Selected Models")
+        button.isEnabled = false
+        return button
+    }()
 
     private var usesAPIKey: Bool {
         account.isAPIKeyAccount
@@ -217,6 +244,18 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
         }
     }
 
+    /// Repaint the test buttons when a probe result lands. The data source
+    /// reads `ModelHealth` for each row, so a reload draws the new verdict.
+    @objc private func modelHealthDidUpdate(_ notification: Notification) {
+        tableView.reloadData()
+    }
+
+    /// Repaint the whole list when a "Check Selected" run finishes, so the
+    /// "Check" button and every test button show their final verdict.
+    @objc private func modelHealthCheckDidFinish(_ notification: Notification) {
+        tableView.reloadData()
+    }
+
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
         guard !saving, let model = dataSource.itemIdentifier(for: indexPath) else { return }
@@ -266,6 +305,37 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
         guard selected.contains(model) else { return }
         useModel(model)
         EnabledModels.save(selected, custom: custom, hidden: hidden, for: account)
+    }
+
+    /// Probes every selected model with this configuration's saved key, one
+    /// after another, so the reader sees which of the models they turned on
+    /// actually answer. Only the models of this account are probed, and the
+    /// results are shared with the chat's model picker.
+    private func checkSelected() {
+        guard !selected.isEmpty, account.baseURL != nil else { return }
+        checkSelectedButton.isEnabled = false
+        let models = Array(selected)
+        ModelHealth.shared.runHealthCheck(
+            accounts: [account],
+            models: models,
+            onProgress: { _, _, _ in },
+            completion: { [weak self] in
+                guard let self else { return }
+                checkSelectedButton.isEnabled = !self.selected.isEmpty
+                let failed = models.compactMap { model in
+                    let key = ModelProbe.retryKey(account: self.account, model: model)
+                    return ModelHealth.shared.state(for: key) == .unhealthy ? model : nil
+                }
+                if failed.isEmpty {
+                    self.presentNotice(title: "Check Complete", message: "Every selected model answered.")
+                } else {
+                    self.presentNotice(
+                        title: "Check Complete",
+                        message: failed.joined(separator: ", ") + " did not answer. Check the key, endpoint and model ID."
+                    )
+                }
+            },
+        )
     }
 
     override func tableView(
