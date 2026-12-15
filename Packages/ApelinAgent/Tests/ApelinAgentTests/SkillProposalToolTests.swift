@@ -27,9 +27,9 @@ struct SkillProposalToolTests {
         checks: [String] = ["Every bullet names the symptom the user met."],
     ) -> JSONValue {
         [
-            "name": name,
+            "name": .string(name),
             "whenToUse": "Use when writing a release's notes from a phone.",
-            "instructions": instructions,
+            "instructions": .string(instructions),
             "evidence": .array(evidence),
             "checks": .array(checks.map { .string($0) }),
             "offSwitch": "Switch it off in Settings ▸ Skills.",
