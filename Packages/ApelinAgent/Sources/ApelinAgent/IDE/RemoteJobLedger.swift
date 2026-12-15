@@ -4,7 +4,7 @@ import Foundation
 /// One job handed to another machine — the Windows companion today — kept
 /// with everything needed to say later which tree it was cut from and what it
 /// actually returned. Pure data: nothing here reads disk or a network.
-struct RemoteJobEntry: Equatable, Sendable {
+struct RemoteJobEntry: Codable, Equatable, Sendable {
     /// Where a job has got to, as far as this machine has been told.
     enum Phase: String, Codable, Sendable, CaseIterable {
         /// Handed over; the far end has not said it started.

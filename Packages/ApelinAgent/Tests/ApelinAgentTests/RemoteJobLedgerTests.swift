@@ -1,5 +1,6 @@
 // FORK-PERSONALISATION: IDE C6a — bài kiểm sổ việc từ xa (owner, 2026-12-15)
 @testable import ApelinAgent
+import Foundation
 import Testing
 
 @Suite("Remote job ledger")
