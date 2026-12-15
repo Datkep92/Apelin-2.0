@@ -48,12 +48,12 @@ enum ModelChoice: Equatable, Sendable {
     /// is deterministic and always a model from the input list.
     static func choose(_ candidates: [ModelCandidate]) -> ModelChoice {
         guard !candidates.isEmpty else {
-            return .notChosen(.emptyList, reason: .noCandidates)
+            return .notChosen(refusal: .emptyList, reason: .noCandidates)
         }
 
         let eligible = candidates.filter { $0.consecutiveFailures < failureThreshold }
         guard !eligible.isEmpty else {
-            return .notChosen(.allEliminated, reason: .failuresAtOrAboveThreshold)
+            return .notChosen(refusal: .allEliminated, reason: .failuresAtOrAboveThreshold)
         }
 
         func isBetter(_ a: ModelCandidate, than b: ModelCandidate) -> Bool {
