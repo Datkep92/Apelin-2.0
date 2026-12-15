@@ -10,10 +10,8 @@
 // **switched off**: nothing offers it to a chat until the user turns it on in
 // Settings ▸ Skills. A declined call writes nothing at all.
 
-import ApelinCore
 import ApelinProtocol
 import Foundation
-import KWWKAgent
 import KWWKAI
 
 /// apelin_skill_propose: the skill a session wants to keep from work it met.
@@ -71,7 +69,7 @@ struct SkillProposalTool {
             throw ToolArgumentError(problem.description)
         }
         if let held = (try? store.read())?.entry(named: name) {
-            throw ToolArgumentError(held.state == .rejected
+            throw ToolArgumentError(held.state == SkillProposalState.rejected
                 ? SkillLearningRefusal.tombstoned(name).description
                 : SkillLearningRefusal.duplicate(name).description)
         }
