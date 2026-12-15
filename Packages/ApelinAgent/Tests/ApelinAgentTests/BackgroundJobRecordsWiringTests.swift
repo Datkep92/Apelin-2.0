@@ -63,12 +63,24 @@ struct BackgroundJobRecordsWiringTests {
     func `a job left running by a dead process is reported stopped, and written back`() async throws {
         let url = folder()
         let store = directory(url)
-        try store.save(BackgroundJobRecord(id: "bg9", status: .running, owner: "gone"))
+        try store.save(BackgroundJobRecord(id: "bg9", status: .running, owner: "session-2"))
         let jobs = BackgroundJobs(records: store, owner: "session-2")
         let stopped = await jobs.reconcileRecords()
         #expect(stopped.map(\.id) == ["bg9"])
         let written = try store.read(id: "bg9")
         #expect(written?.status == .stopped)
+    }
+
+    @Test
+    func `another session's running job is not this session's to call stopped`() async throws {
+        let url = folder()
+        let store = directory(url)
+        try store.save(BackgroundJobRecord(id: "bg7", status: .running, owner: "another-session"))
+        let jobs = BackgroundJobs(records: store, owner: "session-4")
+        let stopped = await jobs.reconcileRecords()
+        #expect(stopped.isEmpty)
+        let untouched = try store.read(id: "bg7")
+        #expect(untouched?.status == .running)
     }
 
     @Test

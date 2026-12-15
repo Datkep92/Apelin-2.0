@@ -172,7 +172,12 @@ actor BackgroundJobs {
     @discardableResult
     func reconcileRecords() -> [BackgroundJobRecord] {
         guard let records, let listed = try? records.list() else { return [] }
-        let outcome = BackgroundJobRecovery.reconcile(listed) { record in
+        // Only this session's own records: another live session's job is not
+        // this one's to call stopped.
+        let owned = listed.filter { record in
+            !owner.isEmpty && record.owner == owner
+        }
+        let outcome = BackgroundJobRecovery.reconcile(owned) { record in
             jobs[record.id]?.running == true
         }
         for record in outcome.stopped { try? records.save(record) }

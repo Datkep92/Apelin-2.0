@@ -222,6 +222,8 @@ public actor AgentSession {
                 owner: configuration.id,
             ),
         )
+        // FORK-PERSONALISATION: IDE C6 — doi soat viec con ghi "dang chay" tu lan truoc (owner, 2026-12-16)
+        _ = await runner.background.reconcileRecords()
         let mcp = await MCPBridge.connect(configuration.mcpServers, dataRoot: configuration.dataRoot)
         let mcpTools = mcp.tools
         let toolExtensions = ToolExtensionOffer.read(
