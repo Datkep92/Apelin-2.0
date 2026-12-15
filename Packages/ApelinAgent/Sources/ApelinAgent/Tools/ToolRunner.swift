@@ -54,7 +54,7 @@ actor ToolRunner {
     /// `code_run` with `background: true`), read back with
     /// `apelin_background_result`. It lives with the session's runner, so
     /// closing the session cancels what is still running.
-    let background = BackgroundJobs()
+    let background: BackgroundJobs
 
     /// A model change between runs also changes which saved sign-in the image
     /// tool sends with its request; it must not keep the previous one's key.
@@ -118,6 +118,8 @@ actor ToolRunner {
         hooks: ToolHooks = .none,
         // FORK-PERSONALISATION: công cụ điều khiển trang web trong chat (owner, 10/12/2026)
         webPanel: WebPageTool.Mailbox = .current,
+        // FORK-PERSONALISATION: IDE C6 — so viec nen ben vung (owner, 2026-12-16)
+        backgroundJobs: BackgroundJobs = BackgroundJobs(),
     ) {
         self.sessionID = sessionID
         self.project = project
@@ -142,6 +144,8 @@ actor ToolRunner {
         self.hooks = hooks
         // FORK-PERSONALISATION: công cụ điều khiển trang web trong chat (owner, 10/12/2026)
         self.webPanel = webPanel
+        // FORK-PERSONALISATION: IDE C6 — so viec nen ben vung (owner, 2026-12-16)
+        self.background = backgroundJobs
         toolExtensions = ToolExtensionSessions(backend: backend)
     }
 

@@ -1,0 +1,98 @@
+// FORK-PERSONALISATION: IDE C6 — viec nen ghi so xuong dia va doi soat sau khoi dong lai (owner, 2026-12-16)
+@testable import ApelinAgent
+import enum ApelinProtocol.AgentToolName
+import Foundation
+import KWWKAgent
+import KWWKAI
+import Testing
+
+@Suite("Background job records")
+struct BackgroundJobRecordsWiringTests {
+    private func folder() -> URL {
+        FileManager.default.temporaryDirectory
+            .appendingPathComponent("bg-records-\(UUID().uuidString)", isDirectory: true)
+    }
+
+    private func directory(_ url: URL) -> BackgroundJobDirectory {
+        BackgroundJobDirectory(directory: url)
+    }
+
+    @Test
+    func `a job that finishes leaves a record saying it is done`() async throws {
+        let url = folder()
+        let store = directory(url)
+        let jobs = BackgroundJobs(records: store, owner: "session-1")
+        let job = try await jobs.start(tool: .shellRun, label: "make") {
+            RunCodeResponse(exitCode: 0, stdout: "ok\n", stderr: "")
+        }
+        _ = await jobs.waitFor(job.id, seconds: 5, cancelled: { false })
+        let record = try store.read(id: job.id)
+        #expect(record?.status == .done)
+        #expect(record?.owner == "session-1")
+        #expect(record?.finished != nil)
+    }
+
+    @Test
+    func `a job that exits non-zero is recorded as failed`() async throws {
+        let url = folder()
+        let store = directory(url)
+        let jobs = BackgroundJobs(records: store, owner: "session-1")
+        let job = try await jobs.start(tool: .shellRun, label: "make") {
+            RunCodeResponse(exitCode: 2, stdout: "", stderr: "boom\n")
+        }
+        _ = await jobs.waitFor(job.id, seconds: 5, cancelled: { false })
+        let record = try store.read(id: job.id)
+        #expect(record?.status == .failed)
+    }
+
+    @Test
+    func `a job that could not run keeps the reason it did not`() async throws {
+        let url = folder()
+        let store = directory(url)
+        let jobs = BackgroundJobs(records: store, owner: "session-1")
+        let job = try await jobs.start(tool: .shellRun, label: "curl x") {
+            throw HostRefusedPresetError(message: "the host does not recognise this command as a preset")
+        }
+        _ = await jobs.waitFor(job.id, seconds: 5, cancelled: { false })
+        let record = try store.read(id: job.id)
+        #expect(record?.status == .failed)
+        #expect(record?.failureReason?.contains("as a preset") == true)
+    }
+
+    @Test
+    func `a job left running by a dead process is reported stopped, and written back`() async throws {
+        let url = folder()
+        let store = directory(url)
+        try store.save(BackgroundJobRecord(id: "bg9", status: .running, owner: "gone"))
+        let jobs = BackgroundJobs(records: store, owner: "session-2")
+        let stopped = await jobs.reconcileRecords()
+        #expect(stopped.map(\.id) == ["bg9"])
+        let written = try store.read(id: "bg9")
+        #expect(written?.status == .stopped)
+    }
+
+    @Test
+    func `a job this process is running is not called stopped`() async throws {
+        let url = folder()
+        let store = directory(url)
+        let jobs = BackgroundJobs(records: store, owner: "session-3")
+        let job = try await jobs.start(tool: .shellRun, label: "slow") {
+            try await Task.sleep(nanoseconds: 300_000_000)
+            return RunCodeResponse(exitCode: 0, stdout: "", stderr: "")
+        }
+        let stopped = await jobs.reconcileRecords()
+        #expect(stopped.isEmpty, "the job is alive in this process")
+        _ = await jobs.waitFor(job.id, seconds: 5, cancelled: { false })
+    }
+
+    @Test
+    func `without a folder no record is written and nothing fails`() async throws {
+        let jobs = BackgroundJobs()
+        let job = try await jobs.start(tool: .shellRun, label: "make") {
+            RunCodeResponse(exitCode: 0, stdout: "", stderr: "")
+        }
+        _ = await jobs.waitFor(job.id, seconds: 5, cancelled: { false })
+        let stopped = await jobs.reconcileRecords()
+        #expect(stopped.isEmpty)
+    }
+}

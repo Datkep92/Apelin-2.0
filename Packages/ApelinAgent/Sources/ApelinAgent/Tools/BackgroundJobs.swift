@@ -71,6 +71,18 @@ actor BackgroundJobs {
         var limit: Int
     }
 
+    /// Where each job's record is kept, when the session gave a folder: a job
+    /// started here is still accounted for after the app is restarted, and one
+    /// left running by a process that is gone is reported, never shown as
+    /// running. Without a folder the jobs live in memory alone, as before.
+    private let records: BackgroundJobDirectory?
+    private let owner: String
+
+    init(records: BackgroundJobDirectory? = nil, owner: String = "") {
+        self.records = records
+        self.owner = owner
+    }
+
     private var jobs: [String: Job] = [:]
     /// The ids in the order they were started, so a listing reads oldest
     /// first and a pruning drops the oldest finished one.
@@ -96,6 +108,7 @@ actor BackgroundJobs {
         let job = Job(id: id, tool: tool, label: label, started: Date(), finished: nil, outcome: nil)
         jobs[id] = job
         order.append(id)
+        keepRecord(job, status: .running)
         // Detached: the host call must not run on this actor's executor, or
         // it would hold the runner while it waits.
         tasks[id] = Task.detached { [weak self] in
@@ -122,7 +135,48 @@ actor BackgroundJobs {
         job.outcome = outcome
         job.finished = Date()
         jobs[id] = job
+        keepRecord(job, status: Self.status(of: outcome), failureReason: outcome.failure)
         prune()
+    }
+
+    /// What a job's own answer says about it: a reason it never ran, or a
+    /// non-zero exit, is a failure; anything else finished.
+    private static func status(of outcome: Outcome) -> BackgroundJobRecord.Status {
+        if outcome.failure != nil { return .failed }
+        return outcome.exitCode == 0 ? .done : .failed
+    }
+
+    /// Writes one job's record, when the session gave a folder. A record that
+    /// cannot be written is not the caller's problem: the job still ran, and
+    /// the folder is only there so the job is accounted for later.
+    private func keepRecord(
+        _ job: Job,
+        status: BackgroundJobRecord.Status,
+        failureReason: String? = nil,
+    ) {
+        guard let records else { return }
+        var record = (try? records.read(id: job.id))
+            ?? BackgroundJobRecord(id: job.id, owner: owner, started: job.started)
+        record.status = status
+        if !owner.isEmpty { record.owner = owner }
+        record.started = job.started
+        record.finished = job.finished
+        record.failureReason = failureReason ?? record.failureReason
+        try? records.save(record)
+    }
+
+    /// What the folder says about jobs this process did not start: one left
+    /// running when the app last stopped is reconciled to `stopped` and
+    /// answered, so a caller can tell the user rather than let a dead job look
+    /// alive. Records this process is running are left alone.
+    @discardableResult
+    func reconcileRecords() -> [BackgroundJobRecord] {
+        guard let records, let listed = try? records.list() else { return [] }
+        let outcome = BackgroundJobRecovery.reconcile(listed) { record in
+            jobs[record.id]?.running == true
+        }
+        for record in outcome.stopped { try? records.save(record) }
+        return outcome.stopped
     }
 
     /// Every job, in the order it was started.
@@ -163,6 +217,7 @@ actor BackgroundJobs {
             job.outcome = .failed("the session closed or the run was stopped before this job finished")
             job.finished = Date()
             jobs[id] = job
+            keepRecord(job, status: .stopped, failureReason: job.outcome?.failure)
         }
         tasks.removeAll()
         prune()

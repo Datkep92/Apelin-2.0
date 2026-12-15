@@ -216,6 +216,11 @@ public actor AgentSession {
             imageGeneration: imageGeneration,
             // FORK-PERSONALISATION: hook vòng đời công cụ (owner, 09/12/2026)
             hooks: ToolHooks(dataRoot: configuration.dataRoot, installRoot: configuration.installRoot),
+            // FORK-PERSONALISATION: IDE C6 — so viec nen ben vung (owner, 2026-12-16)
+            backgroundJobs: BackgroundJobs(
+                records: .inDataRoot(configuration.dataRoot),
+                owner: configuration.id,
+            ),
         )
         let mcp = await MCPBridge.connect(configuration.mcpServers, dataRoot: configuration.dataRoot)
         let mcpTools = mcp.tools

@@ -14,6 +14,12 @@ struct BackgroundJobDirectory: Sendable {
         self.directory = directory
     }
 
+    /// The device's own: `background-jobs/` inside the app's data folder, so a
+    /// record outlives the process that wrote it.
+    static func inDataRoot(_ root: ApelinDataRoot) -> BackgroundJobDirectory {
+        BackgroundJobDirectory(directory: root.url.appendingPathComponent("background-jobs", isDirectory: true))
+    }
+
     /// The file one job's record lives in. Exposed so a test can plant a
     /// record written by an older build, or a damaged one.
     func url(for id: String) -> URL {
