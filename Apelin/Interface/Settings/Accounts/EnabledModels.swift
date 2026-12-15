@@ -129,13 +129,36 @@ enum EnabledModels {
         NotificationCenter.default.post(name: .enabledModelsChanged, object: nil)
     }
 
+    /// Switches one model on for a configuration, keeping the rest of its
+    /// list: a model the reader tapped in the chat's model picker, which the
+    /// configuration offers but had not been enabled. What was hidden comes
+    /// back with it, since the tap is the reader's own choice — the same
+    /// answer Settings' Enable Models page saves.
+    static func enable(_ model: String, for account: AgentAccount) {
+        var selected = ids(for: account)
+        selected.insert(model)
+        var hidden = hiddenIDs(for: account)
+        hidden.remove(model)
+        save(selected, custom: customIDs(for: account), hidden: hidden, for: account)
+    }
+
+    /// One configuration as the chat lists its models: every model it offers,
+    /// with only the ones switched on left. An empty list when none is, which
+    /// `accounts(from:)` drops — and the picker's provider list keeps, so a
+    /// configuration the reader has not turned anything on for is still
+    /// reachable and its page can offer the whole catalogue.
+    static func enabledView(of account: AgentAccount) -> AgentAccount {
+        var view = account
+        let ids = ids(for: account).subtracting(hiddenIDs(for: account))
+        view.models = account.isAPIKeyAccount ? ids.sorted() : (account.models ?? []).filter { ids.contains($0) }
+        return view
+    }
+
     static func accounts(from accounts: [AgentAccount]) -> [AgentAccount] {
         accounts.compactMap { account in
             guard account.signedIn else { return nil }
-            var enabled = account
-            let ids = ids(for: account).subtracting(hiddenIDs(for: account))
-            enabled.models = account.isAPIKeyAccount ? ids.sorted() : (account.models ?? []).filter { ids.contains($0) }
-            return enabled.models?.isEmpty == false ? enabled : nil
+            let view = enabledView(of: account)
+            return view.models?.isEmpty == false ? view : nil
         }
     }
 }

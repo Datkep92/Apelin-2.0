@@ -13,6 +13,12 @@ private enum PickerRow: Equatable {
     /// line under it holds (a search result names its configuration there),
     /// and whether the composer sends with it now.
     case model(Int, String, String?, Bool)
+    /// One model the configuration offers but the reader has not enabled: the
+    /// account index, the model, and the line under it saying so. Drawn
+    /// dimmed so it reads as not in the list yet; tapping it enables the
+    /// model and sends it, which is what Settings' Enable Models page does
+    /// with the same catalogue.
+    case dormantModel(Int, String, String?)
     /// One model several of the group's configurations serve: the model, the
     /// account indices that serve it, the line under it naming the key that
     /// will send it, and whether one of them is what the composer sends with
@@ -33,6 +39,7 @@ private enum PickerRow: Equatable {
         switch self {
         case let .configuration(index, _, _, _): "configuration \(index)"
         case let .model(index, model, _, _): "model \(index) \(model)"
+        case let .dormantModel(index, model, _): "dormant \(index) \(model)"
         case let .modelKeys(model, _, _, _): "model keys \(model)"
         case let .key(index, _, _, _): "key \(index)"
         case .empty: "empty"
@@ -45,6 +52,7 @@ private enum PickerRow: Equatable {
     var modelName: String? {
         switch self {
         case let .model(_, model, _, _): model
+        case let .dormantModel(_, model, _): model
         case let .modelKeys(model, _, _, _): model
         default: nil
         }
@@ -55,6 +63,7 @@ private enum PickerRow: Equatable {
     var servers: [Int]? {
         switch self {
         case let .model(index, _, _, _): [index]
+        case let .dormantModel(index, _, _): [index]
         case let .modelKeys(_, list, _, _): list
         default: nil
         }
@@ -162,7 +171,8 @@ private func pickerCell(
         content.text = model
         content.secondaryText = detail
         content.textProperties.numberOfLines = 0
-        if let account = accounts?[index], let probeAction {
+        if let accounts, accounts.indices.contains(index), let probeAction {
+            let account = accounts[index]
             configureModelProbeButton(
                 in: cell,
                 retryKey: ModelProbe.retryKey(account: account, model: model),
@@ -176,11 +186,20 @@ private func pickerCell(
             cell.accessoryType = picked ? .checkmark : .none
         }
         cell.accessibilityTraits = picked ? [.button, .selected] : [.button]
+    case let .dormantModel(_, model, detail):
+        content.text = model
+        content.secondaryText = detail
+        content.textProperties.numberOfLines = 0
+        // Dimmed: the model is in the catalogue but not in the reader's list
+        // yet. The line under it says so in words too, for VoiceOver.
+        content.textProperties.color = .secondaryLabel
+        cell.accessoryType = .none
+        cell.accessibilityTraits = .button
     case let .modelKeys(model, list, detail, picked):
         content.text = model
         content.secondaryText = detail
         content.textProperties.numberOfLines = 0
-        if let accounts, let probeAction,
+        if let accounts, let probeAction, list.allSatisfy(accounts.indices.contains),
            let chosen = ModelChoice.preferred(among: list, accounts: accounts, current: selected, state: { account in
                ModelHealth.shared.state(for: ModelProbe.retryKey(account: account, model: model))
            })
@@ -322,6 +341,29 @@ private func pickerModelRows(
     }
 }
 
+/// The models `indices` configurations offer but the reader has not enabled:
+/// the catalogue each signed-in configuration lists, minus what is switched on
+/// and what was hidden, each model named once across the page. This is what
+/// makes a configuration's page in the picker as complete as Settings' Enable
+/// Models page, which reads the same catalogue.
+private func pickerDormantRows(
+    indices: [Int],
+    accounts: [AgentAccount],
+    listed: [AgentAccount],
+) -> [(Int, String)] {
+    var seen: Set<String> = []
+    var rows: [(Int, String)] = []
+    for index in indices {
+        guard let full = listed.first(where: { $0.id == accounts[index].id }) else { continue }
+        let enabled = EnabledModels.ids(for: full)
+        let hidden = full.isAPIKeyAccount ? EnabledModels.hiddenIDs(for: full) : []
+        for model in pickerModels(full) where !enabled.contains(model) && !hidden.contains(model) {
+            if seen.insert(model).inserted { rows.append((index, model)) }
+        }
+    }
+    return rows
+}
+
 /// The sheet the composer's model button opens: the models of the
 /// configuration in use, the enabled configurations, a flat list of every
 /// model there is, and a search field answering over every model of every
@@ -346,6 +388,11 @@ final class ChatModelPickerController: TableController, UISearchResultsUpdating 
     /// sheet opened: signed in, enabled, each with something to choose.
     private var accounts: [AgentAccount]
     private var groups: [ModelPickerGrouping.Group]
+    /// The Providers tab's own list: every signed-in configuration with a
+    /// catalogue, whether or not a model of it is switched on, each holding
+    /// only the models that are. Its rows index this list, not `accounts`.
+    private var providers: [AgentAccount]
+    private var providerGroups: [ModelPickerGrouping.Group]
     private var selected: ComposerModelSelection?
     private var query = ""
     private var sections: [(Section, [PickerRow])] = []
@@ -382,7 +429,7 @@ final class ChatModelPickerController: TableController, UISearchResultsUpdating 
         guard let self else { return pickerCell(row) }
         return pickerCell(
             row,
-            accounts: self.accounts,
+            accounts: self.served(at: indexPath),
             selected: self.selected,
             tag: probeTag(indexPath),
             target: self,
@@ -391,14 +438,43 @@ final class ChatModelPickerController: TableController, UISearchResultsUpdating 
         )
     }
 
-    init(accounts: [AgentAccount], selected: ComposerModelSelection?, onPickModel: ((ComposerModelSelection) -> Void)? = nil) {
+    /// The list a row's own section counts: a model row under a search result
+    /// belongs to the Providers tab's list, every other row to the enabled
+    /// ones. A row drawn before its section is known never reaches past an
+    /// array it does not belong to.
+    private func served(at indexPath: IndexPath) -> [AgentAccount] {
+        guard indexPath.section < sections.count else { return accounts }
+        return list(for: sections[indexPath.section].0)
+    }
+
+    init(
+        accounts: [AgentAccount],
+        allAccounts: [AgentAccount]? = nil,
+        selected: ComposerModelSelection?,
+        onPickModel: ((ComposerModelSelection) -> Void)? = nil,
+    ) {
         self.accounts = accounts
         self.selected = selected
         self.onPickModel = onPickModel
-        let groups = ModelPickerGrouping.groups(of: accounts, title: \.title)
-        self.groups = groups
+        self.groups = ModelPickerGrouping.groups(of: accounts, title: \.title)
+        let providers = Self.providerList(from: allAccounts ?? accounts)
+        self.providers = providers
+        self.providerGroups = ModelPickerGrouping.groups(of: providers, title: \.title)
         super.init(style: .insetGrouped)
         allRows = pickerModelRows(indices: Array(accounts.indices), accounts: accounts, selected: selected)
+    }
+
+    /// The Providers tab's rows: every signed-in configuration that has a
+    /// catalogue to offer, each as its enabled view. One the reader has
+    /// switched nothing on for keeps an empty list, so it is still reachable
+    /// and its own page can offer the whole catalogue and switch a model on.
+    private static func providerList(from listed: [AgentAccount]) -> [AgentAccount] {
+        listed.compactMap { account in
+            guard account.signedIn else { return nil }
+            let added = EnabledModels.ids(for: account)
+            guard account.models?.isEmpty == false || !added.isEmpty else { return nil }
+            return EnabledModels.enabledView(of: account)
+        }
     }
 
     @available(*, unavailable)
@@ -476,9 +552,12 @@ final class ChatModelPickerController: TableController, UISearchResultsUpdating 
         reloadTask = Task { [weak self] in
             guard let listed = try? await ApelinService.app.agentAccountList().accounts, !Task.isCancelled else { return }
             let accounts = EnabledModels.accounts(from: listed)
+            let providers = Self.providerList(from: listed)
             guard let self, !Task.isCancelled else { return }
             self.accounts = accounts
             self.groups = ModelPickerGrouping.groups(of: accounts, title: \.title)
+            self.providers = providers
+            self.providerGroups = ModelPickerGrouping.groups(of: providers, title: \.title)
             self.allRows = pickerModelRows(indices: Array(accounts.indices), accounts: accounts, selected: self.selected)
             self.regroup()
         }
@@ -550,7 +629,7 @@ final class ChatModelPickerController: TableController, UISearchResultsUpdating 
         switch section {
         case .configurations: nil
         case .current: currentGroup?.title
-        case let .matches(index): accounts[index].title
+        case let .matches(index): providers[index].title
         case let .letter(letter): letter
         case .noResults: nil
         }
@@ -572,21 +651,23 @@ final class ChatModelPickerController: TableController, UISearchResultsUpdating 
     }
 
     /// The configurations themselves, and — while a query is typed — the
-    /// models of each one it matches.
+    /// models of each one it matches, over the Providers tab's own list: a
+    /// configuration with nothing switched on is listed too, and its page
+    /// offers the whole catalogue.
     private func buildGroups() -> [(Section, [PickerRow])] {
         guard !query.isEmpty else {
-            let rows = groups.enumerated().map { groupIndex, group -> PickerRow in
-                let first = accounts[group.indices[0]]
+            let rows = providerGroups.enumerated().map { groupIndex, group -> PickerRow in
+                let first = providers[group.indices[0]]
                 let title = group.title
                 let detail: String? = group.indices.count > 1
                     ? "\(group.indices.count) configurations"
-                    : pickerDetail(for: first)
+                    : providerDetail(for: first)
                 return .configuration(groupIndex, title, group.provider, detail)
             }
             return [(.configurations, rows.isEmpty ? [.noModels] : rows)]
         }
-        let matched = accounts.indices.compactMap { index -> (Section, [PickerRow])? in
-            let account = accounts[index]
+        let matched = providers.indices.compactMap { index -> (Section, [PickerRow])? in
+            let account = providers[index]
             let models = pickerModels(account).filter { $0.localizedStandardContains(query) }
             guard !models.isEmpty else { return nil }
             let rows = models.map { model in
@@ -597,33 +678,47 @@ final class ChatModelPickerController: TableController, UISearchResultsUpdating 
         return matched.isEmpty ? [(.noResults, [.empty])] : matched
     }
 
+    /// The line under a provider's title on the Providers tab: the address its
+    /// requests go to, or the word that nothing of it is switched on yet —
+    /// its own page is where that is done, from the whole catalogue.
+    private func providerDetail(for account: AgentAccount) -> String? {
+        guard account.models?.isEmpty != false else { return pickerDetail(for: account) }
+        return String(localized: "No Models Enabled")
+    }
+
     /// The rows shown now: the configuration in use's models (tab 1), the
     /// configurations (tab 2), or every model (tab 3).
     private func regroup() {
-        guard !accounts.isEmpty else {
-            sections = [(.noResults, [.noModels])]
-            dataSource.update(sections)
-            return
-        }
         switch currentTab {
-        case 0: sections = buildCurrentList()
-        case 2: sections = buildFlatList()
+        case 0: sections = accounts.isEmpty ? [(.noResults, [.noModels])] : buildCurrentList()
+        case 2: sections = accounts.isEmpty ? [(.noResults, [.noModels])] : buildFlatList()
         default: sections = buildGroups()
         }
         dataSource.update(sections)
+    }
+
+    /// The configurations a section's rows index into: the Providers tab lists
+    /// its own, which keeps a configuration with nothing switched on; every
+    /// other section counts the configurations the composer can send with.
+    private func list(for section: Section) -> [AgentAccount] {
+        switch section {
+        case .matches: providers
+        default: accounts
+        }
     }
 
     // MARK: - Table
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
+        let list = served(at: indexPath)
         switch dataSource.value(at: indexPath) {
         case let .configuration(groupIndex, _, _, _):
-            let indices = groups[groupIndex].indices
+            let indices = providerGroups[groupIndex].indices
             let page = ChatModelListController(
-                accounts: accounts,
+                accounts: providers,
                 indices: indices,
-                groupTitle: groups[groupIndex].title,
+                groupTitle: providerGroups[groupIndex].title,
                 selected: selected,
                 onPick: { [weak self] account, model in
                     guard let self else { return }
@@ -632,9 +727,9 @@ final class ChatModelPickerController: TableController, UISearchResultsUpdating 
             )
             navigationController?.pushViewController(page, animated: true)
         case let .model(index, model, _, _):
-            pick(model, in: accounts[index])
-        case let .modelKeys(model, list, _, _):
-            pickPreferred(model, servers: list)
+            pick(model, in: list[index])
+        case let .modelKeys(model, servers, _, _):
+            pickPreferred(model, servers: servers, in: list)
         default:
             break
         }
@@ -646,14 +741,15 @@ final class ChatModelPickerController: TableController, UISearchResultsUpdating 
     @objc private func testModel(_ sender: UIButton) {
         let indexPath = probeIndexPath(sender.tag)
         guard let row = dataSource.value(at: indexPath), let model = row.modelName else { return }
+        let list = served(at: indexPath)
         switch row {
         case let .model(index, _, _, _):
-            probe(model, in: accounts[index], from: sender)
-        case let .modelKeys(_, list, _, _):
-            guard let chosen = ModelChoice.preferred(among: list, accounts: accounts, current: selected, state: { account in
+            probe(model, in: list[index], from: sender)
+        case let .modelKeys(_, servers, _, _):
+            guard let chosen = ModelChoice.preferred(among: servers, accounts: list, current: selected, state: { account in
                 pickerState(model: model, account: account)
             }) else { return }
-            probe(model, in: accounts[chosen], from: sender)
+            probe(model, in: list[chosen], from: sender)
         default:
             break
         }
@@ -663,10 +759,10 @@ final class ChatModelPickerController: TableController, UISearchResultsUpdating 
     /// is named and can be tested on its own.
     @objc private func chooseKey(_ sender: UIButton) {
         let indexPath = probeIndexPath(sender.tag)
-        guard case let .modelKeys(model, list, _, _) = dataSource.value(at: indexPath) else { return }
+        guard case let .modelKeys(model, servers, _, _) = dataSource.value(at: indexPath) else { return }
         let page = ChatModelKeyController(
-            accounts: accounts,
-            indices: list,
+            accounts: served(at: indexPath),
+            indices: servers,
             model: model,
             selected: selected,
             onPick: { [weak self] account, model in
@@ -687,11 +783,11 @@ final class ChatModelPickerController: TableController, UISearchResultsUpdating 
     /// The model with the key that works: the row names a model once, and
     /// tapping it sends the model with the configuration whose key answered
     /// last — a failed key is the last one tried.
-    private func pickPreferred(_ model: String, servers: [Int]) {
-        guard let index = ModelChoice.preferred(among: servers, accounts: accounts, current: selected, state: { account in
+    private func pickPreferred(_ model: String, servers: [Int], in served: [AgentAccount]) {
+        guard let index = ModelChoice.preferred(among: servers, accounts: served, current: selected, state: { account in
             pickerState(model: model, account: account)
         }) else { return }
-        pick(model, in: accounts[index])
+        pick(model, in: served[index])
     }
 
     /// The reader's model: the composer sends with it from now on, and the
@@ -719,6 +815,15 @@ private final class ChatModelListController: TableController {
     private let groupTitle: String
     private let selected: ComposerModelSelection?
     private let onPick: (AgentAccount, String) -> Void
+    /// The models the page's configurations offer but have not been enabled,
+    /// loaded after the page opens so a tap is not held up by the catalogue
+    /// request: they are listed dimmed under the enabled ones.
+    private var dormant: [(Int, String)] = []
+    /// The configurations' full catalogue, kept from the request that found
+    /// the dimmed rows: a model tapped there is sent with the account as its
+    /// catalog reads it, not with the enabled view that left it out.
+    private var catalogue: [AgentAccount] = []
+    private var catalogueTask: Task<Void, Never>?
 
     private lazy var dataSource = TableDataSource<Int, String, PickerRow>(
         tableView: tableView,
@@ -761,15 +866,46 @@ private final class ChatModelListController: TableController {
         title = indices.count == 1
             ? accounts[indices[0]].title
             : groupTitle
+        dataSource.footerTitle = { [weak self] _ in
+            guard let self, !self.dormant.isEmpty else { return nil }
+            return String(localized: "A dimmed model is offered here but not switched on. Tap it to switch it on and use it.")
+        }
         rewrite()
+        loadCatalogue()
+    }
+
+    deinit {
+        catalogueTask?.cancel()
+    }
+
+    /// The configurations' whole catalogue, so this page lists every model the
+    /// way Settings' Enable Models page does: the ones switched on first, then
+    /// the ones this provider offers and the reader has not enabled, dimmed.
+    private func loadCatalogue() {
+        catalogueTask?.cancel()
+        let indices = self.indices
+        let accounts = self.accounts
+        catalogueTask = Task { [weak self] in
+            guard let listed = try? await ApelinService.app.agentAccountList().accounts,
+                  !Task.isCancelled
+            else { return }
+            let rows = pickerDormantRows(indices: indices, accounts: accounts, listed: listed)
+            guard !Task.isCancelled, let self, !Task.isCancelled else { return }
+            self.catalogue = listed
+            self.dormant = rows
+            self.rewrite()
+        }
     }
 
     /// Every model across the selected configurations, each named once: a
     /// model one configuration serves is picked here, and one several of
     /// them serve is still one row, sent with a key that works unless the
-    /// key button opens the list.
+    /// key button opens the list. A model the configuration offers without
+    /// it being switched on is drawn dimmed under the others.
     private func rewrite() {
-        dataSource.update([(0, pickerModelRows(indices: indices, accounts: accounts, selected: selected))])
+        var rows = pickerModelRows(indices: indices, accounts: accounts, selected: selected)
+        rows += dormant.map { .dormantModel($0.0, $0.1, String(localized: "Not Enabled")) }
+        dataSource.update([(0, rows)])
     }
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
@@ -777,6 +913,16 @@ private final class ChatModelListController: TableController {
         switch dataSource.value(at: indexPath) {
         case let .model(accountIndex, model, _, _):
             onPick(accounts[accountIndex], model)
+        case let .dormantModel(accountIndex, model, _):
+            // Switching it on first, so it stays in the lists after this page
+            // closes: the tap both enables the model and sends with it.
+            let account = accounts[accountIndex]
+            EnabledModels.enable(model, for: account)
+            // Sent with the configuration as its catalogue reads it, so the
+            // composer keeps the effort and tier this model was offered with;
+            // the page's own account is the enabled view, which left it out.
+            let full = catalogue.first { $0.id == account.id } ?? account
+            onPick(full, model)
         case let .modelKeys(model, list, _, _):
             guard let chosen = ModelChoice.preferred(among: list, accounts: accounts, current: selected, state: { account in
                 pickerState(model: model, account: account)

@@ -1078,14 +1078,19 @@ final class ChatController: UIViewController {
         modelLoader = Task { [weak self] in
             guard let self else { return }
             do {
-                let accounts = try await EnabledModels.accounts(from: ApelinService.app.agentAccountList().accounts)
+                let listed = try await ApelinService.app.agentAccountList().accounts
+                let accounts = EnabledModels.accounts(from: listed)
                 guard !Task.isCancelled, presentedViewController == nil else { return }
                 keyOptions = accounts
-                guard !accounts.isEmpty else {
+                // A configuration the reader has not switched a model on for
+                // is still listed by the picker's Providers tab, where its own
+                // page offers the whole catalogue; only having nothing signed
+                // in at all sends the reader to Settings instead.
+                guard !accounts.isEmpty || listed.contains(where: \.signedIn) else {
                     presentPageAsFormSheet(ModelProvidersController())
                     return
                 }
-                let page = ChatModelPickerController(accounts: accounts, selected: chat.flatMap { runtime.modelSelection(for: $0.id) } ?? ComposerModelSelection.current, onPickModel: { [weak self] selection in
+                let page = ChatModelPickerController(accounts: accounts, allAccounts: listed, selected: chat.flatMap { runtime.modelSelection(for: $0.id) } ?? ComposerModelSelection.current, onPickModel: { [weak self] selection in
                     guard let self, let id = self.chat?.id else { return }
                     self.runtime.setModelSelection(selection, for: id)
                     self.updateModelSelection()
