@@ -61,7 +61,7 @@ enum ExpertJobRun {
     /// proof behind it is left as missing evidence rather than promoted.
     static func run(
         _ request: Request,
-        executor: (String) -> JobRoleOutcome,
+        executor: @escaping (String) -> JobRoleOutcome,
     ) -> Result {
         let job = MultiExpertJob(
             roster: request.roster,
