@@ -853,6 +853,12 @@ actor ToolRunner {
             }
             return try json(citations.resolve(arguments))
 
+        // FORK-PERSONALISATION: IDE C6 — doc lai so viec nen (owner, 2026-12-16)
+        case .jobsList:
+            let limit = min(200, max(1, arguments.argInt("limit") ?? 20))
+            let listed = await background.listRecords(limit: limit)
+            return try json(BackgroundJobRecordList(records: listed))
+
         // FORK-PERSONALISATION: IDE C5 — mot viec hai nguoi lam (owner, 2026-12-16)
         // The agent writes, the project's own distribution check reviews, and
         // the user decides; the record keeps which actor filled which role.

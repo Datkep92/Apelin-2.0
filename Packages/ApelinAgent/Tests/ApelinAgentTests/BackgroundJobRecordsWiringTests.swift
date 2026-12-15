@@ -142,3 +142,55 @@ struct BackgroundJobRecordsWiringTests {
         #expect(stopped.isEmpty)
     }
 }
+
+@Suite("Background job records listing")
+struct BackgroundJobRecordsListingTests {
+    private func directory() -> URL {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("bg-list-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    @Test
+    func `the newest record comes first`() async throws {
+        let store = BackgroundJobDirectory(directory: directory())
+        try store.save(BackgroundJobRecord(
+            id: "older",
+            status: .done,
+            started: Date(timeIntervalSince1970: 100),
+        ))
+        try store.save(BackgroundJobRecord(
+            id: "newer",
+            status: .stopped,
+            started: Date(timeIntervalSince1970: 200),
+        ))
+        let jobs = BackgroundJobs(records: store, owner: "session-8")
+        let listed = await jobs.listRecords(limit: 20)
+        #expect(listed.map(\.id) == ["newer", "older"])
+        #expect(listed.first?.status == .stopped)
+    }
+
+    @Test
+    func `the limit is respected`() async throws {
+        let store = BackgroundJobDirectory(directory: directory())
+        for index in 0 ..< 5 {
+            try store.save(BackgroundJobRecord(
+                id: "job-\(index)",
+                status: .done,
+                started: Date(timeIntervalSince1970: TimeInterval(index)),
+            ))
+        }
+        let jobs = BackgroundJobs(records: store, owner: "session-9")
+        let listed = await jobs.listRecords(limit: 2)
+        #expect(listed.count == 2)
+        #expect(listed.map(\.id) == ["job-4", "job-3"])
+    }
+
+    @Test
+    func `a session with no folder answers no records`() async {
+        let jobs = BackgroundJobs()
+        let listed = await jobs.listRecords(limit: 20)
+        #expect(listed.isEmpty)
+    }
+}

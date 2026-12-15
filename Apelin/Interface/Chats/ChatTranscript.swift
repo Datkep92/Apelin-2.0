@@ -663,6 +663,7 @@ struct ChatTranscript {
         case .projectCheckDistribution: return String(localized: "Check for distribution")
         // FORK-PERSONALISATION: IDE C5 — mot viec hai nguoi lam (owner, 2026-12-16)
         case .jobRun: return String(localized: "Run a job with two experts")
+        case .jobsList: return String(localized: "Read background job records")
         case .gitStatus: return String(localized: "Check the repository")
         case .gitDiff: return String(localized: "Read the changes")
         case .gitStage: return String(localized: "Stage changes")

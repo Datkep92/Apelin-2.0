@@ -126,6 +126,10 @@ public enum AgentToolName: String, Sendable, Hashable, Codable, CaseIterable {
     case projectCheckDistribution = "apelin_project_check_distribution"
     // FORK-PERSONALISATION: IDE C5 — mot viec hai nguoi lam (owner, 2026-12-16)
     case jobRun = "apelin_job_run"
+    /// Reads back the durable job records this session's folder holds, so a
+    /// job left running by a process that is gone can be reported instead of
+    /// silently forgotten.
+    case jobsList = "apelin_jobs_list"
     case templateList = "apelin_template_list"
     case projectList = "apelin_project_list"
     case projectCreate = "apelin_project_create"
@@ -201,6 +205,7 @@ public extension AgentToolName {
         "notify_user": .notificationSend,
         "check_distribution": .projectCheckDistribution,
         "job_run": .jobRun,
+        "jobs_list": .jobsList,
         "project_template_list": .templateList,
         "project_create": .projectCreate,
         "git_settings": .gitReadSettings,

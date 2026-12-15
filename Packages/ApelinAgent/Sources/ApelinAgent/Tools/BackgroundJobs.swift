@@ -189,6 +189,17 @@ actor BackgroundJobs {
         return errno == EPERM
     }
 
+    /// Every record the folder holds, newest first. A record this build cannot
+    /// read is left out rather than guessed at, and a session with no folder
+    /// answers none.
+    func listRecords(limit: Int) -> [BackgroundJobRecord] {
+        guard let records, let listed = try? records.list() else { return [] }
+        return listed
+            .sorted { $0.started > $1.started }
+            .prefix(max(0, limit))
+            .map { $0 }
+    }
+
     /// Keeps one record a caller assembled itself, in the same folder as the
     /// jobs this session ran, so a job a tool recorded is read back with them.
     /// A record naming no owner takes this session's.
@@ -282,6 +293,12 @@ actor BackgroundJobs {
             excess -= 1
         }
     }
+}
+
+/// What `apelin_jobs_list` answers with: the records the folder holds, newest
+/// first, as they were written.
+struct BackgroundJobRecordList: Encodable {
+    var records: [BackgroundJobRecord]
 }
 
 /// One background job as `apelin_background_result` answers it.
