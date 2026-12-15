@@ -865,6 +865,12 @@ actor EventRelay {
             payload["detail"] = .object(["externalBuild": (try? ApelinCore.JSONValue(encoding: build)) ?? .null])
         case let .skillChange(change):
             payload["detail"] = .object(["skillChange": (try? ApelinCore.JSONValue(encoding: change)) ?? .null])
+        // What the card reads: the whole proposal, its evidence and the text
+        // it saves. The host needs no rule of its own — no other operation
+        // goes with this call.
+        // FORK-PERSONALISATION: IDE C7b — đề nghị kỹ năng có duyệt (owner, 2026-12-15)
+        case let .skillProposal(proposal):
+            payload["detail"] = .object(["skillProposal": (try? ApelinCore.JSONValue(encoding: proposal)) ?? .null])
         case let .projectRename(rename):
             payload["detail"] = .object(["projectRename": (try? ApelinCore.JSONValue(encoding: rename)) ?? .null])
         // The issue the host matches an agent's feedbackSend to
