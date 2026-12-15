@@ -218,6 +218,12 @@ extension ToolRunner {
             facts.skillChange = try skillTools().change(saving: arguments)
         case .skillRemove:
             facts.skillChange = try skillTools().change(removing: arguments)
+        // Checked before anyone is asked: the gate the ledger would apply, the
+        // skills folder and the ledger's own tombstones. The card it makes
+        // shows the whole proposal.
+        // FORK-PERSONALISATION: IDE C7b — đề nghị kỹ năng có duyệt (owner, 2026-12-15)
+        case .skillPropose:
+            facts.skillProposal = try skillProposalTool().change(arguments)
         case .feedbackSend:
             // Checked before anyone is asked; the card shows the text that
             // is sent, which apelin-environment checks again.

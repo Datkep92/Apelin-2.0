@@ -516,6 +516,7 @@ actor ToolRunner {
         case .local(.packageRemove), .local(.gitPush), .local(.toolchainSetup), .local(.sdkImport),
              .local(.skillSave), .local(.skillRemove), .local(.feedbackSend), .local(.gitCreateRepository),
              .local(.projectDelete), .local(.packagePublish), .local(.feedbackEdit), .local(.gitCreateIssue),
+             .local(.skillPropose),
              .local(.codeRun):
             return false
         default:
@@ -523,6 +524,7 @@ actor ToolRunner {
         }
         switch detail {
         case .gitSettings, .descriptionChanged, .toolchainSetup, .sdkImport, .otherProject, .externalBuild, .skillChange,
+             .skillProposal,
              .projectRename, .rootCommand, .feedback, .feedbackEdit, .repositoryCreate, .issueCreate, .projectDelete,
              .packagePublish, .screenControl, .fileChange:
             return false
@@ -696,6 +698,15 @@ actor ToolRunner {
             }
             let tools = try skillTools()
             return name == .skillSave ? try json(tools.save(change)) : try json(tools.remove(change))
+
+        // The proposal the card showed, committed to the ledger and saved
+        // switched off — the same text, so what the user read is what lands.
+        // FORK-PERSONALISATION: IDE C7b — đề nghị kỹ năng có duyệt (owner, 2026-12-15)
+        case .skillPropose:
+            guard let proposal = facts.skillProposal else {
+                throw ToolDeniedError(message: "the skill to propose could not be identified")
+            }
+            return try json(skillProposalTool().save(proposal))
 
         case .notificationSend:
             // No host request: the `notice` event is relayed with the rest,
@@ -1559,6 +1570,14 @@ actor ToolRunner {
     func skillTools() throws -> SkillTools {
         guard let skills else { throw ToolDeniedError(message: "Skills are unavailable.") }
         return SkillTools(directory: skills)
+    }
+
+    /// The skills folder's proposal tool, and the ledger beside it;
+    /// unavailable where the session has no skills folder.
+    // FORK-PERSONALISATION: IDE C7b — đề nghị kỹ năng có duyệt (owner, 2026-12-15)
+    func skillProposalTool() throws -> SkillProposalTool {
+        guard let skills else { throw ToolDeniedError(message: "Skills are unavailable.") }
+        return SkillProposalTool(directory: skills)
     }
 
     /// The memory a call reaches: this session's project's, or the

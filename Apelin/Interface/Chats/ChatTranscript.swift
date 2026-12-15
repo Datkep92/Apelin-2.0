@@ -658,6 +658,8 @@ struct ChatTranscript {
         case .skillRead: return String(localized: "Read a skill")
         case .skillSave: return String(localized: "Save a skill")
         case .skillRemove: return String(localized: "Remove a skill")
+        // FORK-PERSONALISATION: IDE C7b — đề nghị kỹ năng có duyệt (owner, 2026-12-15)
+        case .skillPropose: return String(localized: "Propose a skill")
         case .projectCheckDistribution: return String(localized: "Check for distribution")
         case .gitStatus: return String(localized: "Check the repository")
         case .gitDiff: return String(localized: "Read the changes")

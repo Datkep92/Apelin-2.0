@@ -104,6 +104,14 @@ public enum AgentToolName: String, Sendable, Hashable, Codable, CaseIterable {
     case skillRead = "apelin_skill_read"
     case skillSave = "apelin_skill_save"
     case skillRemove = "apelin_skill_remove"
+    // FORK-PERSONALISATION: IDE C7b — công cụ đề nghị kỹ năng học được (owner, 2026-12-15)
+    /// A skill a session wants to keep from work it met: its text, its
+    /// evidence, its checks and the way to switch it off, proposed to the
+    /// user, who reads all of it on the card before anything is saved. The
+    /// call writes the learning ledger and, with the card approved, the
+    /// skill itself, switched off: nothing offers it to a chat until the
+    /// user turns it on in Settings ▸ Skills.
+    case skillPropose = "apelin_skill_propose"
     case notificationSend = "apelin_notification_send"
     case webFetch = "apelin_web_fetch"
     case httpRequest = "apelin_http_request"

@@ -101,6 +101,12 @@ public enum ApprovalDetail: Sendable, Hashable, Codable {
     /// A skill saved to or removed from the skills folder, which every later
     /// conversation lists: the whole text a save writes.
     case skillChange(SkillChangeApproval)
+    // FORK-PERSONALISATION: IDE C7b — thẻ duyệt đề nghị kỹ năng (owner, 2026-12-15)
+    /// A skill a session proposes to keep from work it met: its name, when to
+    /// use it, the whole text it would save, the evidence that justifies it,
+    /// its checks and its off switch, so the user reads all of it before
+    /// anything is written.
+    case skillProposal(SkillProposalApproval)
     /// A rename of another project than the session's. The host lets
     /// through only the rename it names, once.
     case projectRename(ProjectRenameApproval)
@@ -333,6 +339,60 @@ public struct ProjectRenameApproval: Sendable, Hashable, Codable {
         self.folder = folder
         self.currentName = currentName
         self.displayName = displayName
+    }
+}
+
+/// What an apelin_skill_propose card names: the skill the session wants to
+/// keep from work it met, everything a reader needs to judge it, and the
+/// `SKILL.md` the approval saves — the exact bytes, so the text the user read
+/// is the text that lands on disk.
+// FORK-PERSONALISATION: IDE C7b — thẻ duyệt đề nghị kỹ năng (owner, 2026-12-15)
+public struct SkillProposalApproval: Sendable, Hashable, Codable {
+    /// The skill's name, under `SkillTools`' rules; also its folder's name.
+    public var name: String
+    /// One line: when a session should read the skill.
+    public var whenToUse: String
+    /// The instructions, the body of the file.
+    public var instructions: String
+    /// What was met in real work, how often and with which cases.
+    public var evidence: [SkillProposalEvidence]
+    /// The checks that must pass while the skill is active.
+    public var checks: [String]
+    /// How to switch the skill off, said plainly.
+    public var offSwitch: String
+    /// The `SKILL.md` a save writes, frontmatter included.
+    public var text: String
+    public init(
+        name: String,
+        whenToUse: String,
+        instructions: String,
+        evidence: [SkillProposalEvidence],
+        checks: [String],
+        offSwitch: String,
+        text: String,
+    ) {
+        self.name = name
+        self.whenToUse = whenToUse
+        self.instructions = instructions
+        self.evidence = evidence
+        self.checks = checks
+        self.offSwitch = offSwitch
+        self.text = text
+    }
+}
+
+/// One occasion that justifies a proposed skill: what was met, how many
+/// times, and the cases that record it. `note` is context and is never run.
+public struct SkillProposalEvidence: Sendable, Hashable, Codable {
+    public var task: String
+    public var occurrences: Int
+    public var caseIDs: [String]
+    public var note: String?
+    public init(task: String, occurrences: Int, caseIDs: [String], note: String?) {
+        self.task = task
+        self.occurrences = occurrences
+        self.caseIDs = caseIDs
+        self.note = note
     }
 }
 

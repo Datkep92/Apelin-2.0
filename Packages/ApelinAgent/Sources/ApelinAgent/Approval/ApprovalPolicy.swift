@@ -105,6 +105,11 @@ public struct InvocationFacts: Sendable, Hashable {
     /// For apelin_skill_save and apelin_skill_remove: the skill, checked
     /// before asking, and what a save writes.
     public var skillChange: SkillChangeApproval?
+    // FORK-PERSONALISATION: IDE C7b — thẻ duyệt đề nghị kỹ năng (owner, 2026-12-15)
+    /// For apelin_skill_propose: the skill a session wants to keep from work
+    /// it met, checked before asking, as the card shows it and as it would be
+    /// saved.
+    public var skillProposal: SkillProposalApproval?
     /// For apelin_project_rename of another project than the session's: the
     /// project and the name; nil for the session's own project.
     public var projectRename: ProjectRenameApproval?
@@ -488,6 +493,17 @@ public struct ApprovalPolicy: Sendable, Hashable {
             }
             return .ask(reason: Self.skillReason(change), detail: .skillChange(change))
 
+        // A skill a session learned from work it met. The card shows the whole
+        // of it — the name, when to use it, its instructions, the evidence,
+        // the checks and the way to switch it off — and what is saved is
+        // switched off, so a chat is never offered it on the model's word.
+        // FORK-PERSONALISATION: IDE C7b — đề nghị kỹ năng có duyệt (owner, 2026-12-15)
+        case .skillPropose:
+            guard let proposal = facts.skillProposal else {
+                return .ask(reason: "The skill to propose could not be read.", detail: .none)
+            }
+            return .ask(reason: Self.skillProposalReason(proposal), detail: .skillProposal(proposal))
+
         // A field of the project's own apelin-project.json, which the file
         // tools edit as well: only a registered, checked, compatible
         // toolchain or SDK goes in. The binding is not part of the build
@@ -781,6 +797,15 @@ public struct ApprovalPolicy: Sendable, Hashable {
             ? "Removes the skill \(change.name) from the skills folder."
             : "Saves the skill \(change.name)\(change.replacing ? ", replacing the one of that name," : "") to the skills folder: every later conversation, in every project, lists it and may follow it."
         return what + " Each change to the skills needs your approval."
+    }
+
+    /// What the card of apelin_skill_propose says: the whole proposal is on
+    /// it, and what is saved is switched off until the user says otherwise.
+    // FORK-PERSONALISATION: IDE C7b — đề nghị kỹ năng có duyệt (owner, 2026-12-15)
+    static func skillProposalReason(_ proposal: SkillProposalApproval) -> String {
+        let times = proposal.evidence.map { "\($0.occurrences)" }
+        let met = times.isEmpty ? "" : " met \(times.joined(separator: ", ")) times in real work"
+        return "Saves the skill \(proposal.name)\(met) to the learning ledger and to the skills folder, switched off: no chat is offered it until you switch it on in Settings ▸ Skills. The card holds the whole of it — its instructions, its evidence, its checks and the way to switch it off. Each proposal needs your approval."
     }
 
     static func otherProjectReason(_ reach: OtherProjectApproval) -> String {
