@@ -39,6 +39,11 @@ struct BackgroundJobRecord: Codable, Equatable, Sendable {
     var evidence: Evidence
     /// Why the job failed, when it did.
     var failureReason: String?
+    /// The process that ran it, when a build that keeps one wrote the record.
+    /// It is what tells a later launch whether a job left `running` is really
+    /// still going, rather than assuming it is dead.
+    // FORK-PERSONALISATION: IDE C6 — ghi tien trinh da chay viec (owner, 2026-12-16)
+    var pid: Int32?
 
     init(
         id: String = UUID().uuidString,
@@ -48,6 +53,7 @@ struct BackgroundJobRecord: Codable, Equatable, Sendable {
         finished: Date? = nil,
         evidence: Evidence = Evidence(),
         failureReason: String? = nil,
+        pid: Int32? = nil,
     ) {
         self.id = id
         self.status = status
@@ -56,6 +62,7 @@ struct BackgroundJobRecord: Codable, Equatable, Sendable {
         self.finished = finished
         self.evidence = evidence
         self.failureReason = failureReason
+        self.pid = pid
     }
 
     /// Reads what is there, putting a default in place of every field a
@@ -75,6 +82,7 @@ struct BackgroundJobRecord: Codable, Equatable, Sendable {
         finished = try? values.decode(Date.self, forKey: .finished)
         evidence = (try? values.decode(Evidence.self, forKey: .evidence)) ?? Evidence()
         failureReason = try? values.decode(String.self, forKey: .failureReason)
+        pid = try? values.decode(Int32.self, forKey: .pid)
     }
 }
 

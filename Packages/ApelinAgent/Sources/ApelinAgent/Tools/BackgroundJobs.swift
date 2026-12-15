@@ -1,4 +1,5 @@
 // FORK-PERSONALISATION: việc nền cho lệnh dài (owner, 2026-12-10)
+import Darwin
 import enum ApelinProtocol.AgentToolName
 import Foundation
 
@@ -162,7 +163,30 @@ actor BackgroundJobs {
         record.started = job.started
         record.finished = job.finished
         record.failureReason = failureReason ?? record.failureReason
+        if status == .running { record.pid = getpid() }
         try? records.save(record)
+    }
+
+    /// Whether the process that started `record` may still be running it. A
+    /// job of this session is alive only while it runs here; another session's
+    /// is alive only while the process that wrote it is, which the record's own
+    /// pid says. A record naming no process and no session here is left alone:
+    /// nothing can be said about it either way, and guessing `stopped` would
+    /// hide a job that is still going.
+    private static func isAlive(
+        _ record: BackgroundJobRecord,
+        owner: String,
+        running: Bool,
+        me: Int32,
+    ) -> Bool {
+        if !owner.isEmpty, record.owner == owner { return running }
+        guard let pid = record.pid else { return true }
+        if pid == me { return running }
+        if kill(pid, 0) == 0 { return true }
+        // A process this one may not signal is still alive: refusing to signal
+        // is not the same as being gone, and calling it stopped would hide a
+        // job that is still going.
+        return errno == EPERM
     }
 
     /// What the folder says about jobs this process did not start: one left
@@ -172,13 +196,9 @@ actor BackgroundJobs {
     @discardableResult
     func reconcileRecords() -> [BackgroundJobRecord] {
         guard let records, let listed = try? records.list() else { return [] }
-        // Only this session's own records: another live session's job is not
-        // this one's to call stopped.
-        let owned = listed.filter { record in
-            !owner.isEmpty && record.owner == owner
-        }
-        let outcome = BackgroundJobRecovery.reconcile(owned) { record in
-            jobs[record.id]?.running == true
+        let me = getpid()
+        let outcome = BackgroundJobRecovery.reconcile(listed) { record in
+            Self.isAlive(record, owner: owner, running: jobs[record.id]?.running == true, me: me)
         }
         for record in outcome.stopped { try? records.save(record) }
         return outcome.stopped

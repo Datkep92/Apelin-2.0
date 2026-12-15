@@ -1,5 +1,6 @@
 // FORK-PERSONALISATION: IDE C6 — viec nen ghi so xuong dia va doi soat sau khoi dong lai (owner, 2026-12-16)
 @testable import ApelinAgent
+import Darwin
 import enum ApelinProtocol.AgentToolName
 import Foundation
 import KWWKAgent
@@ -81,6 +82,39 @@ struct BackgroundJobRecordsWiringTests {
         #expect(stopped.isEmpty)
         let untouched = try store.read(id: "bg7")
         #expect(untouched?.status == .running)
+    }
+
+    @Test
+    func `a job of another session whose process is gone is called stopped`() async throws {
+        let url = folder()
+        let store = directory(url)
+        try store.save(BackgroundJobRecord(id: "bg8", status: .running, owner: "elsewhere", pid: 999_999))
+        let jobs = BackgroundJobs(records: store, owner: "session-5")
+        let stopped = await jobs.reconcileRecords()
+        #expect(stopped.map(\.id) == ["bg8"])
+        let written = try store.read(id: "bg8")
+        #expect(written?.status == .stopped)
+    }
+
+    @Test
+    func `a job naming this process but not running here is called stopped`() async throws {
+        let url = folder()
+        let store = directory(url)
+        try store.save(BackgroundJobRecord(id: "bg10", status: .running, owner: "elsewhere", pid: getpid()))
+        let jobs = BackgroundJobs(records: store, owner: "session-6")
+        let stopped = await jobs.reconcileRecords()
+        #expect(stopped.map(\.id) == ["bg10"])
+    }
+
+    @Test
+    func `a job whose process this one may not signal is left alone`() async throws {
+        let url = folder()
+        let store = directory(url)
+        // pid 1 belongs to launchd: alive, and not this process's to signal.
+        try store.save(BackgroundJobRecord(id: "bg11", status: .running, owner: "elsewhere", pid: 1))
+        let jobs = BackgroundJobs(records: store, owner: "session-7")
+        let stopped = await jobs.reconcileRecords()
+        #expect(stopped.isEmpty)
     }
 
     @Test
