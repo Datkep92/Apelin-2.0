@@ -139,7 +139,7 @@ enum EnabledModels {
         selected.insert(model)
         var hidden = hiddenIDs(for: account)
         hidden.remove(model)
-        save(selected, custom: customIDs(for: account), hidden: hidden, for: account)
+        save(selected, custom: Set(customIDs(for: account)), hidden: hidden, for: account)
     }
 
     /// One configuration as the chat lists its models: every model it offers,
