@@ -138,3 +138,62 @@ enum JobRoster {
         )
     }
 }
+
+/// What `apelin_job_run` answers with: the record it kept and why.
+struct JobRunReport: Encodable, Equatable {
+    var jobID: String
+    /// False when no record could be made: the reason is in `refusal`.
+    var ran: Bool
+    var writer: String?
+    var checker: String?
+    var rolesRun: [String] = []
+    var stopReason: String?
+    var status: String?
+    var failureReason: String?
+    /// Whether the record was written where the session keeps its jobs.
+    var keptRecord: Bool = false
+    var refusal: String?
+
+    init(jobID: String, result: ExpertJobRun.Result, keptRecord: Bool) {
+        self.jobID = jobID
+        switch result {
+        case let .refused(refusal):
+            ran = false
+            switch refusal {
+            case let .missingRoles(roles):
+                self.refusal = "no expert can fill: " + roles.map(\.rawValue).joined(separator: ", ")
+            case let .singleWriterAndChecker(code):
+                self.refusal = "one expert alone can both write and check: \(code)"
+            }
+        case let .notAssembled(refusal):
+            ran = false
+            switch refusal {
+            case let .planNotStartable(reason):
+                self.refusal = "the plan may not start: \(reason.rawValue)"
+            case let .rolesNotAssignable(reason):
+                switch reason {
+                case let .missingRoles(roles):
+                    self.refusal = "no expert can fill: " + roles.map(\.rawValue).joined(separator: ", ")
+                case let .singleWriterAndChecker(code):
+                    self.refusal = "one expert alone can both write and check: \(code)"
+                }
+            }
+        case let .recorded(assembled, outcome):
+            ran = true
+            writer = assembled.assignment.writer.code
+            checker = assembled.assignment.checker.code
+            rolesRun = outcome.run.rolesRun
+            switch outcome.run.stopReason {
+            case .completed:
+                stopReason = "completed"
+            case .budgetExhausted:
+                stopReason = "budgetExhausted"
+            case let .roleFailed(role, detail):
+                stopReason = "roleFailed: \(role): \(detail)"
+            }
+            status = assembled.record.status.rawValue
+            failureReason = assembled.record.failureReason
+            self.keptRecord = keptRecord
+        }
+    }
+}

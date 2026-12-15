@@ -661,6 +661,8 @@ struct ChatTranscript {
         // FORK-PERSONALISATION: IDE C7b — đề nghị kỹ năng có duyệt (owner, 2026-12-15)
         case .skillPropose: return String(localized: "Propose a skill")
         case .projectCheckDistribution: return String(localized: "Check for distribution")
+        // FORK-PERSONALISATION: IDE C5 — mot viec hai nguoi lam (owner, 2026-12-16)
+        case .jobRun: return String(localized: "Run a job with two experts")
         case .gitStatus: return String(localized: "Check the repository")
         case .gitDiff: return String(localized: "Read the changes")
         case .gitStage: return String(localized: "Stage changes")

@@ -853,6 +853,60 @@ actor ToolRunner {
             }
             return try json(citations.resolve(arguments))
 
+        // FORK-PERSONALISATION: IDE C5 — mot viec hai nguoi lam (owner, 2026-12-16)
+        // The agent writes, the project's own distribution check reviews, and
+        // the user decides; the record keeps which actor filled which role.
+        case .jobRun:
+            let writer = arguments.argString("writer") ?? ""
+            let jobID = "job-" + UUID().uuidString.prefix(8)
+            let budget = WorkBudget(
+                callLimit: max(0, arguments.argInt("callLimit") ?? 4),
+                retryLimit: 0,
+                secondLimit: max(1, arguments.argInt("secondLimit") ?? 600),
+            )
+            let check: JobRoleOutcome
+            do {
+                let checked = try await backend.checkDistribution(
+                    DistributionCheckRequest(project: project, bootstrap: nil),
+                )
+                if checked.ready {
+                    check = .passed
+                } else {
+                    let issues = checked.issues.map { issue -> String in
+                        let place = [issue.file, issue.line.map(String.init)]
+                            .compactMap { $0 }
+                            .joined(separator: ":")
+                        return place.isEmpty ? issue.message : "\(place) \(issue.message)"
+                    }
+                    check = .failed(issues.isEmpty ? "the project check found problems" : issues.joined(separator: "; "))
+                }
+            } catch {
+                check = .failed("the project check could not run: \(error.localizedDescription)")
+            }
+            let result = ExpertJobRun.run(
+                ExpertJobRun.Request(
+                    jobID: jobID,
+                    plan: JobRoster.plan(jobID: jobID, writer: writer, budget: budget),
+                    roster: JobRoster.roster(writer: writer),
+                    budget: budget,
+                    files: arguments.argStrings("files") ?? [],
+                    checksPassed: arguments.argBool("checksPassed") ?? true,
+                    evidence: ChangeEvidence(
+                        commit: arguments.argString("commit"),
+                        ciRun: arguments.argString("ciRun"),
+                        version: arguments.argString("version"),
+                    ),
+                ),
+            ) { role in
+                role == JobRoster.checkCode ? check : .passed
+            }
+            var kept = false
+            if let record = result.record {
+                await background.saveRecord(record)
+                kept = true
+            }
+            return try json(JobRunReport(jobID: jobID, result: result, keptRecord: kept))
+
         case .projectCheckDistribution:
             let bootstrap = try Self.bootstrap(arguments)
             return try await json(backend.checkDistribution(DistributionCheckRequest(

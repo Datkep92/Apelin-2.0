@@ -189,6 +189,16 @@ actor BackgroundJobs {
         return errno == EPERM
     }
 
+    /// Keeps one record a caller assembled itself, in the same folder as the
+    /// jobs this session ran, so a job a tool recorded is read back with them.
+    /// A record naming no owner takes this session's.
+    func saveRecord(_ record: BackgroundJobRecord) {
+        guard let records else { return }
+        var stored = record
+        if stored.owner.isEmpty { stored.owner = owner }
+        try? records.save(stored)
+    }
+
     /// What the folder says about jobs this process did not start: one left
     /// running when the app last stopped is reconciled to `stopped` and
     /// answered, so a caller can tell the user rather than let a dead job look

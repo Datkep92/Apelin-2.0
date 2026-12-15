@@ -124,6 +124,8 @@ public enum AgentToolName: String, Sendable, Hashable, Codable, CaseIterable {
     case feedbackRead = "apelin_feedback_read"
     case feedbackEdit = "apelin_feedback_edit"
     case projectCheckDistribution = "apelin_project_check_distribution"
+    // FORK-PERSONALISATION: IDE C5 — mot viec hai nguoi lam (owner, 2026-12-16)
+    case jobRun = "apelin_job_run"
     case templateList = "apelin_template_list"
     case projectList = "apelin_project_list"
     case projectCreate = "apelin_project_create"
@@ -198,6 +200,7 @@ public extension AgentToolName {
         "read_skill": .skillRead,
         "notify_user": .notificationSend,
         "check_distribution": .projectCheckDistribution,
+        "job_run": .jobRun,
         "project_template_list": .templateList,
         "project_create": .projectCreate,
         "git_settings": .gitReadSettings,

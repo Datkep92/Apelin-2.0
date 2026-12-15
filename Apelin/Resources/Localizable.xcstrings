@@ -17383,7 +17383,8 @@
     "Check Selected": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Check Selected"}},"vi":{"stringUnit":{"state":"translated","value":"Kiểm tra mục đã chọn"}}}},
     "Check Selected Models": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Check Selected Models"}},"vi":{"stringUnit":{"state":"translated","value":"Kiểm tra các model đã chọn"}}}},
     "Check Complete": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Check Complete"}},"vi":{"stringUnit":{"state":"translated","value":"Kiểm tra xong"}}}},
-    "Every selected model answered.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Every selected model answered."}},"vi":{"stringUnit":{"state":"translated","value":"Tất cả model đã chọn đều trả lời."}}}}
+    "Every selected model answered.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Every selected model answered."}},"vi":{"stringUnit":{"state":"translated","value":"Tất cả model đã chọn đều trả lời."}}}},
+    "Run a job with two experts": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Run a job with two experts"}},"vi":{"stringUnit":{"state":"translated","value":"Chạy việc với hai chuyên gia"}}}}
   },
   "version": "1.0"
 }
