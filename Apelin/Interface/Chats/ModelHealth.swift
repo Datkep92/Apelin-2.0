@@ -123,10 +123,21 @@ final class ModelHealth: @unchecked Sendable {
         onProgress: @escaping @MainActor (String, Bool, String?) -> Void,
         completion: @escaping @MainActor () -> Void
     ) {
+        runHealthCheck(accounts: accounts, models: nil, onProgress: onProgress, completion: completion)
+    }
+
+    /// Probe the models of `accounts` in the background. When `models` is given,
+    /// only those names are probed — and only for the accounts that serve them;
+    /// when it is nil, every enabled model of every account is probed.
+    func runHealthCheck(
+        accounts: [AgentAccount],
+        models: [String]?,
+        onProgress: @escaping @MainActor (String, Bool, String?) -> Void,
+        completion: @escaping @MainActor () -> Void
+    ) {
         Task.detached { [weak self] in
             guard let self else { return }
-            let candidates = self.buildCandidates(from: accounts)
-            let total = candidates.count
+            let candidates = self.buildCandidates(from: accounts, models: models)
 
             for (index, (account, model)) in candidates.enumerated() {
                 let retryKey = Self.makeRetryKey(
@@ -154,6 +165,10 @@ final class ModelHealth: @unchecked Sendable {
             }
 
             await MainActor.run {
+                NotificationCenter.default.post(
+                    name: .modelHealthCheckDidFinish,
+                    object: nil
+                )
                 completion()
             }
         }
@@ -161,9 +176,15 @@ final class ModelHealth: @unchecked Sendable {
 
     /// Run a health check and post a notification when done.
     func runHealthCheck(accounts: [AgentAccount]) {
+        runHealthCheck(accounts: accounts, models: nil)
+    }
+
+    /// Run a health check over the named models of `accounts` and post a
+    /// notification when done.
+    func runHealthCheck(accounts: [AgentAccount], models: [String]?) {
         Task.detached { [weak self] in
             guard let self else { return }
-            let candidates = self.buildCandidates(from: accounts)
+            let candidates = self.buildCandidates(from: accounts, models: models)
 
             for (account, model) in candidates {
                 let retryKey = Self.makeRetryKey(
@@ -203,11 +224,22 @@ final class ModelHealth: @unchecked Sendable {
         case probing
     }
 
-    private func buildCandidates(from accounts: [AgentAccount]) -> [(AgentAccount, String)] {
+    /// The (account, model) pairs to probe. When `models` is given, only those
+    /// names appear — and only for the accounts that list them, so a key that
+    /// does not serve a selected model is skipped rather than probed with a
+    /// model id it does not know.
+    private func buildCandidates(from accounts: [AgentAccount], models: [String]?) -> [(AgentAccount, String)] {
         let enabled = EnabledModels.accounts(from: accounts)
-        return enabled.flatMap { account in
-            (account.models ?? []).map { model in (account, model) }
+        guard let models, !models.isEmpty else {
+            return enabled.flatMap { account in
+                (account.models ?? []).map { model in (account, model) }
+            }
         }
+        let wanted = Set(models)
+        return enabled.compactMap { account in
+            let hit = (account.models ?? []).filter { wanted.contains($0) }
+            return hit.isEmpty ? nil : hit.map { model in (account, model) }
+        }.flatMap { $0 }
     }
 
     /// Send a lightweight probe request. Healthy = got any HTTP response.
