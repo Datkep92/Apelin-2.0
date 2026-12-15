@@ -26,14 +26,14 @@ struct ModelChoiceTests {
             ModelCandidate(name: "a", answeredMostRecently: true, consecutiveFailures: 2),
             ModelCandidate(name: "b", answeredMostRecently: false, consecutiveFailures: 3),
         ])
-        #expect(result == .notChosen(.allEliminated, reason: .failuresAtOrAboveThreshold))
+        #expect(result == .notChosen(refusal: .allEliminated, reason: .failuresAtOrAboveThreshold))
     }
 
     @Test
     func `an empty list returns not chosen with a reason`() {
         #expect(
             ModelChoice.choose([])
-                == .notChosen(.emptyList, reason: .noCandidates)
+                == .notChosen(refusal: .emptyList, reason: .noCandidates)
         )
     }
 
