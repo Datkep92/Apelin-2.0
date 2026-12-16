@@ -39,6 +39,12 @@ struct BackgroundJobRecord: Codable, Equatable, Sendable {
     var evidence: Evidence
     /// Why the job failed, when it did.
     var failureReason: String?
+    /// When that process started, in microseconds since 1970, so a pid the
+    /// system handed to somebody else is not mistaken for the same job still
+    /// running.
+    // FORK-PERSONALISATION: IDE C6 — mốc bắt đầu của tiến trình (owner, 2026-12-16)
+    var pidStarted: UInt64?
+
     /// The process that ran it, when a build that keeps one wrote the record.
     /// It is what tells a later launch whether a job left `running` is really
     /// still going, rather than assuming it is dead.
@@ -54,6 +60,7 @@ struct BackgroundJobRecord: Codable, Equatable, Sendable {
         evidence: Evidence = Evidence(),
         failureReason: String? = nil,
         pid: Int32? = nil,
+        pidStarted: UInt64? = nil,
     ) {
         self.id = id
         self.status = status
@@ -63,11 +70,14 @@ struct BackgroundJobRecord: Codable, Equatable, Sendable {
         self.evidence = evidence
         self.failureReason = failureReason
         self.pid = pid
+        self.pidStarted = pidStarted
     }
 
     /// Reads what is there, putting a default in place of every field a
-    /// record from an older build did not write. An unknown status is treated
-    /// as queued rather than failing the read.
+    /// record from an older build did not write. A status this build does not
+    /// know is read as `running`: the job may well have been under way when the
+    /// process died, and recovery is what reconciles it — reading it as queued
+    /// would leave it looking untouched for ever.
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         id = (try? values.decode(String.self, forKey: .id)) ?? ""
@@ -75,7 +85,7 @@ struct BackgroundJobRecord: Codable, Equatable, Sendable {
            let known = Status(rawValue: raw) {
             status = known
         } else {
-            status = .queued
+            status = raw_status_was_present(values) ? .running : .queued
         }
         owner = (try? values.decode(String.self, forKey: .owner)) ?? ""
         started = (try? values.decode(Date.self, forKey: .started)) ?? Date(timeIntervalSince1970: 0)
@@ -83,6 +93,16 @@ struct BackgroundJobRecord: Codable, Equatable, Sendable {
         evidence = (try? values.decode(Evidence.self, forKey: .evidence)) ?? Evidence()
         failureReason = try? values.decode(String.self, forKey: .failureReason)
         pid = try? values.decode(Int32.self, forKey: .pid)
+        pidStarted = try? values.decode(UInt64.self, forKey: .pidStarted)
+    }
+
+    /// Whether the record carried a status at all: a record written before the
+    /// field existed is queued, while one written with a word this build does
+    /// not know may have been running.
+    private static func raw_status_was_present(
+        _ values: KeyedDecodingContainer<CodingKeys>,
+    ) -> Bool {
+        (try? values.decode(String.self, forKey: .status)) != nil
     }
 }
 

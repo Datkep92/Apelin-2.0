@@ -870,7 +870,42 @@ actor ToolRunner {
                 retryLimit: max(0, arguments.argInt("retryLimit") ?? 2),
                 secondLimit: max(1, arguments.argInt("secondLimit") ?? 600),
             )
-            let check: JobRoleOutcome
+            // A run id the caller names is read from GitHub and checked
+            // against the commit before it counts for anything: the answer
+            // decides, not the string the model wrote.
+            var evidence = ChangeEvidence(
+                commit: arguments.argString("commit"),
+                ciRun: arguments.argString("ciRun"),
+                version: arguments.argString("version"),
+            )
+            var ciFailure: String?
+            if let repository = arguments.argString("repository") {
+                let named = arguments.argString("ciRunID") ?? evidence.ciRun ?? ""
+                do {
+                    let run = try await CiRunReader().run(repository: repository, runID: named)
+                    switch CiRunLedger.decideRun(run, commit: evidence.commit ?? run.headSHA) {
+                    case .runVerified:
+                        evidence.commit = run.headSHA
+                        evidence.ciRun = run.runID
+                    case let .anotherCommit(why), let .stillRunning(why),
+                         let .endedWithoutSuccess(why), let .artifactRejected(why):
+                        ciFailure = why
+                    case .readyToVerify:
+                        evidence.ciRun = run.runID
+                    }
+                } catch let failure as CiRunReadFailure {
+                    switch failure {
+                    case let .badRepository(repository):
+                        ciFailure = "the repository is not named owner/name: \(repository)"
+                    case let .notRead(why), let .noSuchRun(why):
+                        ciFailure = why
+                    }
+                } catch {
+                    ciFailure = "the run could not be read"
+                }
+            }
+
+            var check: JobRoleOutcome
             do {
                 let checked = try await backend.checkDistribution(
                     DistributionCheckRequest(project: project, bootstrap: nil),
@@ -889,6 +924,9 @@ actor ToolRunner {
             } catch {
                 check = .failed("the project check could not run: \(error.localizedDescription)")
             }
+            if let ciFailure {
+                check = .failed("the CI run was read and does not prove this change: \(ciFailure)")
+            }
             let result = ExpertJobRun.run(
                 ExpertJobRun.Request(
                     jobID: jobID,
@@ -897,11 +935,7 @@ actor ToolRunner {
                     budget: budget,
                     files: arguments.argStrings("files") ?? [],
                     checksPassed: arguments.argBool("checksPassed") ?? true,
-                    evidence: ChangeEvidence(
-                        commit: arguments.argString("commit"),
-                        ciRun: arguments.argString("ciRun"),
-                        version: arguments.argString("version"),
-                    ),
+                    evidence: evidence,
                 ),
             ) { role in
                 role == JobRoster.checkCode ? check : .passed

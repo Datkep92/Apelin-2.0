@@ -122,18 +122,33 @@ struct ShellRunBackgroundTests {
         defer { harness.home.remove() }
         let (started, asked) = try await harness.run(.shellRun, ["argv": ["make"], "background": true])
         #expect(asked.isEmpty)
-        #expect(started.text.contains("bg1"), Comment(rawValue: started.text))
+        // A job id carries a per-session tag so two sessions never share a
+        // record, so it is read from the answer rather than assumed.
+        guard let id = Self.jobID(in: started.text) else {
+            Issue.record("the answer names no job id: \(started.text)")
+            return
+        }
+        #expect(id.hasPrefix("bg1"), Comment(rawValue: started.text))
 
         let (listed, _) = try await harness.run(.backgroundResult, [:])
-        #expect(listed.text.contains("bg1"), Comment(rawValue: listed.text))
+        #expect(listed.text.contains(id), Comment(rawValue: listed.text))
 
-        let (answer, _) = try await harness.run(.backgroundResult, ["job_id": "bg1", "wait_seconds": 5])
+        let (answer, _) = try await harness.run(.backgroundResult, ["job_id": id, "wait_seconds": 5])
         #expect(answer.text.contains("\"state\" : \"finished\""), Comment(rawValue: answer.text))
         #expect(answer.text.contains("\"stdout\" : \"ok\""), Comment(rawValue: answer.text))
 
         let sent = await harness.backend.runCodeRequests
         #expect(sent.count == 1)
         #expect(sent.first?.invocation == .argv(["make"]))
+    }
+
+    /// The job id the tool answered with, read from the answer's own JSON.
+    private static func jobID(in text: String) -> String? {
+        guard
+            let data = text.data(using: .utf8),
+            let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return nil }
+        return object["jobID"] as? String
     }
 
     /// A job id this conversation never started is answered plainly, not

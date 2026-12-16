@@ -68,6 +68,9 @@ enum CiRunDecision: Equatable, Sendable {
     case endedWithoutSuccess(String)
     /// The artifact matches the digest the run recorded: ready to verify.
     case readyToVerify(CiArtifact)
+    /// The run ended green for this commit. What it published is a separate
+    /// question, and nothing about an artifact is claimed here.
+    case runVerified
     /// An artifact was looked for and refused, with the reason.
     case artifactRejected(String)
 }
@@ -117,6 +120,26 @@ enum CiRunLedger {
         }
 
         return .readyToVerify(artifact)
+    }
+
+    /// The same reading, for a caller that asks only whether the run is green
+    /// for the commit it names — no artifact, no digest, and so no claim that
+    /// one was checked.
+    static func decideRun(_ run: CiRunRecord, commit: String) -> CiRunDecision {
+        guard sameCommit(run.headSHA, commit) else {
+            return .anotherCommit("the run was cut from \(short(run.headSHA)), not \(short(commit))")
+        }
+        switch run.status {
+        case .queued, .running:
+            return .stillRunning("the run is \(run.status.rawValue)")
+        case .finished:
+            break
+        }
+        guard run.conclusion == .success else {
+            let ended = run.conclusion?.rawValue ?? "no conclusion"
+            return .endedWithoutSuccess("the run ended \(ended)")
+        }
+        return .runVerified
     }
 
     /// Whether two commit ids name the same tree, allowing a short id on

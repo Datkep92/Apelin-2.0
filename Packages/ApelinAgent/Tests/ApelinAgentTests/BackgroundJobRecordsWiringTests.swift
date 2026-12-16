@@ -268,3 +268,50 @@ struct BackgroundJobIdentityTests {
         #expect(!missed, "a session with no folder kept nothing")
     }
 }
+
+@Suite("Background job records after an update")
+struct BackgroundJobUpdatedRecordTests {
+    private func folder() -> URL {
+        FileManager.default.temporaryDirectory
+            .appendingPathComponent("bg-old-\(UUID().uuidString)", isDirectory: true)
+    }
+
+    private var decoder: JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
+    }
+
+    @Test
+    func `a status this build does not know is read as running, so it gets reconciled`() throws {
+        let json = #"{"id":"bg-old","status":"in_progress","owner":"older-build"}"#
+        let record = try decoder.decode(BackgroundJobRecord.self, from: Data(json.utf8))
+        #expect(record.status == .running)
+    }
+
+    @Test
+    func `a record written before the status field existed reads as queued`() throws {
+        let json = #"{"id":"bg-legacy"}"#
+        let record = try decoder.decode(BackgroundJobRecord.self, from: Data(json.utf8))
+        #expect(record.status == .queued)
+    }
+
+    @Test
+    func `a live pid whose start time differs is not the job that was running`() async throws {
+        let store = BackgroundJobDirectory(directory: folder())
+        // pid 1 always exists; a start time that is not its own means the
+        // number was reused, so the job it recorded is gone.
+        try store.save(BackgroundJobRecord(
+            id: "bg-reused",
+            status: .running,
+            owner: "elsewhere",
+            pid: 1,
+            pidStarted: 12_345,
+        ))
+        let jobs = BackgroundJobs(records: store, owner: "session-reused")
+        let stopped = await jobs.reconcileRecords()
+        #expect(stopped.map(\.id) == ["bg-reused"])
+        let written = try store.read(id: "bg-reused")
+        #expect(written?.status == .stopped)
+    }
+}

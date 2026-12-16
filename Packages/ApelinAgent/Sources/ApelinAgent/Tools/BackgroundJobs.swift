@@ -169,9 +169,11 @@ actor BackgroundJobs {
         if status == .running {
             // A job starting now carries nothing over from the record it
             // replaces: its own reason is none yet, and the process running it
-            // is this one.
+            // is this one — with the moment it started, so a pid the system
+            // hands to somebody else later is not mistaken for it.
             record.failureReason = nil
             record.pid = getpid()
+            record.pidStarted = Self.startTime(of: getpid())
         } else {
             record.failureReason = failureReason ?? record.failureReason
         }
@@ -193,11 +195,28 @@ actor BackgroundJobs {
         if !owner.isEmpty, record.owner == owner { return running }
         guard let pid = record.pid else { return true }
         if pid == me { return running }
-        if kill(pid, 0) == 0 { return true }
+        if kill(pid, 0) != 0, errno != EPERM { return false }
         // A process this one may not signal is still alive: refusing to signal
         // is not the same as being gone, and calling it stopped would hide a
         // job that is still going.
-        return errno == EPERM
+        //
+        // The number alone is not proof either: the system hands a dead pid to
+        // somebody else. When the record kept the moment its process started,
+        // the process now holding that number must be the same one.
+        guard let started = record.pidStarted else { return true }
+        guard let now = Self.startTime(of: pid) else { return true }
+        return now == started
+    }
+
+    /// When a process started, in microseconds since 1970, or nil when the
+    /// system will not say — a caller that cannot tell must not conclude.
+    private static func startTime(of pid: Int32) -> UInt64? {
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+        guard sysctl(&mib, u_int(mib.count), &info, &size, nil, 0) == 0, size > 0 else { return nil }
+        let started = info.kp_proc.p_starttime
+        return UInt64(started.tv_sec) * 1_000_000 + UInt64(started.tv_usec)
     }
 
     /// Every record the folder holds, newest first. A record this build cannot
