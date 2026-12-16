@@ -5,7 +5,7 @@ import Testing
 
 @Suite("Expert job run")
 struct ExpertJobRunTests {
-    private let budget = WorkBudget(callLimit: 4, retryLimit: 0, secondLimit: 600)
+    private let budget = WorkBudget(callLimit: 4, retryLimit: 2, secondLimit: 600)
 
     private var plan: WorkPlan {
         JobRoster.plan(jobID: "job-1", writer: "model-a", budget: budget)

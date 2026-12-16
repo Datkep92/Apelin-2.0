@@ -545,6 +545,7 @@ public extension AgentToolName {
                 "ciRun": Schema.string("The CI run id for that commit, when one has run."),
                 "version": Schema.string("The version the change belongs to, when it has one."),
                 "callLimit": Schema.integer("How many role calls the job may spend. Defaults to 4."),
+                "retryLimit": Schema.integer("How many retries the budget must still hold at the end, so a plan is not read as already spent. Defaults to 2."),
                 "secondLimit": Schema.integer("The time allowance in seconds. Defaults to 600."),
             ], required: ["files"])
         case .notificationSend:

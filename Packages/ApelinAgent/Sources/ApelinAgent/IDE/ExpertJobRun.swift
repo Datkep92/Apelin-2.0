@@ -102,7 +102,19 @@ enum ExpertJobRun {
             case let .refused(refusal):
                 return .notAssembled(refusal)
             case let .assembled(assembled):
-                return .recorded(assembled, outcome)
+                // A role that failed says what went wrong; the verification
+                // says what proof was missing. Both belong in the record, so a
+                // reader is not left guessing which check spoke.
+                var record = assembled.record
+                if case let .roleFailed(role, detail) = outcome.run.stopReason {
+                    record.failureReason = [record.failureReason, "role \(role) failed: \(detail)"]
+                        .compactMap { $0 }
+                        .joined(separator: "; ")
+                }
+                return .recorded(
+                    AssembledJob(record: record, assignment: assembled.assignment),
+                    outcome,
+                )
             }
         }
     }

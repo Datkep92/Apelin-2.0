@@ -6,7 +6,7 @@ import Testing
 
 @Suite("Job run tool")
 struct JobRunToolTests {
-    private let budget = WorkBudget(callLimit: 4, retryLimit: 0, secondLimit: 600)
+    private let budget = WorkBudget(callLimit: 4, retryLimit: 2, secondLimit: 600)
 
     private var request: ExpertJobRun.Request {
         ExpertJobRun.Request(

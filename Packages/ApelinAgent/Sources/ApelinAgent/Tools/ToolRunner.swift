@@ -867,7 +867,7 @@ actor ToolRunner {
             let jobID = "job-" + UUID().uuidString.prefix(8)
             let budget = WorkBudget(
                 callLimit: max(0, arguments.argInt("callLimit") ?? 4),
-                retryLimit: 0,
+                retryLimit: max(0, arguments.argInt("retryLimit") ?? 2),
                 secondLimit: max(1, arguments.argInt("secondLimit") ?? 600),
             )
             let check: JobRoleOutcome
