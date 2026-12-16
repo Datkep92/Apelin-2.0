@@ -808,7 +808,7 @@ final class ChatModelPickerController: TableController, UISearchResultsUpdating 
 /// the configuration enables, with the composer's own marked. The search
 /// belongs to the page behind, which already reaches every configuration.
 private final class ChatModelListController: TableController {
-    private let accounts: [AgentAccount]
+    private var accounts: [AgentAccount]
     private let indices: [Int]
     /// What the picker's row this page was pushed from is called: the shared
     /// Base URL when the group holds several configurations.
@@ -824,21 +824,39 @@ private final class ChatModelListController: TableController {
     /// catalog reads it, not with the enabled view that left it out.
     private var catalogue: [AgentAccount] = []
     private var catalogueTask: Task<Void, Never>?
+    /// FORK-PERSONALISATION: multi-select+save
+    /// Tracks which models are currently selected for enabling. When nil,
+    /// the page is in immediate-use mode; when set, it's in multi-select mode.
+    private var selectedForSaving: Set<String>?
+    private var customModels: Set<String> = []
+    private var hiddenModels: Set<String> = []
 
     private lazy var dataSource = TableDataSource<Int, String, PickerRow>(
         tableView: tableView,
         identifier: { $0.id },
     ) { [weak self] _, indexPath, row in
         guard let self else { return pickerCell(row) }
-        return pickerCell(
+        // FORK-PERSONALISATION: multi-select+save — while the page is in
+        // multi-select mode a row shows a checkmark instead of the test and
+        // key buttons, so a tap toggles the model rather than probing it. A
+        // cell's accessory view wins over its accessory type, so the buttons
+        // have to be left out for the tick to be drawn at all.
+        let selection = self.selectedForSaving
+        let cell = pickerCell(
             row,
-            accounts: self.accounts,
+            accounts: selection == nil ? self.accounts : nil,
             selected: self.selected,
             tag: probeTag(indexPath),
             target: self,
-            probeAction: #selector(self.testModel(_:)),
-            keysAction: #selector(self.chooseKey(_:)),
+            probeAction: selection == nil ? #selector(self.testModel(_:)) : nil,
+            keysAction: selection == nil ? #selector(self.chooseKey(_:)) : nil,
         )
+        if let selection, let model = row.modelName {
+            let chosen = selection.contains(model)
+            cell.accessoryType = chosen ? .checkmark : .none
+            cell.accessibilityTraits = chosen ? [.button, .selected] : [.button]
+        }
+        return cell
     }
 
     init(
@@ -866,6 +884,20 @@ private final class ChatModelListController: TableController {
         title = indices.count == 1
             ? accounts[indices[0]].title
             : groupTitle
+
+        // FORK-PERSONALISATION: multi-select+save — navigation bar buttons
+        if indices.count == 1, let account = accounts.indices.contains(indices[0]) ? accounts[indices[0]] : nil, account.isAPIKeyAccount {
+            let editButton = UIBarButtonItem(title: String(localized: "Edit"), primaryAction: UIAction { [weak self] _ in
+                self?.toggleEditMode()
+            })
+            let addButton = UIBarButtonItem(
+                image: UIImage(systemName: "plus"),
+                primaryAction: UIAction { [weak self] _ in self?.addCustomModel() }
+            )
+            addButton.accessibilityLabel = String(localized: "Add Custom Model")
+            navigationItem.rightBarButtonItems = [addButton, editButton]
+        }
+
         dataSource.footerTitle = { [weak self] _ in
             guard let self, !self.dormant.isEmpty else { return nil }
             return String(localized: "A dimmed model is offered here but not switched on. Tap it to switch it on and use it.")
@@ -910,6 +942,21 @@ private final class ChatModelListController: TableController {
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
+
+        // FORK-PERSONALISATION: multi-select+save — handle multi-select mode
+        if selectedForSaving != nil {
+            // In edit mode: toggle model selection
+            guard let model = dataSource.value(at: indexPath)?.modelName else { return }
+            if selectedForSaving!.contains(model) {
+                selectedForSaving!.remove(model)
+            } else {
+                selectedForSaving!.insert(model)
+            }
+            rewrite()
+            return
+        }
+
+        // Not in edit mode: original immediate-use behavior
         switch dataSource.value(at: indexPath) {
         case let .model(accountIndex, model, _, _):
             onPick(accounts[accountIndex], model)
@@ -968,6 +1015,152 @@ private final class ChatModelListController: TableController {
             await ModelProbe.run(account: account, model: model, from: self)
             applyModelProbeState(to: sender, model: model)
         }
+    }
+
+    // FORK-PERSONALISATION: multi-select+save — helper methods
+
+    /// Toggles between immediate-use mode and multi-select mode
+    private func toggleEditMode() {
+        guard indices.count == 1, let accountIndex = indices.first, accounts.indices.contains(accountIndex) else { return }
+        let account = accounts[accountIndex]
+
+        if selectedForSaving == nil {
+            // Enter edit mode: start with currently enabled models
+            let enabled = EnabledModels.ids(for: account)
+            selectedForSaving = enabled
+            customModels = Set(EnabledModels.customIDs(for: account))
+            hiddenModels = EnabledModels.hiddenIDs(for: account)
+
+            // Update navigation bar
+            let cancelButton = UIBarButtonItem(title: String(localized: "Cancel"), primaryAction: UIAction { [weak self] _ in
+                self?.cancelEditMode()
+            })
+            let saveButton = UIBarButtonItem(title: String(localized: "Save"), primaryAction: UIAction { [weak self] _ in
+                self?.saveSelection()
+            })
+            let addButton = UIBarButtonItem(
+                image: UIImage(systemName: "plus"),
+                primaryAction: UIAction { [weak self] _ in self?.addCustomModel() }
+            )
+            addButton.accessibilityLabel = String(localized: "Add Custom Model")
+            navigationItem.leftBarButtonItem = cancelButton
+            navigationItem.rightBarButtonItems = [saveButton, addButton]
+        } else {
+            // Exit edit mode (without saving)
+            cancelEditMode()
+        }
+
+        rewrite()
+    }
+
+    /// Exits edit mode without saving
+    private func cancelEditMode() {
+        selectedForSaving = nil
+        customModels.removeAll()
+        hiddenModels.removeAll()
+
+        // Restore original navigation bar
+        guard indices.count == 1, let account = accounts.indices.contains(indices[0]) ? accounts[indices[0]] : nil, account.isAPIKeyAccount else { return }
+        let editButton = UIBarButtonItem(title: String(localized: "Edit"), primaryAction: UIAction { [weak self] _ in
+            self?.toggleEditMode()
+        })
+        let addButton = UIBarButtonItem(
+            image: UIImage(systemName: "plus"),
+            primaryAction: UIAction { [weak self] _ in self?.addCustomModel() }
+        )
+        addButton.accessibilityLabel = String(localized: "Add Custom Model")
+        navigationItem.leftBarButtonItem = nil
+        navigationItem.rightBarButtonItems = [addButton, editButton]
+
+        rewrite()
+    }
+
+    /// Saves the selected models
+    private func saveSelection() {
+        guard let selection = selectedForSaving,
+              indices.count == 1,
+              let accountIndex = indices.first,
+              accounts.indices.contains(accountIndex)
+        else { return }
+
+        let account = accounts[accountIndex]
+        EnabledModels.save(selection, custom: customModels, hidden: hiddenModels, for: account)
+
+        // Exit edit mode
+        selectedForSaving = nil
+        customModels.removeAll()
+        hiddenModels.removeAll()
+
+        // Show confirmation
+        presentNotice(title: "Models Saved", message: "Your model selection has been saved.")
+
+        // Restore navigation bar
+        cancelEditMode()
+        // The page this far lists what was switched on when it opened, and the
+        // save changed exactly that.
+        refreshAfterSave()
+    }
+
+    /// The page again after a save: what is switched on now comes from the
+    /// same store Settings' Enable Models page writes, so a model just
+    /// switched on stops being dimmed and one switched off takes its place.
+    /// The catalogue itself did not change, so no request is made.
+    private func refreshAfterSave() {
+        guard indices.count == 1, let accountIndex = indices.first,
+              accounts.indices.contains(accountIndex)
+        else { return }
+        let before = accounts[accountIndex]
+        let view = EnabledModels.enabledView(of: before)
+        let hidden = EnabledModels.hiddenIDs(for: view)
+        let enabled = Set(view.models ?? [])
+        let known = Set(pickerModels(before)).union(dormant.filter { $0.0 == accountIndex }.map { $0.1 })
+        accounts[accountIndex] = view
+        dormant = known.subtracting(enabled).subtracting(hidden).sorted().map { (accountIndex, $0) }
+        rewrite()
+    }
+
+    /// Adds a custom model ID
+    private func addCustomModel() {
+        guard indices.count == 1, let accountIndex = indices.first, accounts.indices.contains(accountIndex) else { return }
+
+        let alert = AlertInputViewController(
+            title: "Add Custom Model",
+            message: "Enter the model ID accepted by this provider.",
+            placeholder: "Model ID",
+            text: "",
+            doneButtonText: "Add"
+        ) { [weak self] value in
+            guard let self else { return }
+            let id = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !id.isEmpty, id.count <= 256, !id.contains(where: \.isWhitespace) else {
+                self.presentNotice(
+                    title: "Invalid Model ID",
+                    message: String(localized: "Enter a model ID without spaces or line breaks.")
+                )
+                return
+            }
+
+            // If in edit mode, add to selection and custom set
+            if self.selectedForSaving != nil {
+                self.customModels.insert(id)
+                self.hiddenModels.remove(id)
+                self.selectedForSaving?.insert(id)
+
+                // Add to dormant list if not already present
+                let accountIndex = self.indices[0]
+                if !self.dormant.contains(where: { $0.1 == id }) {
+                    self.dormant.append((accountIndex, id))
+                }
+            } else {
+                // Not in edit mode: enable it immediately and use it
+                let account = self.accounts[accountIndex]
+                EnabledModels.enable(id, for: account)
+                self.onPick(account, id)
+            }
+
+            self.rewrite()
+        }
+        present(alert, animated: true)
     }
 }
 

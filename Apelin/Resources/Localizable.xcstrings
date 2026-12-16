@@ -8703,6 +8703,40 @@
         }
       }
     },
+    "Models Saved": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Models Saved"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã lưu các model"
+          }
+        }
+      }
+    },
+    "Your model selection has been saved.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your model selection has been saved."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã lưu các model bạn chọn."
+          }
+        }
+      }
+    },
     "Model verification did not finish.": {
       "extractionState": "manual",
       "localizations": {
