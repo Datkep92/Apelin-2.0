@@ -223,7 +223,13 @@ public actor AgentSession {
             ),
         )
         // FORK-PERSONALISATION: IDE C6 — doi soat viec con ghi "dang chay" tu lan truoc (owner, 2026-12-16)
-        _ = await runner.background.reconcileRecords()
+        // A job a dead process left behind is changed to stopped here, and the
+        // session then says so: the user learns it stopped instead of being
+        // shown a job that looks like it is still running.
+        let leftover = await runner.background.reconcileRecords()
+        for said in BackgroundJobNotice.notices(for: leftover) {
+            try? await record?(AgentSessionEvent.notice(title: nil, body: said))
+        }
         let mcp = await MCPBridge.connect(configuration.mcpServers, dataRoot: configuration.dataRoot)
         let mcpTools = mcp.tools
         let toolExtensions = ToolExtensionOffer.read(

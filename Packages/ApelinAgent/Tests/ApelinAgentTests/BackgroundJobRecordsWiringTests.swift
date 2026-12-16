@@ -194,3 +194,39 @@ struct BackgroundJobRecordsListingTests {
         #expect(listed.isEmpty)
     }
 }
+
+@Suite("Background job notices")
+struct BackgroundJobNoticeWiringTests {
+    private func record(_ status: BackgroundJobRecord.Status, reason: String? = nil) -> BackgroundJobRecord {
+        BackgroundJobRecord(id: "bg-\(status.rawValue)", status: status, failureReason: reason)
+    }
+
+    @Test
+    func `a stopped or failed job is said out loud, a running or done one is not`() {
+        let said = BackgroundJobNotice.notices(for: [
+            record(.stopped),
+            record(.running),
+            record(.done),
+            record(.failed, reason: "make: 2 errors"),
+        ])
+        #expect(said.count == 2)
+        #expect(said[0].contains("dừng"))
+        #expect(said[1].contains("thất bại"))
+        #expect(said[1].contains("2 errors"))
+    }
+
+    @Test
+    func `nothing to say gives no notice at all`() {
+        #expect(BackgroundJobNotice.notices(for: [record(.done), record(.queued)]).isEmpty)
+        #expect(BackgroundJobNotice.notices(for: []).isEmpty)
+    }
+
+    @Test
+    func `a path in a reason is taken out before the user sees it`() {
+        let said = BackgroundJobNotice.notices(for: [
+            record(.failed, reason: "could not write /var/mobile/secret/thing.txt"),
+        ])
+        #expect(said.count == 1)
+        #expect(!said[0].contains("/var/mobile"))
+    }
+}

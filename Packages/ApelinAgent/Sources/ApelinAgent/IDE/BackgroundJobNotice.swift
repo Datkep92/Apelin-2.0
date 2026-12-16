@@ -24,6 +24,12 @@ enum BackgroundJobNotice {
         }
     }
 
+    /// The notices for a list of records, in their order, the ones that need no
+    /// mention left out.
+    static func notices(for records: [BackgroundJobRecord]) -> [String] {
+        records.compactMap { message(for: $0) }
+    }
+
     /// The same message under the type's own noun, for callers that read that
     /// way. Both names are pure and give identical text.
     static func notice(for record: BackgroundJobRecord) -> String? {
