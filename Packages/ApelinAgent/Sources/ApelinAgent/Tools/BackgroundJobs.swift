@@ -207,6 +207,9 @@ actor BackgroundJobs {
         guard let records else { return }
         var stored = record
         if stored.owner.isEmpty { stored.owner = owner }
+        // The assembly is pure and stamps a fixed epoch; here is the first
+        // place a real clock is known, so the record says when it was written.
+        if stored.started == Date(timeIntervalSince1970: 0) { stored.started = Date() }
         try? records.save(stored)
     }
 

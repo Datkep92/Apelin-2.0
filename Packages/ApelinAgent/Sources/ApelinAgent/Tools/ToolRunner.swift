@@ -864,7 +864,7 @@ actor ToolRunner {
         // the user decides; the record keeps which actor filled which role.
         case .jobRun:
             let writer = arguments.argString("writer") ?? ""
-            let jobID = "job-" + UUID().uuidString.prefix(8)
+            let jobID = String(UUID().uuidString.prefix(8))
             let budget = WorkBudget(
                 callLimit: max(0, arguments.argInt("callLimit") ?? 4),
                 retryLimit: max(0, arguments.argInt("retryLimit") ?? 2),
