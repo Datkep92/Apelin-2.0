@@ -5,5 +5,5 @@
 // project.pbxproj silently shadows these and ships the wrong build number —
 // `make check` rejects that; keep it that way.
 
-MARKETING_VERSION = 0.4.220
-CURRENT_PROJECT_VERSION = 405
+MARKETING_VERSION = 0.4.221
+CURRENT_PROJECT_VERSION = 406

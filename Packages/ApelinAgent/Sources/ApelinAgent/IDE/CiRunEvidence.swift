@@ -31,7 +31,7 @@ extension ChangeVerification {
             expectedDigest: artifactDigest,
         )
         switch decision {
-        case .readyToVerify(let checked):
+        case .readyToVerify, .runVerified:
             return base
         case .endedWithoutSuccess(let why):
             return lower(base, to: .failed, because: "the run ended without success: \(why)")

@@ -17386,7 +17386,8 @@
     "Every selected model answered.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Every selected model answered."}},"vi":{"stringUnit":{"state":"translated","value":"Tất cả model đã chọn đều trả lời."}}}},
     "Run a job with two experts": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Run a job with two experts"}},"vi":{"stringUnit":{"state":"translated","value":"Chạy việc với hai chuyên gia"}}}},
     "Read background job records": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Read background job records"}},"vi":{"stringUnit":{"state":"translated","value":"Đọc sổ việc nền"}}}},
-    "Continue with the plan.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Continue with the plan."}},"vi":{"stringUnit":{"state":"translated","value":"Tiếp tục theo kế hoạch."}}}}
+    "Continue with the plan.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Continue with the plan."}},"vi":{"stringUnit":{"state":"translated","value":"Tiếp tục theo kế hoạch."}}}},
+    "Remote job records": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Remote job records"}},"vi":{"stringUnit":{"state":"translated","value":"Sổ việc gửi máy khác"}}}}
   },
   "version": "1.0"
 }

@@ -473,7 +473,7 @@ public struct ApprovalPolicy: Sendable, Hashable {
             // conversation's log changes, so asking first would defeat it.
             return .allow(.notRequired)
 
-        case .fileWrite, .fileEdit, .fileCreate, .fileRevert, .memorySave, .memoryDelete:
+        case .fileWrite, .fileEdit, .fileCreate, .fileRevert, .memorySave, .memoryDelete, .remoteJobs:
             return .allow(.notRequired)
 
         // A banner from Apelin to the user, never a preset to edit away:

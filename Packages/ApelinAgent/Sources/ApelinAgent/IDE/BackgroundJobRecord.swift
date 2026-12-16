@@ -81,11 +81,15 @@ struct BackgroundJobRecord: Codable, Equatable, Sendable {
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         id = (try? values.decode(String.self, forKey: .id)) ?? ""
-        if let raw = try? values.decode(String.self, forKey: .status),
-           let known = Status(rawValue: raw) {
+        let rawStatus = try? values.decode(String.self, forKey: .status)
+        if let raw = rawStatus, let known = Status(rawValue: raw) {
             status = known
         } else {
-            status = raw_status_was_present(values) ? .running : .queued
+            // No status at all means a record written before the field existed
+            // — nothing was running. A word this build does not know means a
+            // later build wrote it, so the job may well have been under way:
+            // recovery is what reconciles it.
+            status = rawStatus == nil ? .queued : .running
         }
         owner = (try? values.decode(String.self, forKey: .owner)) ?? ""
         started = (try? values.decode(Date.self, forKey: .started)) ?? Date(timeIntervalSince1970: 0)
@@ -96,14 +100,6 @@ struct BackgroundJobRecord: Codable, Equatable, Sendable {
         pidStarted = try? values.decode(UInt64.self, forKey: .pidStarted)
     }
 
-    /// Whether the record carried a status at all: a record written before the
-    /// field existed is queued, while one written with a word this build does
-    /// not know may have been running.
-    private static func raw_status_was_present(
-        _ values: KeyedDecodingContainer<CodingKeys>,
-    ) -> Bool {
-        (try? values.decode(String.self, forKey: .status)) != nil
-    }
 }
 
 enum BackgroundJobStoreError: Error, Equatable {

@@ -130,6 +130,9 @@ public enum AgentToolName: String, Sendable, Hashable, Codable, CaseIterable {
     /// job left running by a process that is gone can be reported instead of
     /// silently forgotten.
     case jobsList = "apelin_jobs_list"
+    /// Keeps and reads the jobs handed to another machine, with what may be
+    /// done about one after the connection came back.
+    case remoteJobs = "apelin_remote_jobs"
     case templateList = "apelin_template_list"
     case projectList = "apelin_project_list"
     case projectCreate = "apelin_project_create"
@@ -206,6 +209,7 @@ public extension AgentToolName {
         "check_distribution": .projectCheckDistribution,
         "job_run": .jobRun,
         "jobs_list": .jobsList,
+        "remote_jobs": .remoteJobs,
         "project_template_list": .templateList,
         "project_create": .projectCreate,
         "git_settings": .gitReadSettings,

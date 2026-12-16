@@ -853,6 +853,71 @@ actor ToolRunner {
             }
             return try json(citations.resolve(arguments))
 
+        // FORK-PERSONALISATION: IDE C6a — so viec gui sang may khac (owner, 2026-12-16)
+        case .remoteJobs:
+            let store = RemoteJobTool.store
+            let action = arguments.argString("action") ?? ""
+            switch action {
+            case "record":
+                guard
+                    let id = arguments.argString("id"),
+                    let touched = arguments.argString("project"),
+                    let revision = arguments.argString("revision"),
+                    let digest = arguments.argString("inputDigest"),
+                    let phase = RemoteJobTool.phase(arguments.argString("phase"))
+                else {
+                    throw ToolArgumentError(
+                        "recording a remote job needs id, project, revision, inputDigest and a phase of sent, running, finished or unknown.",
+                    )
+                }
+                let entry = RemoteJobEntry(
+                    id: id,
+                    project: touched,
+                    revision: revision,
+                    inputDigest: digest,
+                    phase: phase,
+                    exitCode: arguments.argInt("exitCode"),
+                    logPath: arguments.argString("logPath"),
+                    artifactDigest: arguments.argString("artifactDigest"),
+                )
+                let kept = try store.upsert(entry)
+                return try json(RemoteJobReport(
+                    action: action,
+                    entries: kept.entries,
+                    decision: nil,
+                    reason: nil,
+                    note: kept.unreadable > 0 ? "\(kept.unreadable) record(s) could not be read" : nil,
+                ))
+            case "decide":
+                guard let id = arguments.argString("id") else {
+                    throw ToolArgumentError("deciding about a remote job needs its id.")
+                }
+                let kept = try store.read()
+                guard let entry = kept.entries.first(where: { $0.id == id }) else {
+                    throw ToolArgumentError("no remote job with id \(id) is kept here.")
+                }
+                let decided = RemoteJobTool.decide(entry, readOnly: arguments.argBool("readOnly") ?? false)
+                return try json(RemoteJobReport(
+                    action: action,
+                    entries: [entry],
+                    decision: decided.word,
+                    reason: decided.reason,
+                    note: nil,
+                ))
+            case "list":
+                let kept = try store.read()
+                let limit = min(200, max(1, arguments.argInt("limit") ?? 20))
+                return try json(RemoteJobReport(
+                    action: action,
+                    entries: Array(kept.entries.prefix(limit)),
+                    decision: nil,
+                    reason: nil,
+                    note: kept.unreadable > 0 ? "\(kept.unreadable) record(s) could not be read" : nil,
+                ))
+            default:
+                throw ToolArgumentError("action must be record, decide or list.")
+            }
+
         // FORK-PERSONALISATION: IDE C6 — doc lai so viec nen (owner, 2026-12-16)
         case .jobsList:
             let limit = min(200, max(1, arguments.argInt("limit") ?? 20))
