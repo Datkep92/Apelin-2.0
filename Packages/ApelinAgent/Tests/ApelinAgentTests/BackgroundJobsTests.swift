@@ -133,7 +133,7 @@ struct ShellRunBackgroundTests {
         let (listed, _) = try await harness.run(.backgroundResult, [:])
         #expect(listed.text.contains(id), Comment(rawValue: listed.text))
 
-        let (answer, _) = try await harness.run(.backgroundResult, ["job_id": id, "wait_seconds": 5])
+        let (answer, _) = try await harness.run(.backgroundResult, ["job_id": .string(id), "wait_seconds": 5])
         #expect(answer.text.contains("\"state\" : \"finished\""), Comment(rawValue: answer.text))
         #expect(answer.text.contains("\"stdout\" : \"ok\""), Comment(rawValue: answer.text))
 

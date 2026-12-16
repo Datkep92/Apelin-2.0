@@ -165,6 +165,9 @@ struct JobRunReport: Encodable, Equatable {
     /// Whether the record was written where the session keeps its jobs.
     var keptRecord: Bool = false
     var refusal: String?
+    /// Anything the caller should know that is not a refusal, such as who chose
+    /// the writer and on what evidence.
+    var note: String?
 
     init(jobID: String, result: ExpertJobRun.Result, keptRecord: Bool) {
         self.jobID = jobID

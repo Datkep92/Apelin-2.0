@@ -928,7 +928,22 @@ actor ToolRunner {
         // The agent writes, the project's own distribution check reviews, and
         // the user decides; the record keeps which actor filled which role.
         case .jobRun:
-            let writer = arguments.argString("writer") ?? ""
+            var writer = arguments.argString("writer") ?? ""
+            var writerNote: String?
+            if writer.isEmpty {
+                // No writer named: the evidence decides, from the health the app
+                // wrote out. Nothing is probed here, and an empty snapshot picks
+                // nobody rather than inventing a model.
+                switch ModelChoice.choose(ModelHealthSnapshot.candidates()) {
+                case let .chosen(name, reason):
+                    writer = name
+                    writerNote = "the writer was chosen from model health: "
+                        + ModelHealthSnapshot.word(reason)
+                case let .notChosen(refusal, reason):
+                    writerNote = "no model was chosen — "
+                        + ModelHealthSnapshot.word(refusal) + "; " + ModelHealthSnapshot.word(reason)
+                }
+            }
             let jobID = String(UUID().uuidString.prefix(8))
             let budget = WorkBudget(
                 callLimit: max(0, arguments.argInt("callLimit") ?? 4),
@@ -1009,7 +1024,9 @@ actor ToolRunner {
             if let record = result.record {
                 kept = await background.saveRecord(record)
             }
-            return try json(JobRunReport(jobID: jobID, result: result, keptRecord: kept))
+            var report = JobRunReport(jobID: jobID, result: result, keptRecord: kept)
+            report.note = writerNote
+            return try json(report)
 
         case .projectCheckDistribution:
             let bootstrap = try Self.bootstrap(arguments)

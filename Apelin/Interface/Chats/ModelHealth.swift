@@ -1,3 +1,4 @@
+import ApelinCore
 import ApelinProtocol
 import Foundation
 
@@ -23,7 +24,21 @@ final class ModelHealth: @unchecked Sendable {
 
     /// Cache: key = retryKey, value = record
     private var cache: [String: Record] = [:]
+    /// Consecutive failed probes per model. The agent's own choice rule reads
+    /// this: a model that keeps failing is ruled out rather than tried again.
+    // FORK-PERSONALISATION: IDE C5c — mạch thất bại liên tiếp (owner, 2026-12-16)
+    private var failures: [String: Int] = [:]
+    private let failuresKey = "wiki.qaq.apelin.modelHealthFailures"
     private var isDirty = false
+
+    /// Where the agent reads health from, in the folder both processes share.
+    /// The app writes it, the agent only reads it.
+    // FORK-PERSONALISATION: IDE C5c — bản chụp sức khoẻ model dùng chung (owner, 2026-12-16)
+    static var sharedSnapshotURL: URL {
+        DataFolder.app.root
+            .appendingPathComponent("Settings", isDirectory: true)
+            .appendingPathComponent("model-health.json", isDirectory: false)
+    }
 
     private init() { load() }
 
@@ -299,17 +314,62 @@ final class ModelHealth: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         cache[retryKey] = Record(status: status, lastProbedAt: Date(), lastError: nil)
+        if case .unhealthy = status {
+            failures[retryKey] = (failures[retryKey] ?? 0) + 1
+        } else {
+            failures[retryKey] = 0
+        }
         isDirty = true
         saveInternal()
+        saveFailures()
+        writeSharedSnapshot()
+    }
+
+    private func saveFailures() {
+        guard let data = try? JSONEncoder().encode(failures) else { return }
+        defaults.set(data, forKey: failuresKey)
+    }
+
+    /// Writes what the agent may read about model health: the state of each
+    /// model and how many times in a row it failed. Nothing else leaves the
+    /// app — no key, no error text — and a write that fails only leaves the
+    /// snapshot a little older.
+    private func writeSharedSnapshot() {
+        var models: [String: [String: Any]] = [:]
+        for (key, record) in cache {
+            let state: String
+            switch record.status {
+            case .healthy: state = "healthy"
+            case .probing: state = "probing"
+            case .unhealthy: state = "unhealthy"
+            }
+            models[key] = ["state": state, "failures": failures[key] ?? 0]
+        }
+        let snapshot: [String: Any] = [
+            "updated": ISO8601DateFormatter().string(from: Date()),
+            "models": models,
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: snapshot, options: [.sortedKeys])
+        else { return }
+        let url = Self.sharedSnapshotURL
+        try? FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(),
+            withIntermediateDirectories: true,
+        )
+        try? data.write(to: url, options: .atomic)
     }
 
     private func load() {
         lock.lock()
         defer { lock.unlock() }
-        guard let data = defaults.data(forKey: storageKey),
-              let decoded = try? JSONDecoder().decode([String: Record].self, from: data)
-        else { return }
-        cache = decoded
+        if let data = defaults.data(forKey: storageKey),
+           let decoded = try? JSONDecoder().decode([String: Record].self, from: data) {
+            cache = decoded
+        }
+        if let data = defaults.data(forKey: failuresKey),
+           let decoded = try? JSONDecoder().decode([String: Int].self, from: data) {
+            failures = decoded
+        }
     }
 
     private func saveInternal() {
