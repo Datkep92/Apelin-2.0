@@ -118,6 +118,32 @@ enum ExpertJobRun {
             }
         }
     }
+
+    /// Runs the job as `run` does, then decides it with the sealed cases: what
+    /// the writer never saw is what makes it done.
+    ///
+    /// A job whose roles came back complete is still not done when a sealed
+    /// case fails, or when nothing sealed is left to judge. Those two are kept
+    /// apart: a failed case is a verdict about the work, an empty sealed set is
+    /// not, so the decision is returned beside the run and the record stays
+    /// failed in both. A sealed decision can only take a success away — it
+    /// never turns a caller's failed check into a pass.
+    static func runAndDecide(
+        _ request: Request,
+        executor: @escaping (String) -> JobRoleOutcome,
+        sealed: SealedCases,
+        check: (SealedCases.Case) -> Bool,
+    ) -> (result: Result, decision: FinalDecision) {
+        let decision = FinalCheck.run(sealed, check: check)
+        let decided: Bool
+        switch decision {
+        case .passed: decided = true
+        case .failed, .undecided: decided = false
+        }
+        var deciding = request
+        deciding.checksPassed = request.checksPassed && decided
+        return (run(deciding, executor: executor), decision)
+    }
 }
 
 /// The actors one job really has in this app, as a roster: the session that
