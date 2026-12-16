@@ -253,9 +253,12 @@ final class CrashReportViewController: UIViewController {
                 line: frame.line,
             )
         }
+        // `loaded` is set before the table is told to draw: the data source
+        // answers with no sections until it is true, so a reload made first
+        // drew nothing at all — the screen stayed blank.
+        loaded = true
         tableView.reloadData()
         emptyLabel.isHidden = true
-        loaded = true
     }
 
     private func projectRoot() -> String? {
