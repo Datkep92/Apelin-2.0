@@ -1,5 +1,6 @@
 // FORK-PERSONALISATION: IDE C5 — bài kiểm công cụ apelin_job_run (owner, 2026-12-16)
 @testable import ApelinAgent
+import enum ApelinProtocol.AgentToolName
 import Foundation
 import Testing
 
