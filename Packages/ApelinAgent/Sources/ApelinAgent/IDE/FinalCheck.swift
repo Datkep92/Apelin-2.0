@@ -42,4 +42,23 @@ enum FinalCheck {
         }
         return failed.isEmpty ? .passed(checked: checked) : .failed(checked: checked, failed: failed)
     }
+
+    /// What a run that did not pass may do next: repair again while the budget
+    /// allows, or stop with the reason. A decision that passed needs no repair,
+    /// so nothing is answered — nil is "nothing to do", not a refusal.
+    ///
+    /// The policy counts rounds, not which kind of check spoke: a sealed case
+    /// that failed and a development check that failed both take one round.
+    static func repairDecision(
+        for decision: FinalDecision,
+        attemptsAlready: Int,
+        budget: WorkBudget,
+    ) -> RepairDecision? {
+        switch decision {
+        case .passed:
+            return nil
+        case .failed, .undecided:
+            return RepairPolicy(attemptsAlready: attemptsAlready, budget: budget).decide()
+        }
+    }
 }

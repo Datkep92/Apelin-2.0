@@ -69,4 +69,28 @@ struct FinalCheckTests {
         // undecided is not a verdict about the work.
         #expect(FinalCheck.run(cases) { _ in false } == .undecided(.noSealedCase))
     }
+
+    private let budget = WorkBudget(callLimit: 4, retryLimit: 2, secondLimit: 600)
+
+    @Test
+    func `a passed decision needs no repair`() {
+        #expect(FinalCheck.repairDecision(for: .passed(checked: 2), attemptsAlready: 0, budget: budget) == nil)
+    }
+
+    @Test
+    func `a failed decision may repair until the ceiling`() {
+        let failed = FinalDecision.failed(checked: 2, failed: ["final-2"])
+        #expect(FinalCheck.repairDecision(for: failed, attemptsAlready: 0, budget: budget) == .repair(attempt: 1))
+        #expect(FinalCheck.repairDecision(for: failed, attemptsAlready: 1, budget: budget) == .repair(attempt: 2))
+        #expect(FinalCheck.repairDecision(for: failed, attemptsAlready: 2, budget: budget) == .stop(.retriesExhausted))
+    }
+
+    @Test
+    func `a check that could not decide takes a round too`() {
+        // Nothing sealed is not a verdict, but it is also not a pass: the work
+        // may still be repaired, and the ceiling still stops it.
+        let undecided = FinalDecision.undecided(.noSealedCase)
+        #expect(FinalCheck.repairDecision(for: undecided, attemptsAlready: 0, budget: budget) == .repair(attempt: 1))
+        #expect(FinalCheck.repairDecision(for: undecided, attemptsAlready: 5, budget: budget) == .stop(.retriesExhausted))
+    }
 }
