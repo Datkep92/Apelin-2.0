@@ -908,8 +908,7 @@ actor ToolRunner {
             }
             var kept = false
             if let record = result.record {
-                await background.saveRecord(record)
-                kept = true
+                kept = await background.saveRecord(record)
             }
             return try json(JobRunReport(jobID: jobID, result: result, keptRecord: kept))
 

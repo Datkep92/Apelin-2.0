@@ -109,8 +109,8 @@ struct ExpertJobRunTests {
     }
 
     @Test
-    func `a budget that cannot grant a call stops the run and is not a pass`() {
-        let spent = WorkBudget(callLimit: 0, retryLimit: 0, secondLimit: 0)
+    func `a budget with no calls left refuses before any role runs`() {
+        let spent = WorkBudget(callLimit: 0, retryLimit: 2, secondLimit: 0)
         let result = ExpertJobRun.run(
             ExpertJobRun.Request(
                 jobID: "job-3",
@@ -121,7 +121,12 @@ struct ExpertJobRunTests {
                 checksPassed: true,
             ),
         ) { _ in .passed }
-        #expect(result.record?.status != .done)
+        guard case let .notAssembled(refusal) = result else {
+            Issue.record("expected notAssembled, got \(result)")
+            return
+        }
+        #expect(refusal == .planNotStartable(.budgetExhausted))
+        #expect(result.record == nil, "no record is made when the plan may not start")
     }
 
     @Test

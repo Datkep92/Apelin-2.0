@@ -73,7 +73,7 @@ struct BackgroundJobRecordsWiringTests {
     }
 
     @Test
-    func `another session's running job is not this session's to call stopped`() async throws {
+    func `a record naming no process and no session here is left alone`() async throws {
         let url = folder()
         let store = directory(url)
         try store.save(BackgroundJobRecord(id: "bg7", status: .running, owner: "another-session"))
@@ -228,5 +228,43 @@ struct BackgroundJobNoticeWiringTests {
         ])
         #expect(said.count == 1)
         #expect(!said[0].contains("/var/mobile"))
+    }
+}
+
+@Suite("Background job identity")
+struct BackgroundJobIdentityTests {
+    private func folder() -> URL {
+        FileManager.default.temporaryDirectory
+            .appendingPathComponent("bg-id-\(UUID().uuidString)", isDirectory: true)
+    }
+
+    @Test
+    func `two sessions never share a job id, so neither writes over the other`() async throws {
+        let one = BackgroundJobs(records: BackgroundJobDirectory(directory: folder()), owner: "session-a")
+        let other = BackgroundJobs(records: BackgroundJobDirectory(directory: folder()), owner: "session-b")
+        let first = try await one.start(tool: .shellRun, label: "x") {
+            RunCodeResponse(exitCode: 0, stdout: "", stderr: "")
+        }
+        let second = try await other.start(tool: .shellRun, label: "x") {
+            RunCodeResponse(exitCode: 0, stdout: "", stderr: "")
+        }
+        #expect(first.id != second.id)
+        #expect(first.id.hasPrefix("bg1-"))
+        #expect(second.id.hasPrefix("bg1-"))
+        _ = await one.waitFor(first.id, seconds: 5, cancelled: { false })
+        _ = await other.waitFor(second.id, seconds: 5, cancelled: { false })
+    }
+
+    @Test
+    func `saving a record answers whether it reached the disk`() async throws {
+        let store = BackgroundJobDirectory(directory: folder())
+        let withFolder = BackgroundJobs(records: store, owner: "session-c")
+        let kept = await withFolder.saveRecord(BackgroundJobRecord(id: "kept", status: .done, owner: "session-c"))
+        #expect(kept)
+        #expect(try store.read(id: "kept")?.status == .done)
+
+        let withoutFolder = BackgroundJobs()
+        let missed = await withoutFolder.saveRecord(BackgroundJobRecord(id: "missed", status: .done))
+        #expect(!missed, "a session with no folder kept nothing")
     }
 }

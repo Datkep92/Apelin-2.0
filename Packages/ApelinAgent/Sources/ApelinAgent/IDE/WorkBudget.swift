@@ -49,6 +49,13 @@ struct WorkBudget: Equatable, Sendable {
         retriesUsed < retryLimit && secondsElapsed < secondLimit
     }
 
+    /// Whether work may begin at all: starting needs room for a call and time
+    /// left. A retry limit already reached never stops a job from starting —
+    /// work that asks for no retry may still run once.
+    var canStart: Bool {
+        callsUsed < callLimit && secondsElapsed < secondLimit
+    }
+
     /// True once any of the three limits has been reached. At that point the
     /// work is over: no further call or retry will be granted.
     var isExhausted: Bool {

@@ -91,6 +91,10 @@ actor BackgroundJobs {
     /// The running job of each id; it goes when the job finishes.
     private var tasks: [String: Task<Void, Never>] = [:]
     private var counter = 0
+    /// This registry's own tag. Job ids restart at 1 in every session, so the
+    /// tag is what keeps two sessions' records in the same folder apart: one
+    /// session's job is never written over another's.
+    private let tag = String(UUID().uuidString.prefix(6)).lowercased()
 
     /// How many jobs run now.
     var runningCount: Int { tasks.count }
@@ -105,7 +109,7 @@ actor BackgroundJobs {
     ) throws -> Job {
         guard tasks.count < Self.maximumRunning else { throw TooManyRunning(limit: Self.maximumRunning) }
         counter += 1
-        let id = "bg\(counter)"
+        let id = "bg\(counter)-\(tag)"
         let job = Job(id: id, tool: tool, label: label, started: Date(), finished: nil, outcome: nil)
         jobs[id] = job
         order.append(id)
@@ -162,8 +166,15 @@ actor BackgroundJobs {
         if !owner.isEmpty { record.owner = owner }
         record.started = job.started
         record.finished = job.finished
-        record.failureReason = failureReason ?? record.failureReason
-        if status == .running { record.pid = getpid() }
+        if status == .running {
+            // A job starting now carries nothing over from the record it
+            // replaces: its own reason is none yet, and the process running it
+            // is this one.
+            record.failureReason = nil
+            record.pid = getpid()
+        } else {
+            record.failureReason = failureReason ?? record.failureReason
+        }
         try? records.save(record)
     }
 
@@ -203,14 +214,22 @@ actor BackgroundJobs {
     /// Keeps one record a caller assembled itself, in the same folder as the
     /// jobs this session ran, so a job a tool recorded is read back with them.
     /// A record naming no owner takes this session's.
-    func saveRecord(_ record: BackgroundJobRecord) {
-        guard let records else { return }
+    /// Answers whether the record really reached the disk: a caller that says
+    /// it kept a record must be able to rely on that.
+    @discardableResult
+    func saveRecord(_ record: BackgroundJobRecord) -> Bool {
+        guard let records else { return false }
         var stored = record
         if stored.owner.isEmpty { stored.owner = owner }
         // The assembly is pure and stamps a fixed epoch; here is the first
         // place a real clock is known, so the record says when it was written.
         if stored.started == Date(timeIntervalSince1970: 0) { stored.started = Date() }
-        try? records.save(stored)
+        do {
+            try records.save(stored)
+            return true
+        } catch {
+            return false
+        }
     }
 
     /// What the folder says about jobs this process did not start: one left

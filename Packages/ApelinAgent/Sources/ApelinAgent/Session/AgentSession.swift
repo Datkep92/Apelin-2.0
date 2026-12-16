@@ -228,7 +228,7 @@ public actor AgentSession {
         // shown a job that looks like it is still running.
         let leftover = await runner.background.reconcileRecords()
         for said in BackgroundJobNotice.notices(for: leftover) {
-            try? await record?(AgentSessionEvent.notice(title: nil, body: said))
+            await record(AgentSessionEvent.notice(title: nil, body: said))
         }
         let mcp = await MCPBridge.connect(configuration.mcpServers, dataRoot: configuration.dataRoot)
         let mcpTools = mcp.tools

@@ -38,7 +38,7 @@ struct WorkPlan: Equatable, Sendable {
     /// people are named does the budget decide.
     func canStart() -> WorkPlanStartResult {
         guard writer != reviewer else { return .refused(.samePerson) }
-        guard !budget.isExhausted else { return .refused(.budgetExhausted) }
+        guard budget.canStart else { return .refused(.budgetExhausted) }
         return .allowed
     }
 }
