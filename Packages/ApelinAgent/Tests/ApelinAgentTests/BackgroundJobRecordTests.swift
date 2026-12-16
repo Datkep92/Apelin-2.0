@@ -102,7 +102,11 @@ struct BackgroundJobRecordTests {
             .write(to: store.url)
         let partial = try #require(try store.read())
         #expect(partial.id == "older")
-        #expect(partial.status == .queued, "an unknown status takes the default")
+        // A word this build does not know means the record came from a build
+        // that knew more than this one: the job may well have been under way,
+        // so it reads as running and recovery is what settles it. Reading it as
+        // queued would invite a second start of something already in flight.
+        #expect(partial.status == .running, "an unknown status may be running")
         #expect(partial.evidence.commit == "deadbeef")
         #expect(partial.evidence.ciRun == nil)
         #expect(partial.evidence.version == nil)

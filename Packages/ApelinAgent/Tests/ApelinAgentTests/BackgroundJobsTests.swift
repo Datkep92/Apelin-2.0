@@ -142,13 +142,13 @@ struct ShellRunBackgroundTests {
         #expect(sent.first?.invocation == .argv(["make"]))
     }
 
-    /// The job id the tool answered with, read from the answer's own JSON.
+    /// The job id read from the answer the tool gives. A background start is
+    /// answered as a sentence a person reads, so the id is taken out of that
+    /// sentence rather than out of a JSON body.
     private static func jobID(in text: String) -> String? {
-        guard
-            let data = text.data(using: .utf8),
-            let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        guard let found = text.range(of: #"bg[0-9]+-[0-9A-Za-z]+"#, options: .regularExpression)
         else { return nil }
-        return object["jobID"] as? String
+        return String(text[found])
     }
 
     /// A job id this conversation never started is answered plainly, not
