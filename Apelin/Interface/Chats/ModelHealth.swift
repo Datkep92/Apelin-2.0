@@ -31,11 +31,16 @@ final class ModelHealth: @unchecked Sendable {
     private let failuresKey = "wiki.qaq.apelin.modelHealthFailures"
     private var isDirty = false
 
-    /// Where the agent reads health from, in the folder both processes share.
-    /// The app writes it, the agent only reads it.
+    /// The folder the app and the agent worker share, set once by the app at
+    /// launch from `DataFolder.app.root`. A build that compiles this file
+    /// without the app's service layer leaves it unset, and then no snapshot is
+    /// written: health stays in the app alone and no path is guessed.
     // FORK-PERSONALISATION: IDE C5c — bản chụp sức khoẻ model dùng chung (owner, 2026-12-16)
-    static var sharedSnapshotURL: URL {
-        DataFolder.app.root
+    nonisolated(unsafe) static var sharedRoot: URL?
+
+    /// Where the agent reads health from, in that shared folder.
+    static var sharedSnapshotURL: URL? {
+        sharedRoot?
             .appendingPathComponent("Settings", isDirectory: true)
             .appendingPathComponent("model-health.json", isDirectory: false)
     }
@@ -349,9 +354,9 @@ final class ModelHealth: @unchecked Sendable {
             "updated": ISO8601DateFormatter().string(from: Date()),
             "models": models,
         ]
-        guard let data = try? JSONSerialization.data(withJSONObject: snapshot, options: [.sortedKeys])
+        guard let data = try? JSONSerialization.data(withJSONObject: snapshot, options: [.sortedKeys]),
+              let url = Self.sharedSnapshotURL
         else { return }
-        let url = Self.sharedSnapshotURL
         try? FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(),
             withIntermediateDirectories: true,

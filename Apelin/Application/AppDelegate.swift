@@ -1,4 +1,5 @@
 import AlertController
+import ApelinCore
 import ApelinProtocol
 import UIKit
 
@@ -55,6 +56,9 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         // before anything reads the folder the package made: a build that
         // saved on the container side is brought across by its first launch
         LegacyHome.bringDataAcross()
+        // The folder the agent worker shares with the app: the app writes model
+        // health there for the writer choice to read (IDE C5c).
+        ModelHealth.sharedRoot = DataFolder.app.root
         AppJournal.start()
         NetworkAccess.start()
         // Tự dò và nối lại máy tính đã ghép đôi ở cùng Wi-Fi (Computers).
