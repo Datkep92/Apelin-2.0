@@ -119,6 +119,77 @@ struct CodeCitationTools: Sendable {
         )
     }
 
+    // MARK: - outline and definition
+
+    // FORK-PERSONALISATION: tìm mã theo ký hiệu bằng tree-sitter (owner, 2026-12-18)
+    struct SymbolAnswer: Encodable {
+        var schemaVersion = 1
+        var action: String
+        var symbol: String?
+        var symbols: [SymbolOutline.Symbol]
+        var scannedFiles: Int
+        var truncated: Bool
+    }
+
+    /// The declarations of one file.
+    func outline(_ arguments: JSONValue) throws -> SymbolAnswer {
+        let path = try arguments.requireString("path")
+        let real = try root.resolveExisting(path)
+        guard SymbolOutline.extensions.contains((real as NSString).pathExtension.lowercased()) else {
+            throw ToolArgumentError("outline reads Swift, Objective-C, C and C++ files; use file_grep on \(path)")
+        }
+        guard let data = Self.contents(ofFileAt: real) else {
+            throw ToolArgumentError("\(path) is not a readable file under \(Self.maximumFileBytes) bytes")
+        }
+        return SymbolAnswer(
+            action: "outline",
+            symbols: SymbolOutline.symbols(in: data, path: root.relative(real)),
+            scannedFiles: 1,
+            truncated: false,
+        )
+    }
+
+    /// Where a name is declared, with the lines each declaration covers.
+    func definition(_ arguments: JSONValue) throws -> SymbolAnswer {
+        let symbol = try Self.symbol(arguments)
+        let limit = min(Self.maximumCitations, max(1, arguments.argInt("max_citations") ?? Self.defaultCitations))
+        let start = try arguments.argNonEmptyString("path").map { try root.resolveExisting($0) } ?? root.path
+        var found: [SymbolOutline.Symbol] = []
+        var scanned = 0
+        var visited = 0
+        var truncated = false
+        var stack = [start]
+        while let current = stack.popLast(), !truncated {
+            var info = stat()
+            guard lstat(current, &info) == 0 else { continue }
+            if info.st_mode & S_IFMT == S_IFDIR {
+                let entries = (try? FileManager.default.contentsOfDirectory(atPath: current)) ?? []
+                for entry in entries.sorted(by: >) where !Self.skippedDirectories.contains(entry) {
+                    visited += 1
+                    stack.append((current as NSString).appendingPathComponent(entry))
+                }
+                truncated = visited > Self.maximumWalkEntries
+                continue
+            }
+            guard info.st_mode & S_IFMT == S_IFREG,
+                  SymbolOutline.extensions.contains((current as NSString).pathExtension.lowercased()),
+                  // Parsing is the dear part: only a file that says the name.
+                  let data = Self.contents(ofFileAt: current),
+                  data.range(of: Data(symbol.utf8)) != nil
+            else { continue }
+            scanned += 1
+            found += SymbolOutline.symbols(in: data, path: root.relative(current)).filter { $0.name == symbol }
+            truncated = found.count >= limit || scanned >= Self.maximumFiles
+        }
+        return SymbolAnswer(
+            action: "definition",
+            symbol: symbol,
+            symbols: Array(found.prefix(limit)),
+            scannedFiles: scanned,
+            truncated: truncated,
+        )
+    }
+
     // MARK: - check
 
     /// What the citations a reply rests on are now: the same four answers a

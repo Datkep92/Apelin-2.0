@@ -851,10 +851,12 @@ actor ToolRunner {
         // writing, and a hit is a candidate for what a change touches.
         case .codeCitations:
             let citations = CodeCitationTools(root: root)
-            if arguments.argString("action") == "check" {
-                return try json(citations.check(arguments))
+            switch arguments.argString("action") {
+            case "check": return try json(citations.check(arguments))
+            case "outline": return try json(citations.outline(arguments))
+            case "definition": return try json(citations.definition(arguments))
+            default: return try json(citations.resolve(arguments))
             }
-            return try json(citations.resolve(arguments))
 
         // FORK-PERSONALISATION: IDE C6a — so viec gui sang may khac (owner, 2026-12-16)
         case .remoteJobs:

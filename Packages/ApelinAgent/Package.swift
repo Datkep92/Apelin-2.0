@@ -39,6 +39,8 @@ let package = Package(
         // The agent tool extensions' manifests and their validation, read
         // to offer their tools. System code only.
         .package(path: "../ApelinToolHost"),
+        // The vendored Tree-sitter runtime and grammars, for symbol search.
+        .package(path: "../Runestone"),
     ],
     targets: [
         .target(
@@ -60,6 +62,8 @@ let package = Package(
                 // ToolManifestValidator: the installed agent tool extensions
                 // whose tools a session offers.
                 .product(name: "ApelinToolCore", package: "ApelinToolHost"),
+                // code_citations' outline and definition actions.
+                .product(name: "TreeSitterGrammars", package: "Runestone"),
             ],
             path: "Sources/ApelinAgent",
         ),

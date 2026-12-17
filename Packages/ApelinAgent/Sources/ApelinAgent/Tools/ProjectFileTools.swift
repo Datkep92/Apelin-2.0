@@ -663,21 +663,37 @@ struct ProjectFileTools: Sendable {
             throw ToolArgumentError("invalid regular expression: \(pattern)")
         }
         let real = try root.resolveExisting(path)
+        let context = min(5, max(0, arguments.argInt("context") ?? 0))
         var results: [String] = []
+        var matched = 0
 
         func search(_ file: String) {
             if let glob, fnmatch(glob, (file as NSString).lastPathComponent, 0) != 0 {
                 return
             }
             guard let text = try? readText(file, limit: Self.maxGrepFileBytes) else { return }
-            for (index, line) in text.components(separatedBy: "\n").enumerated() {
+            let lines = text.components(separatedBy: "\n")
+            // The last line already shown, so windows that touch are not
+            // shown twice.
+            var shownThrough = -1
+            for (index, line) in lines.enumerated() {
                 let range = NSRange(line.startIndex..., in: line)
-                if expression.firstMatch(in: line, range: range) != nil {
-                    let excerpt = line.count > 300 ? String(line.prefix(300)) + "…" : line
-                    results.append("\(shown(file)):\(index + 1): \(excerpt)")
-                    if results.count >= maxResults {
-                        return
+                guard expression.firstMatch(in: line, range: range) != nil else { continue }
+                let first = max(index - context, shownThrough + 1)
+                let last = min(index + context, lines.count - 1)
+                if first <= last {
+                    for around in first ... last {
+                        let text = lines[around]
+                        let excerpt = text.count > 300 ? String(text.prefix(300)) + "…" : text
+                        // `:` marks a match, `-` a line around one, as grep does.
+                        let mark = expression.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) == nil ? "-" : ":"
+                        results.append("\(shown(file))\(mark)\(around + 1)\(mark) \(excerpt)")
                     }
+                    shownThrough = last
+                }
+                matched += 1
+                if matched >= maxResults {
+                    return
                 }
             }
         }
@@ -687,7 +703,7 @@ struct ProjectFileTools: Sendable {
         if isDirectory.boolValue {
             enumerateFiles(under: real) { file in
                 search(file)
-                return results.count < maxResults
+                return matched < maxResults
             }
         } else {
             search(real)

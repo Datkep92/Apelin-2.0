@@ -32,6 +32,9 @@ let package = Package(
         .library(name: "Runestone", targets: ["Runestone"]),
         .library(name: "RunestoneLanguageSupport", targets: ["RunestoneLanguageSupport"]),
         .library(name: "RunestoneThemeSupport", targets: ["RunestoneThemeSupport"]),
+        // The parser alone, without the text view: apelin-agent's symbol
+        // search.
+        .library(name: "TreeSitterGrammars", targets: ["TreeSitter", "TreeSitterC", "TreeSitterObjC", "TreeSitterSwift"]),
     ],
     targets: [
         // lib.c includes every other runtime source; compiling them again

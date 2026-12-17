@@ -539,8 +539,10 @@ harness:
 		done; \
 		{ find "$$scratch/out" -name '*.modulemap' -path '*GeneratedModuleMaps*' 2>/dev/null; \
 		  find "$$scratch" -path '*/debug/*.build/module.modulemap' -not -path '*/out/*' -not -path '*/index-build/*' 2>/dev/null; \
-		  find "$$scratch/checkouts" -name module.modulemap -not -path '*/Tests/*' 2>/dev/null; } \
+		  find "$$scratch/checkouts" -name module.modulemap -not -path '*/Tests/*' 2>/dev/null; \
+		  if [[ "$$scratch" == "$(AGENT_SCRATCH)" ]]; then find "$(RUNESTONE)/Sources" -path '*/TreeSitter*/include/module.modulemap'; fi; } \
 			| sed 's/^/-Xcc -fmodule-map-file=/'; \
+		if [[ "$$scratch" == "$(AGENT_SCRATCH)" ]]; then echo "-Xcc -I$(RUNESTONE)/Sources/TreeSitter/include"; fi; \
 		find "$$scratch/artifacts" -type d -name '*.framework' -path '*/macos-*' -prune 2>/dev/null \
 			| xargs -n1 dirname | sort -u | sed 's/^/-F /'; \
 	}; \
