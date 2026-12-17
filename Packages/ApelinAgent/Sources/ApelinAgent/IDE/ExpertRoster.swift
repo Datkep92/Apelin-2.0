@@ -41,9 +41,6 @@ struct RoleAssignment: Equatable, Sendable {
     /// Absent when the job is small enough that arguing against it would cost
     /// more than it finds.
     var challenger: Expert? = nil
-    /// The expert asked to argue against the change, when the job needs one.
-    /// Never the writer and never the checker.
-    var challenger: Expert?
 }
 
 /// Why a roster could not fill one job's roles. A refusal never changes the
