@@ -12,6 +12,9 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
     private var hidden: Set<String>
     private var loader: Task<Void, Never>?
     private var discoveryFailed = false
+    /// A "Check Selected" run is going: the menu's own item is off until it
+    /// finishes.
+    private var checkingSelected = false
     private var saving = false
     private var verification: TaskHandle?
     private let search = UISearchController(searchResultsController: nil)
@@ -54,16 +57,18 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
             primaryAction: UIAction { [weak self] _ in self?.save() },
             menu: menu,
         )
-        if usesAPIKey {
-            let add = UIBarButtonItem(
-                image: UIImage(systemName: "plus"),
-                primaryAction: UIAction { [weak self] _ in self?.addCustomModel() },
-            )
-            add.accessibilityLabel = String(localized: "Add Custom Model")
-            navigationItem.rightBarButtonItems = [save, useSelectedButton, checkSelectedButton, add]
-        } else {
-            navigationItem.rightBarButtonItems = [save, useSelectedButton, checkSelectedButton]
-        }
+        // FORK-PERSONALISATION: model-page-bar-overflow
+        // Save, + and "…" are what a 375-point iPhone's bar holds. "Use
+        // Selected" and "Check Selected" sat beside them as their own text
+        // buttons, and the bar drew them on top of one another with Save and
+        // + off the screen — the + the footer tells the reader to tap was not
+        // reachable at all. They are in the "…" menu now.
+        let add = UIBarButtonItem(
+            image: UIImage(systemName: "plus"),
+            primaryAction: UIAction { [weak self] _ in self?.addCustomModel() },
+        )
+        add.accessibilityLabel = String(localized: "Add Custom Model")
+        navigationItem.rightBarButtonItems = usesAPIKey ? [save, add, moreButton] : [save, moreButton]
         navigationItem.leftBarButtonItem = selectAllButton
         search.searchResultsUpdater = self
         search.obscuresBackgroundDuringPresentation = false
@@ -119,11 +124,36 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
         }
     }()
 
-    private lazy var useSelectedButton: UIBarButtonItem = {
-        let button = UIBarButtonItem(title: String(localized: "Use Selected"), menu: nil)
-        button.accessibilityLabel = String(localized: "Use Selected Model")
+    /// The bar's own overflow: a control whose title is a picture needs a
+    /// name, and a menu attached to it is opened by a tap on it.
+    private lazy var moreButton: UIBarButtonItem = {
+        let button = UIBarButtonItem(image: UIImage(systemName: "ellipsis.circle"), menu: nil)
+        button.accessibilityLabel = String(localized: "More")
         return button
     }()
+
+    /// What the "…" menu holds: the models the checked rows can be used with,
+    /// as a section of its own so picking one is still two taps, and the
+    /// health check over them, off while nothing is checked or a run is going.
+    private func moreMenu() -> UIMenu {
+        let choices = selected.sorted()
+        var children: [UIMenuElement] = []
+        if !choices.isEmpty {
+            children.append(UIMenu(
+                title: String(localized: "Use This Model"),
+                options: .displayInline,
+                children: choices.map { model in
+                    UIAction(title: model) { [weak self] _ in self?.useSelectedModel(model) }
+                },
+            ))
+        }
+        children.append(UIAction(
+            title: String(localized: "Check Selected"),
+            image: UIImage(systemName: "bolt"),
+            attributes: choices.isEmpty || checkingSelected ? .disabled : [],
+        ) { [weak self] _ in self?.checkSelected() })
+        return UIMenu(children: children)
+    }
 
     private func updateRows() {
         dataSource.headerTitle = { [weak self] _ in
@@ -137,15 +167,7 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
         }
         dataSource.allowsEditing = usesAPIKey
         dataSource.update([(0, shown.map { ModelRow(id: $0, selected: selected.contains($0)) })], reconfigure: true)
-        let choices = selected.sorted()
-        useSelectedButton.isEnabled = !choices.isEmpty
-        useSelectedButton.menu = choices.isEmpty ? nil : UIMenu(
-            title: String(localized: "Use This Model"),
-            children: choices.map { model in
-                UIAction(title: model) { [weak self] _ in self?.useSelectedModel(model) }
-            },
-        )
-        checkSelectedButton.isEnabled = !choices.isEmpty
+        moreButton.menu = moreMenu()
     }
 
     /// Selects every shown model.
@@ -159,16 +181,6 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
         for model in shown { selected.remove(model) }
         updateRows()
     }
-
-    private lazy var checkSelectedButton: UIBarButtonItem = {
-        let button = UIBarButtonItem(
-            title: String(localized: "Check Selected"),
-            primaryAction: UIAction { [weak self] _ in self?.checkSelected() },
-        )
-        button.accessibilityLabel = String(localized: "Check Selected Models")
-        button.isEnabled = false
-        return button
-    }()
 
     private var usesAPIKey: Bool {
         account.isAPIKeyAccount
@@ -313,7 +325,8 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
     /// results are shared with the chat's model picker.
     private func checkSelected() {
         guard !selected.isEmpty, account.baseURL != nil else { return }
-        checkSelectedButton.isEnabled = false
+        checkingSelected = true
+        moreButton.menu = moreMenu()
         let models = Array(selected)
         ModelHealth.shared.runHealthCheck(
             accounts: [account],
@@ -321,7 +334,8 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
             onProgress: { _, _, _ in },
             completion: { [weak self] in
                 guard let self else { return }
-                checkSelectedButton.isEnabled = !self.selected.isEmpty
+                self.checkingSelected = false
+                self.moreButton.menu = self.moreMenu()
                 let failed = models.compactMap { model in
                     let key = ModelProbe.retryKey(account: self.account, model: model)
                     return ModelHealth.shared.state(for: key) == .unhealthy ? model : nil
