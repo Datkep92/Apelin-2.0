@@ -76,6 +76,21 @@ def mentions(path, symbol):
     return re.search(r"\b" + re.escape(symbol) + r"\b", text) is not None
 
 
+def module_root(path):
+    """The folder that holds a whole module, so a caller and its callee are read
+    together: `X/Sources/<Module>/…`, or the declaration's own folder when the
+    file is not laid out that way."""
+    directory = os.path.dirname(os.path.normpath(path))
+    probe = directory
+    while True:
+        parent = os.path.dirname(probe)
+        if os.path.basename(parent) == "Sources":
+            return probe
+        if parent == probe or parent == os.path.dirname(ROOT):
+            return directory
+        probe = parent
+
+
 def relative(path):
     try:
         return os.path.relpath(path, ROOT)
@@ -83,7 +98,7 @@ def relative(path):
         return path
 
 
-def edges_in(path, symbol, text):
+def edges_in(symbol, text):
     """The edges the reader printed, each attributed to the file it is in.
 
     One read may carry several files (a caller beside the file that declares
@@ -91,7 +106,7 @@ def edges_in(path, symbol, text):
     """
     edges = []
     current = None
-    current_file = path
+    current_file = ""
     for line in text.splitlines():
         opened = re.search(r'\(source_file "(.+)"', line)
         if opened:
@@ -127,7 +142,7 @@ def edges_in(path, symbol, text):
                         "path": relative(current_file),
                         "line": int(site.group(2)) if site else 0,
                         "kind": "declaration",
-                        "target": {"path": relative(path), "line": int(site.group(2)) if site else 0},
+                        "target": {"path": relative(current_file), "line": int(site.group(2)) if site else 0},
                         "confidence": "resolved",
                         "evidence": "ast",
                     })
@@ -170,38 +185,43 @@ def main(argv):
         if run.returncode != 0 or not run.stdout:
             failures += 1
             continue
-        for edge in edges_in(path, symbol, run.stdout):
+        for edge in edges_in(symbol, run.stdout):
             edge["confidence"] = confidence
             edges.append(edge)
     declared_in = sorted({os.path.normpath(os.path.join(ROOT, e["path"]))
                           for e in edges if e["kind"] == "declaration"})
-    resolved = {(e["path"], e["line"], e["kind"]) for e in edges}
-    retried = 0
-    if declared_in:
-        for path in interesting:
-            if os.path.normpath(path) in declared_in:
-                continue
-            for declaration in declared_in:
-                run = subprocess.run(
-                    ["swiftc"] + flags + ["-module-name", "apelin_edges", "-dump-ast", declaration, path],
-                    capture_output=True, text=True, timeout=180,
-                )
-                # Đọc nhiều tệp một lần thì bộ đọc in ra stderr, không phải stdout.
-                dump = run.stdout or run.stderr or ""
-                if run.returncode != 0 or "(?" in dump or "(source_file" not in dump:
-                    why = dump.strip().splitlines()
-                    notes.append("đọc lại cùng " + os.path.basename(declaration) + " hỏng: " + (why[0] if why else "không rõ"))
-                    continue
-                retried += 1
-                for edge in edges_in(path, symbol, dump):
-                    edge["confidence"] = "resolved"
-                    key = (edge["path"], edge["line"], edge["kind"])
-                    if key not in resolved:
-                        resolved.add(key)
-                        edges.append(edge)
-                break
-    if retried:
-        notes.append(f"{retried} tệp được đọc lại cùng tệp khai báo để lời gọi giải được")
+    resolved_keys = {(e["path"], e["line"], e["kind"]) for e in edges}
+    # Lời gọi chỉ giải được khi bộ đọc có **cả mô-đun**: đọc một tệp gọi cạnh tệp
+    # khai báo vẫn thiếu kiểu của các tệp anh em (đo trên Mac: 0 lời gọi đã giải).
+    modules = sorted({module_root(path) for path in declared_in})
+    dumped = 0
+    for module in modules:
+        files = sorted(swift_files([module]))
+        if not files or len(files) > 300:
+            notes.append(f"bỏ qua mô-đun {relative(module)} ({len(files)} tệp, quá nhiều để đọc một lần)")
+            continue
+        run = subprocess.run(
+            ["swiftc"] + flags + ["-module-name", "apelin_edges", "-dump-ast"] + files,
+            capture_output=True, text=True, timeout=600,
+        )
+        # Đọc nhiều tệp một lần thì bộ đọc in ra stderr, không phải stdout.
+        dump = run.stdout or run.stderr or ""
+        if run.returncode != 0 or "(source_file" not in dump:
+            why = [line for line in dump.splitlines() if "error:" in line]
+            notes.append(
+                "đọc cả mô-đun " + relative(module) + " hỏng: "
+                + (why[0].strip() if why else "bộ đọc không trả về gì")
+            )
+            continue
+        dumped += 1
+        for edge in edges_in(symbol, dump):
+            edge["confidence"] = "resolved"
+            key = (edge["path"], edge["line"], edge["kind"])
+            if key not in resolved_keys:
+                resolved_keys.add(key)
+                edges.append(edge)
+    if dumped:
+        notes.append(f"đọc cả mô-đun cho {dumped} mô-đun: lời gọi giải được trong đó")
     if parsed_only:
         notes.append(f"{parsed_only} tệp chỉ đọc ở mức cú pháp (nhập mô-đun chưa giải được trên máy)")
     if failures:
