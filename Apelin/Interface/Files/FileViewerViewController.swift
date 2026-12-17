@@ -121,7 +121,7 @@ final class FileViewerViewController: UIViewController {
     }
 
     private func applyTheme() {
-        let theme = theme
+        let theme = self.theme
         textView.theme = theme
         textView.backgroundColor = theme.backgroundColor
     }

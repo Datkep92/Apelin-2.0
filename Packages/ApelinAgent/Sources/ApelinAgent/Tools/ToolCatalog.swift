@@ -1016,7 +1016,7 @@ enum ToolReason {
     static func adding(to schema: JSONValue) -> JSONValue {
         guard case var .object(fields) = schema,
               case var .object(properties)? = fields["properties"] else { return schema }
-        properties[key] = Schema.string("A few words on why you are making this call, shown to the user while it runs, e.g. \"Check how the tweak hooks SpringBoard\". Write it in the user's language.")
+        properties[key] = Schema.string("Why, in a few words of the user's language; shown while it runs.")
         fields["properties"] = .object(properties)
         var required: [JSONValue] = []
         if case let .array(existing)? = fields["required"] {

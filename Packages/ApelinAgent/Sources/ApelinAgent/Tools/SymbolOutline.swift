@@ -64,9 +64,9 @@ enum SymbolOutline {
         // overflow a worker's stack.
         var stack = [ts_tree_root_node(tree)]
         while let node = stack.popLast(), found.count < maximumPerFile {
-            let kind = type(node)
-            if declarations.contains(kind), let symbol = symbol(node, kind: kind, bytes: bytes, path: path) {
-                found.append(symbol)
+            let kind = self.kind(of: node)
+            if declarations.contains(kind), let entry = declaration(node, kind: kind, bytes: bytes, path: path) {
+                found.append(entry)
             }
             if bodies.contains(kind) {
                 continue
@@ -80,7 +80,7 @@ enum SymbolOutline {
         return found
     }
 
-    private static func type(_ node: TSNode) -> String {
+    private static func kind(of node: TSNode) -> String {
         ts_node_type(node).map { String(cString: $0) } ?? ""
     }
 
@@ -97,7 +97,7 @@ enum SymbolOutline {
 
     /// The identifier a declaration introduces: its `name`, else the end of
     /// its declarator chain, else its first identifier.
-    private static func name(_ node: TSNode, _ bytes: [UInt8]) -> String? {
+    private static func identifier(_ node: TSNode, _ bytes: [UInt8]) -> String? {
         if let named = field(node, "name") {
             return text(named, bytes)
         }
@@ -109,19 +109,19 @@ enum SymbolOutline {
         }
         for index in 0 ..< ts_node_named_child_count(node) {
             let child = ts_node_named_child(node, index)
-            if type(child).hasSuffix("identifier") {
+            if kind(of: child).hasSuffix("identifier") {
                 return text(child, bytes)
             }
         }
         return nil
     }
 
-    private static func symbol(_ node: TSNode, kind: String, bytes: [UInt8], path: String) -> Symbol? {
+    private static func declaration(_ node: TSNode, kind: String, bytes: [UInt8], path: String) -> Symbol? {
         // `struct Foo x;` names a type, it does not declare one.
         if kind.hasSuffix("_specifier"), field(node, "body") == nil {
             return nil
         }
-        guard let name = name(node, bytes), !name.isEmpty else { return nil }
+        guard let name = identifier(node, bytes), !name.isEmpty else { return nil }
         let header = text(node, bytes).prefix(while: { $0 != "\n" }).trimmingCharacters(in: .whitespaces)
         return Symbol(
             path: path,
