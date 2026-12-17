@@ -118,6 +118,33 @@ struct PathEscapeTests {
     }
 
     @Test
+    func `several edits are written together or not at all`() throws {
+        defer { home.remove() }
+        try home.write("multi.txt", "alpha\nbeta\ngamma\n")
+
+        let result = try tools.patchFile(["path": "multi.txt", "edits": [
+            ["old_text": "alpha", "new_text": "one"],
+            ["old_text": "gamma", "new_text": "three"],
+        ]])
+        #expect(result.contains("2 replacements"))
+        #expect(try home.read("multi.txt") == "one\nbeta\nthree\n")
+
+        // The second block is missing, so the first is not written either.
+        #expect(throws: ToolArgumentError.self) {
+            _ = try tools.patchFile(["path": "multi.txt", "edits": [
+                ["old_text": "beta", "new_text": "two"],
+                ["old_text": "delta", "new_text": "four"],
+            ]])
+        }
+        #expect(throws: ToolArgumentError.self) {
+            _ = try tools.patchFile(["path": "multi.txt", "old_text": "beta", "new_text": "two", "edits": [
+                ["old_text": "one", "new_text": "1"],
+            ]])
+        }
+        #expect(try home.read("multi.txt") == "one\nbeta\nthree\n")
+    }
+
+    @Test
     func `project names are single safe components`() {
         for bad in ["", ".", "..", ".hidden", "a/b", "a\0b"] {
             #expect(throws: PathPolicyError.self) { try ProjectName(bad) }

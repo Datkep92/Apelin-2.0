@@ -3,9 +3,8 @@ import Foundation
 import Testing
 
 /// The write tools ask the shared work budget before they touch a file, spend
-/// one call on a write that succeeded, and return with a verification line the
-/// existing `ChangeVerification` decided.
-@Suite("File write budget and verification")
+/// one call on a write that succeeded, and are followed by a syntax check.
+@Suite("File write budget and syntax check")
 struct ProjectFileBudgetTests {
     private func tools(
         _ home: TemporaryHome,
@@ -97,24 +96,39 @@ struct ProjectFileBudgetTests {
     }
 
     @Test
-    func `a successful write returns a verification line decided by ChangeVerification`() throws {
+    func `the syntax check reads JSON here and leaves sources to a compiler`() throws {
         let home = try TemporaryHome()
         defer { home.remove() }
-        let files = try tools(home, budget: FileWriteBudget(callLimit: 1))
+        try home.write("good.json", "{\"a\": 1}")
+        try home.write("bad.json", "{\"a\": ")
+        try home.write("Hook.m", "int a;\n")
+        try home.write("notes.txt", "hi\n")
+        let check = try SyntaxCheck(root: ScopedRoot(home.projectURL))
 
-        let written = try files.createFile(["path": "note.txt", "content": "hi\n"])
-        let line = try #require(
-            written.split(separator: "\n").first { $0.hasPrefix("Verification: ") }.map(String.init),
-        )
-        let expected = ChangeVerification.verify(
-            files: ["note.txt"],
-            evidence: ChangeEvidence(),
-            checksPassed: true,
-        )
-        #expect(line.contains(expected.conclusion.rawValue))
-        #expect(!expected.reasons.isEmpty)
-        for reason in expected.reasons {
-            #expect(line.contains(reason), "the line names the reason \"\(reason)\"")
+        #expect(check.plan(for: "good.json") == .answer("Syntax: ok"))
+        if case let .answer(line) = check.plan(for: "bad.json") {
+            #expect(line.hasPrefix("Syntax: error"))
+        } else {
+            Issue.record("bad.json should be answered without a compiler")
         }
+        if case let .compile(argv) = check.plan(for: "Hook.m") {
+            #expect(argv.first == "clang")
+            #expect(argv.contains("-fsyntax-only"))
+            #expect(argv.last == "Hook.m")
+        } else {
+            Issue.record("Hook.m goes to clang")
+        }
+        #expect(check.plan(for: "notes.txt") == .skip)
+    }
+
+    @Test
+    func `only the compiler's own errors count against a file`() {
+        func response(_ code: Int32, _ stderr: String) -> RunCodeResponse {
+            RunCodeResponse(exitCode: code, stdout: "", stderr: stderr)
+        }
+        #expect(SyntaxCheck.verdict(response(0, ""), path: "a.m").hasPrefix("Syntax: ok"))
+        #expect(SyntaxCheck.verdict(response(1, "a.m:1:5: error: expected ';'"), path: "a.m").hasPrefix("Syntax: 1 error(s)"))
+        #expect(SyntaxCheck.verdict(response(1, "a.m:1:9: fatal error: 'x.h' file not found"), path: "a.m").contains("not checked"))
+        #expect(SyntaxCheck.verdict(response(132, ""), path: "a.m").contains("not checked"))
     }
 }

@@ -119,6 +119,10 @@ public struct ChannelHostBackend: AgentHostBackend {
         )
     }
 
+    public func syntaxCheck(_ request: RunCodeRequest) async throws -> RunCodeResponse? {
+        try await runCode(request)
+    }
+
     static func spec(_ invocation: RunCodeInvocation) -> RunCodeSpec {
         switch invocation {
         case let .argv(argv): .argv(argv)

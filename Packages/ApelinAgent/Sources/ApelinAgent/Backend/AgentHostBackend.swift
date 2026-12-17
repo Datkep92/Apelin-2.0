@@ -15,6 +15,9 @@ import Foundation
 public protocol AgentHostBackend: Sendable {
     /// Run a command or script inside the project, as mobile.
     func runCode(_ request: RunCodeRequest) async throws -> RunCodeResponse
+    /// The compiler run that follows a file write (`SyntaxCheck`); nil from
+    /// a host that runs none.
+    func syntaxCheck(_ request: RunCodeRequest) async throws -> RunCodeResponse?
     /// Build the project with the registered toolchain and SDK.
     func build(_ request: BuildRequest) async throws -> BuildResponse
     /// Package and install a built artifact through Irisin's daemon.
@@ -269,4 +272,10 @@ public enum ApprovalEvidence: Sendable, Hashable, Codable {
     /// approved "for this session": the host accepts it only for a command
     /// and working directory it recorded a session grant for.
     public static let sessionRequestID = "session"
+}
+
+public extension AgentHostBackend {
+    func syntaxCheck(_: RunCodeRequest) async throws -> RunCodeResponse? {
+        nil
+    }
 }

@@ -47,7 +47,12 @@ public extension AgentToolName {
     /// Optional parameters whose empty value is an instruction, kept by
     /// `ToolArguments.normalized`: an empty author field clears it.
     internal var argumentsWhereEmptyMeansSomething: Set<String> {
-        self == .gitSetAuthor ? ["name", "email"] : []
+        switch self {
+        case .gitSetAuthor: ["name", "email"]
+        // An empty `new_text` deletes `old_text`.
+        case .fileEdit: ["new_text"]
+        default: []
+        }
     }
 
     /// The conversation tools, which may name another project.
@@ -150,7 +155,7 @@ public extension AgentToolName {
         // FORK-PERSONALISATION: công cụ todo_update, danh sách việc còn lại (owner, 2026-12-10)
         case .todoUpdate: "Write the list of work that outlives this turn: the items the user wants and whether each one is done, kept apart from plan_update, which is the bar of the run running now and is cleared when it ends. Send `items` with `replace` left out to write the whole list — that is how it is first written and how it is tidied — and send only the item that changed with `replace: false` to tick it done or add one, so the rest of the list stands as it was. An item is one line of at most \(AgentTodoRules.maximumTextCharacters) characters, and the list holds at most \(AgentTodoRules.maximumItems) items. Send no items at all — nothing in the call, or an empty list — to clear the list when nothing is left. The list is written into the session's log, so it survives a compaction, a model switch and a conversation opened again, and it is put in front of the model every turn: write it down instead of keeping it in your head."
         case .fileWrite: "Create a file or replace its whole content, inside the project. What it replaces is copied first, and the result names the copy and the file's sha256; pass expected_sha256, from an earlier result, to refuse the write when the file has changed since."
-        case .fileEdit: "Replace an exact snippet of a project file with new text; returns a diff. The snippet must occur exactly once unless replace_all is set. What it replaces is copied first, the result names the copy and the file's sha256, and expected_sha256 refuses an edit of a file that changed since it was read."
+        case .fileEdit: "Replace exact snippets of a project file with new text; returns a diff. Give old_text and new_text, or edits for several places in one file: they apply in order, and either all are written or none. A snippet must occur exactly once unless replace_all is set. What it replaces is copied first, the result names the copy and the file's sha256, and expected_sha256 refuses an edit of a file that changed since it was read."
         case .fileCreate: "Create a new project file; fails if it already exists."
         case .fileRead: "Read a project file, optionally a range of lines. An image (PNG, JPEG, GIF, HEIC, WebP, TIFF or BMP), such as an attached one, comes back as a picture you can see, scaled down; frame picks one frame of an animated image. Also reads, never writes, Apelin's development extensions and the registered SDKs by absolute path."
         case .fileList: "List a project folder, or by absolute path a folder of Apelin's development extensions or the registered SDKs."
@@ -697,8 +702,18 @@ public extension AgentToolName {
                 "old_text": Schema.string("Exact text to replace."),
                 "new_text": Schema.string("Replacement text."),
                 "replace_all": Schema.boolean("Replace every occurrence instead of exactly one."),
+                "edits": .object([
+                    "type": "array",
+                    "description": .string("Several replacements in this file, instead of old_text and new_text."),
+                    "maxItems": .int(ProjectFileTools.maximumReplacements),
+                    "items": Schema.object([
+                        "old_text": Schema.string("Exact text to replace."),
+                        "new_text": Schema.string("Replacement text."),
+                        "replace_all": Schema.boolean("Replace every occurrence instead of exactly one."),
+                    ], required: ["old_text", "new_text"]),
+                ]),
                 "expected_sha256": Schema.string("Refuse the edit unless the file hashes to this, from an earlier result; omit to edit whatever is there now."),
-            ], required: ["path", "old_text", "new_text"])
+            ], required: ["path"])
         case .fileCreate:
             Schema.object([
                 "path": Schema.string("Path relative to the project root."),

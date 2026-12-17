@@ -814,11 +814,14 @@ actor ToolRunner {
             }
             return AgentToolResult(content: content)
 
-        case .fileWrite: return try text(files.writeFile(arguments))
+        case .fileWrite:
+            return try await text(checked(files.writeFile(arguments), arguments, context))
 
-        case .fileEdit: return try text(files.patchFile(arguments))
+        case .fileEdit:
+            return try await text(checked(files.patchFile(arguments), arguments, context))
 
-        case .fileCreate: return try text(files.createFile(arguments))
+        case .fileCreate:
+            return try await text(checked(files.createFile(arguments), arguments, context))
 
         case .fileRead:
             // An image comes back as a picture, as a screenshot does.
@@ -1865,6 +1868,37 @@ actor ToolRunner {
     }
 
     /// The read tools against the root this call's `path` lies in.
+    // FORK-PERSONALISATION: kiểm cú pháp ngay sau khi sửa tệp (owner, 2026-12-18)
+    /// A write's answer with what `SyntaxCheck` says about the file now. The
+    /// write has happened by then, so nothing here may fail the call.
+    private func checked(_ written: String, _ arguments: JSONValue, _ context: HostCallContext) async -> String {
+        guard let path = arguments.argString("path") else { return written }
+        let check = SyntaxCheck(root: root)
+        switch check.plan(for: path) {
+        case .skip:
+            return written
+        case let .answer(line):
+            return written + "\n" + line
+        case let .compile(argv):
+            // The host decides from the session's mode whether a command
+            // nobody approved may run; a refusal is "not checked".
+            var unasked = context
+            unasked.approval = .notRequired
+            let request = RunCodeRequest(
+                context: unasked,
+                invocation: .argv(argv),
+                workingDirectory: ".",
+                timeoutSeconds: SyntaxCheck.timeoutSeconds,
+            )
+            do {
+                guard let response = try await backend.syntaxCheck(request) else { return written }
+                return written + "\n" + SyntaxCheck.verdict(response, path: path)
+            } catch {
+                return written + "\nSyntax: not checked (the command was not allowed or did not start)"
+            }
+        }
+    }
+
     private func readFiles(_ arguments: JSONValue) -> ProjectFileTools {
         let path = arguments.argString("path") ?? "."
         guard let readOnly = readOnlyRoots.root(containing: path) else { return ProjectFileTools(root: root) }

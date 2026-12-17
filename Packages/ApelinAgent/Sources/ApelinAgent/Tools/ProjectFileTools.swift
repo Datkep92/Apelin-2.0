@@ -114,7 +114,6 @@ struct ProjectFileTools: Sendable {
         let written = Data(content.utf8)
         return "\(target.exists ? "Replaced" : "Created") \(relative) (\(written.count) bytes, \(change))"
             + " sha256 \(Self.digest(written))\(backup)"
-            + verificationLine(for: relative)
     }
 
     func createFile(_ arguments: JSONValue) throws -> String {
@@ -131,16 +130,84 @@ struct ProjectFileTools: Sendable {
         let relative = root.relative(target.finalPath)
         return "Created \(relative) (\(written.count) bytes, \(LineDiff.counts(old: "", new: content)))"
             + " sha256 \(Self.digest(written))"
-            + verificationLine(for: relative)
+    }
+
+    // FORK-PERSONALISATION: nhiều khối sửa trong một lần gọi file_edit (owner, 2026-12-18)
+    /// One replacement of `file_edit`.
+    struct Replacement {
+        var oldText: String
+        var newText: String
+        var replaceAll: Bool
+    }
+
+    /// The most blocks one call may carry.
+    static let maximumReplacements = 32
+
+    /// The blocks a call asks for: `edits`, or the single `old_text` /
+    /// `new_text` pair. Both at once is refused rather than guessed.
+    static func replacements(_ arguments: JSONValue) throws -> [Replacement] {
+        guard case let .object(object) = arguments, let given = object["edits"] else {
+            return try [Replacement(
+                oldText: arguments.requireString("old_text"),
+                newText: arguments.requireString("new_text"),
+                replaceAll: arguments.argBool("replace_all") ?? false,
+            )]
+        }
+        guard case let .array(items) = given, !items.isEmpty else {
+            throw ToolArgumentError("edits must be a list of {old_text, new_text}")
+        }
+        guard object["old_text"] == nil, object["new_text"] == nil, object["replace_all"] == nil else {
+            throw ToolArgumentError("give edits, or old_text and new_text, not both")
+        }
+        guard items.count <= maximumReplacements else {
+            throw ToolArgumentError("edits holds \(items.count) blocks; at most \(maximumReplacements)")
+        }
+        return try items.map { item in
+            try Replacement(
+                oldText: item.requireString("old_text"),
+                newText: item.requireString("new_text"),
+                replaceAll: item.argBool("replace_all") ?? false,
+            )
+        }
+    }
+
+    /// The text after every block, each applied to what the ones before it
+    /// left. Any block that does not fit throws, so the caller writes all of
+    /// them or none.
+    static func applying(
+        _ blocks: [Replacement],
+        to original: String,
+        path: String,
+    ) throws -> (text: String, replaced: Int) {
+        var text = original
+        var replaced = 0
+        for (index, block) in blocks.enumerated() {
+            let name = blocks.count == 1 ? "old_text" : "edits[\(index)].old_text"
+            guard !block.oldText.isEmpty else { throw ToolArgumentError("\(name) is empty") }
+            let occurrences = text.components(separatedBy: block.oldText).count - 1
+            guard occurrences > 0 else {
+                throw ToolArgumentError("\(name) does not occur in \(path)\(blocks.count == 1 ? "" : "; nothing was written")")
+            }
+            if occurrences > 1, !block.replaceAll {
+                throw ToolArgumentError(
+                    "\(name) occurs \(occurrences) times in \(path); give more context or set replace_all",
+                )
+            }
+            if block.replaceAll {
+                text = text.replacingOccurrences(of: block.oldText, with: block.newText)
+                replaced += occurrences
+            } else if let range = text.range(of: block.oldText) {
+                text = text.replacingCharacters(in: range, with: block.newText)
+                replaced += 1
+            }
+        }
+        return (text, replaced)
     }
 
     func patchFile(_ arguments: JSONValue) throws -> String {
         try askBudget()
         let path = try arguments.requireString("path")
-        let oldText = try arguments.requireString("old_text")
-        let newText = try arguments.requireString("new_text")
-        let replaceAll = arguments.argBool("replace_all") ?? false
-        guard !oldText.isEmpty else { throw ToolArgumentError("old_text is empty") }
+        let blocks = try Self.replacements(arguments)
 
         let target = try root.resolveForWrite(path)
         guard target.exists else { throw PathPolicyError.notFound(path) }
@@ -150,20 +217,7 @@ struct ProjectFileTools: Sendable {
         guard let original = String(data: originalBytes, encoding: .utf8) else {
             throw ToolArgumentError("\(path) is not UTF-8 text")
         }
-        let occurrences = original.components(separatedBy: oldText).count - 1
-        guard occurrences > 0 else { throw ToolArgumentError("old_text does not occur in \(path)") }
-        if occurrences > 1, !replaceAll {
-            throw ToolArgumentError(
-                "old_text occurs \(occurrences) times in \(path); give more context or set replace_all",
-            )
-        }
-        let updated: String
-        if replaceAll {
-            updated = original.replacingOccurrences(of: oldText, with: newText)
-        } else {
-            let range = original.range(of: oldText)!
-            updated = original.replacingCharacters(in: range, with: newText)
-        }
+        let (updated, replaced) = try Self.applying(blocks, to: original, path: path)
         let relative = root.relative(target.finalPath)
         try requireUnchanged(arguments, path: relative, current: originalBytes)
         let backup = try keepBackup(originalBytes, path: relative)
@@ -174,9 +228,8 @@ struct ProjectFileTools: Sendable {
         let diff = LineDiff.unified(old: original, new: updated, path: relative)
         let change = LineDiff.counts(old: original, new: updated)
         let written = Data(updated.utf8)
-        return "Patched \(relative) (\(replaceAll ? occurrences : 1) replacement\(replaceAll && occurrences > 1 ? "s" : ""), \(change))"
+        return "Patched \(relative) (\(replaced) replacement\(replaced > 1 ? "s" : ""), \(change))"
             + " sha256 \(Self.digest(written))\(backup)\n\(diff)"
-            + verificationLine(for: relative)
     }
 
     /// FORK-PERSONALISATION: the change a file write would make, read before
@@ -226,24 +279,15 @@ struct ProjectFileTools: Sendable {
             return (.write, relative, fileText(target.finalPath), content)
 
         case .local(.fileEdit):
-            guard let path = arguments.argString("path"), let oldText = arguments.argString("old_text"),
-                  let newText = arguments.argString("new_text"), !oldText.isEmpty
-            else { return nil }
-            guard let target = try? root.resolveForWrite(path, findingGitPointers: false), target.exists,
-                  let original = try? readText(target.finalPath)
-            else { return nil }
-            let replaceAll = arguments.argBool("replace_all") ?? false
-            let occurrences = original.components(separatedBy: oldText).count - 1
-            // No occurrence, or several without `replace_all`: the tool
-            // refuses and writes nothing.
-            guard occurrences > 0, occurrences == 1 || replaceAll else { return nil }
-            let updated: String
-            if replaceAll {
-                updated = original.replacingOccurrences(of: oldText, with: newText)
-            } else {
-                guard let range = original.range(of: oldText) else { return nil }
-                updated = original.replacingCharacters(in: range, with: newText)
+            guard let path = arguments.argString("path"), let blocks = try? Self.replacements(arguments) else {
+                return nil
             }
+            guard let target = try? root.resolveForWrite(path, findingGitPointers: false), target.exists,
+                  let original = try? readText(target.finalPath),
+                  // A block that does not fit: the tool refuses and writes
+                  // nothing, so there is nothing to agree to.
+                  let updated = try? Self.applying(blocks, to: original, path: path).text
+            else { return nil }
             return (.edit, root.relative(target.finalPath), original, updated)
 
         default:
@@ -349,20 +393,6 @@ struct ProjectFileTools: Sendable {
     /// One successful write spends one call, and only then.
     private func spendBudget() {
         writeBudget?.spendCall()
-    }
-
-    /// The one verification line a write returns with its result. It is the
-    /// existing `ChangeVerification` deciding from the file just written: a
-    /// single file edit names no commit, CI run or version, so the honest
-    /// conclusion is `insufficientEvidence` with those named as the reason.
-    private func verificationLine(for path: String) -> String {
-        let result = ChangeVerification.verify(
-            files: [path],
-            evidence: ChangeEvidence(),
-            checksPassed: true,
-        )
-        let reason = result.reasons.isEmpty ? "no reasons given" : result.reasons.joined(separator: "; ")
-        return "\nVerification: \(result.conclusion.rawValue) — \(reason)"
     }
 
     /// Refuses a write or a revert whose `expected_sha256` is not the file's
