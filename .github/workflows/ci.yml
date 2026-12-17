@@ -55,6 +55,15 @@ jobs:
       - name: Run host tests
         run: make harness SWIFTPM_SCRATCH="$RUNNER_TEMP/apelin-spm"
 
+      # C3 — the code relationships a reader can follow back. It runs here, after
+      # the harness has built every package, so a module's dependencies are on
+      # the search path and a call can resolve; on the device the reader is too
+      # old for this repository's syntax (Documents/Measurements/C3-edges-2026-12-16.md).
+      - name: Read code relationships
+        run: |
+          export IDE_EDGES_SWIFT_FLAGS="-I $RUNNER_TEMP/apelin-spm/debug/Modules"
+          python3 Scripts/check-code-edges.py
+
   static-checks:
     name: Parallel static checks
     runs-on: xcode-27
@@ -77,20 +86,6 @@ jobs:
       - name: Run parallel static checks
         run: make check-parallel TRANSLATIONS=1 CHECK_JOBS=4
 
-      # C3 — the code relationships a reader can follow back. On a Mac the
-      # reader is the toolchain that can resolve a call; on the device it is too
-      # old for this repository's syntax (Documents/Measurements/C3-edges-2026-12-16.md),
-      # so the measure runs here, where its numbers mean something.
-      - name: Read code relationships
-        # The module's dependencies have to be findable: without them the reader
-        # answers "no such module" instead of a resolved call, and says so.
-        run: |
-          modules=""
-          for dir in Packages/ApelinAgent/.build/debug/Modules Packages/ApelinAgent/.build/*/debug/Modules; do
-            [ -d "$dir" ] && modules="$modules -I $dir"
-          done
-          echo "module search paths:$modules"
-          IDE_EDGES_SWIFT_FLAGS="$modules" python3 Scripts/check-code-edges.py
 
   build:
     name: Build and verify Debian packages
