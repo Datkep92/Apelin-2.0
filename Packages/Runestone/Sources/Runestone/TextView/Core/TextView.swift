@@ -1188,7 +1188,7 @@ public extension TextView {
     ///
     /// - Parameters:
     ///   - range: The range of text to scroll into view.
-    func scrollRangeToVisible(_ range: NSRange) {
+    public func scrollRangeToVisible(_ range: NSRange) {
         textInputView.layoutLines(toLocation: range.upperBound)
         justScrollRangeToVisible(range)
     }

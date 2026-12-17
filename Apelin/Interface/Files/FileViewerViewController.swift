@@ -1,6 +1,9 @@
 import ApelinCore
 import ApelinProtocol
 import Darwin
+import Runestone
+import RunestoneLanguageSupport
+import RunestoneThemeSupport
 import UIKit
 
 /// Where an editor opens to, sent by the list that opened it (C2b).
@@ -36,8 +39,16 @@ final class FileViewerViewController: UIViewController {
     /// crash frame (C2b), and the line to mark there. Spent after the first
     /// jump, so a reload does not move the caret again.
     private var jump: EditorJump?
-    private var highlightRange: NSRange?
-    private let textView = UITextView()
+    // FORK-PERSONALISATION: trình soạn thảo tô màu cú pháp, số dòng, tìm/thay (owner, 2026-12-18)
+    private let textView = TextView()
+    private let languageProvider = RunestoneLanguageProvider()
+
+    /// Above this a file opens as plain text: parsing it would stall a phone.
+    private static let highlightLimit = 400_000
+
+    private var theme: any EditorTheme {
+        traitCollection.userInterfaceStyle == .dark ? OneDarkTheme() : TomorrowTheme(size: 13)
+    }
 
     private var draft: FileEditorDraft?
     private var version: FileVersion?
@@ -84,19 +95,46 @@ final class FileViewerViewController: UIViewController {
         view.backgroundColor = .systemBackground
         menuItem.accessibilityLabel = String(localized: "File actions")
 
-        textView.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-        textView.textContainerInset = UIEdgeInsets(top: 8, left: 8, bottom: 8, right: 8)
+        textView.showLineNumbers = true
+        textView.isFindInteractionEnabled = true
+        textView.textContainerInset = UIEdgeInsets(top: 8, left: 4, bottom: 8, right: 8)
         textView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(textView)
+        applyTheme()
 
         NSLayoutConstraint.activate([
             textView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             textView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             textView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            textView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
+            // The keyboard covers no line of the file.
+            textView.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
         ])
 
         load()
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if previousTraitCollection?.userInterfaceStyle != traitCollection.userInterfaceStyle {
+            applyTheme()
+        }
+    }
+
+    private func applyTheme() {
+        let theme = theme
+        textView.theme = theme
+        textView.backgroundColor = theme.backgroundColor
+    }
+
+    /// Puts a whole new text in the editor, parsed as the file's language.
+    private func display(_ text: String) {
+        let language = text.utf16.count <= Self.highlightLimit ? RunestoneLanguage(fileName: relativePath) : nil
+        let state = if let language {
+            TextViewState(text: text, theme: theme, language: language.treeSitterLanguage, languageProvider: languageProvider)
+        } else {
+            TextViewState(text: text, theme: theme)
+        }
+        textView.setState(state)
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -140,11 +178,10 @@ final class FileViewerViewController: UIViewController {
         var draft = FileEditorDraft(path: relativePath, revision: revision, opened: text)
         draft.text = text
         self.draft = draft
-        textView.attributedText = nil
-        textView.text = text
+        display(text)
         textView.isEditable = true
         configureForCode()
-        textView.delegate = self
+        textView.editorDelegate = self
         buildMenu()
         refreshDirtyState()
         if let jump {
@@ -160,7 +197,7 @@ final class FileViewerViewController: UIViewController {
         if textView.text.isEmpty {
             if let data = try? Data(contentsOf: URL(fileURLWithPath: path)) {
                 if let text = String(data: data, encoding: .utf8) {
-                    textView.text = text
+                    display(text)
                 } else {
                     textView.text = String(format: String(localized: "Binary file (%d bytes)."), data.count)
                 }
@@ -179,6 +216,7 @@ final class FileViewerViewController: UIViewController {
         textView.smartQuotesType = .no
         textView.smartDashesType = .no
         textView.smartInsertDeleteType = .no
+        textView.inputAccessoryView = EditorKeyBar(editor: textView)
     }
 
     private func resolvedPreviewURL() -> URL? {
@@ -208,6 +246,9 @@ final class FileViewerViewController: UIViewController {
                 self?.discardChanges()
             })
         }
+        actions.append(UIKit.UIAction(title: String(localized: "Find and Replace"), image: UIImage(systemName: "magnifyingglass")) { [weak self] _ in
+            self?.textView.findInteraction?.presentFindNavigator(showingReplace: self?.textView.isEditable == true)
+        })
         actions.append(UIKit.UIAction(title: String(localized: "Go to Line…"), image: UIImage(systemName: "number")) { [weak self] _ in
             self?.goToLine()
         })
@@ -249,7 +290,7 @@ final class FileViewerViewController: UIViewController {
         guard var draft, draft.isDirty else { return }
         draft.discardChanges()
         self.draft = draft
-        textView.text = draft.text
+        display(draft.text)
         refreshDirtyState()
     }
 
@@ -315,7 +356,7 @@ final class FileViewerViewController: UIViewController {
         }
         draft.text = text
         self.draft = draft
-        textView.text = text
+        display(text)
         refreshDirtyState()
         save()
     }
@@ -384,7 +425,7 @@ final class FileViewerViewController: UIViewController {
                 if let text = String(data: data, encoding: .utf8), text != draft.opened {
                     draft.reloaded(revision: opened.version.sha256 ?? "", text: text)
                     self.draft = draft
-                    textView.text = text
+                    display(text)
                 }
             }
             refreshDirtyState()
@@ -482,26 +523,18 @@ final class FileViewerViewController: UIViewController {
         let end = draft.offset(ofLine: line + 1) ?? textView.text.utf16.count
         let length = end - start
         guard length > 0 else { return }
-        let range = NSRange(location: start, length: length)
-        textView.textStorage.addAttribute(
-            .backgroundColor,
-            value: UIColor.systemYellow.withAlphaComponent(0.28),
-            range: range,
-        )
-        highlightRange = range
+        textView.highlightedRanges = [HighlightedRange(
+            range: NSRange(location: start, length: length),
+            color: UIColor.systemYellow.withAlphaComponent(0.28),
+        )]
     }
 
     /// The highlight marks the line a diagnostic named at a revision; the first
-    /// edit makes it stale, so it is lifted. The whole text storage is cleared,
-    /// and the typing attributes reset, so a character typed before the mark
-    /// cannot inherit its colour and the mark is never removed at the wrong
-    /// offset as the text shifts.
+    /// edit makes it stale, so it is lifted.
     private func clearHighlight() {
-        guard highlightRange != nil || textView.typingAttributes[.backgroundColor] != nil else { return }
-        let whole = NSRange(location: 0, length: textView.textStorage.length)
-        textView.textStorage.removeAttribute(.backgroundColor, range: whole)
-        textView.typingAttributes.removeValue(forKey: .backgroundColor)
-        highlightRange = nil
+        if !textView.highlightedRanges.isEmpty {
+            textView.highlightedRanges = []
+        }
     }
 
     @objc private func previewTapped() {
@@ -515,8 +548,8 @@ final class FileViewerViewController: UIViewController {
     }
 }
 
-extension FileViewerViewController: UITextViewDelegate {
-    func textViewDidChange(_ textView: UITextView) {
+extension FileViewerViewController: @preconcurrency TextViewDelegate {
+    func textViewDidChange(_ textView: TextView) {
         clearHighlight()
         guard var draft else { return }
         draft.text = textView.text

@@ -66,6 +66,8 @@ else is plain text.
 - `TextView` dismisses the edit menu through `EditMenuController`, which
   keeps upstream's two paths: `UIEditMenuInteraction` on iOS 16 and later,
   `UIMenuController` below it.
+- `TextView.scrollRangeToVisible(_:)` is public: the file editor moves the
+  caret to a line without giving the text view focus.
 - The themes read their colours from code instead of asset catalogs, and
   `HighlightName` no longer prints the names it does not know.
 - The queries are string literals (`Queries/<Name>Queries.swift`), so the
