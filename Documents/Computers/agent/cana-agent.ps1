@@ -1,0 +1,465 @@
+# cana-agent: one door for an agent on the phone to drive the AI CLIs on this PC.
+# Usage: see Documents/Computers/agent/SKILL.md. Windows PowerShell 5.1. ASCII only.
+# FORK-PERSONALISATION: computer CLI orchestration, free models first (owner, 2026-12-17)
+[CmdletBinding()]
+param(
+    [Parameter(Position = 0)][string]$Command = 'help',
+    [Parameter(Position = 1)][string]$Id = '',
+    [string]$Cli = 'opencode',
+    [string]$Model = '',
+    [ValidateSet('read', 'write')][string]$Mode = 'read',
+    [ValidateSet('code', 'fast', 'review')][string]$Role = 'code',
+    [string]$Dir = '',
+    [string]$Task = '',
+    [int]$TimeoutSec = 900,
+    [int]$Tail = 4000,
+    [switch]$AllowPaid
+)
+
+$ErrorActionPreference = 'Stop'
+try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false } catch { }
+
+$Root = Join-Path $env:USERPROFILE 'Documents\Apelin\agent'
+if ($env:CANA_AGENT_ROOT) { $Root = $env:CANA_AGENT_ROOT }
+$Jobs = Join-Path $Root 'jobs'
+$Work = Join-Path $Root 'work'
+$HealthFile = Join-Path $Root 'health.json'
+$PreferFile = Join-Path $Root 'prefer.json'
+$MaxRunning = 2
+$Utf8 = New-Object Text.UTF8Encoding $false
+New-Item -ItemType Directory -Force -Path $Jobs, $Work | Out-Null
+
+function Write-Text($path, $text) { [IO.File]::WriteAllText($path, [string]$text, $Utf8) }
+function Read-Text($path) { if (Test-Path -LiteralPath $path) { [IO.File]::ReadAllText($path, $Utf8) } else { '' } }
+function Read-Json($path) { $t = Read-Text $path; if ($t) { $t | ConvertFrom-Json } else { $null } }
+function Write-Json($path, $value) { Write-Text $path ($value | ConvertTo-Json -Depth 6) }
+
+function Read-Stdin {
+    if (-not [Console]::IsInputRedirected) { return '' }
+    $ms = New-Object IO.MemoryStream
+    [Console]::OpenStandardInput().CopyTo($ms)
+    return $Utf8.GetString($ms.ToArray()).TrimStart([char]0xFEFF).Trim()
+}
+
+function Find-Cli($name) {
+    $p = Join-Path $env:APPDATA "npm\$name.cmd"
+    if (Test-Path -LiteralPath $p) { return $p }
+    $c = Get-Command $name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($c) { return $c.Source }
+    throw "CLI not found: $name"
+}
+
+function Test-FreeModel($m) { $m -match '(-free$|:free$|/free$)' }
+
+function Get-FreeModels {
+    $exe = Find-Cli 'opencode'
+    @(& $exe models 2>$null | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^[\w.-]+/[\w./:-]+$' -and (Test-FreeModel $_) })
+}
+
+function Get-Health {
+    $h = @{}
+    $j = Read-Json $HealthFile
+    if ($j) { foreach ($p in $j.PSObject.Properties) { $h[$p.Name] = $p.Value } }
+    return $h
+}
+
+function Set-Health($model, $ok, $seconds, $note) {
+    $h = Get-Health
+    $h[$model] = [pscustomobject]@{ ok = $ok; seconds = $seconds; at = (Get-Date -Format s); note = $note }
+    Write-Json $HealthFile $h
+}
+
+# Order: the owner's preference for the role, then models that answered (fastest first),
+# then untested ones. A model that failed in the last 6 hours goes last.
+function Get-Candidates($role, $avoid) {
+    $free = Get-FreeModels
+    $h = Get-Health
+    $pref = @()
+    $p = Read-Json $PreferFile
+    if ($p -and $p.$role) { $pref = @($p.$role) }
+    $recentBad = @($h.Keys | Where-Object { -not $h[$_].ok -and ((Get-Date) - [datetime]$h[$_].at).TotalHours -lt 6 })
+    $good = @($h.Keys | Where-Object { $h[$_].ok } | Sort-Object { $h[$_].seconds })
+    $ordered = @($pref) + @($good) + @($free | Where-Object { -not $h.ContainsKey($_) }) + @($free)
+    $seen = @{}
+    $out = foreach ($m in $ordered) {
+        if ($free -contains $m -and -not $seen[$m] -and $recentBad -notcontains $m -and $avoid -notcontains $m) { $seen[$m] = $true; $m }
+    }
+    return @($out)
+}
+
+function Get-Job2($jobId) {
+    if ($jobId -notmatch '^[\w-]+$') { throw "Bad job id: $jobId" }
+    $j = Read-Json (Join-Path $Jobs "$jobId\job.json")
+    if (-not $j) { throw "No such job: $jobId" }
+    return $j
+}
+function Save-Job($j) { Write-Json (Join-Path $Jobs "$($j.id)\job.json") $j }
+
+# A job whose runner is gone without finishing is dead, not running.
+function Update-State($j) {
+    if (($j.state -eq 'running' -or $j.state -eq 'queued') -and $j.runner) {
+        if (-not (Get-Process -Id $j.runner -ErrorAction SilentlyContinue)) {
+            Start-Sleep -Milliseconds 500
+            $j = Get-Job2 $j.id
+            if ($j.state -eq 'running' -or $j.state -eq 'queued') { $j.state = 'died'; Save-Job $j }
+        }
+    }
+    return $j
+}
+
+function Invoke-Git($repo) {
+    $old = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { $out = & git -C $repo -c core.quotepath=false @args 2>&1 | ForEach-Object { "$_" } }
+    finally { $ErrorActionPreference = $old }
+    return [pscustomobject]@{ code = $LASTEXITCODE; out = ($out -join "`n") }
+}
+
+function New-Job($cli, $model, $mode, $role, $dir, $task, $session, $workDir, $parent) {
+    if (@('opencode', 'gemini', 'claude', 'codex') -notcontains $cli) { throw "Unknown cli: $cli" }
+    if (($cli -eq 'claude' -or $cli -eq 'codex') -and -not $AllowPaid) {
+        throw "$cli spends the owner's subscription. Pass -AllowPaid only when the owner asked for it."
+    }
+    if ($model -and $model -notmatch '^[\w./:-]+$') { throw "Bad model name: $model" }
+    if ($cli -eq 'opencode' -and $model -and -not (Test-FreeModel $model) -and -not $AllowPaid) {
+        throw "Model $model is not free. Pass -AllowPaid only when the owner asked for it."
+    }
+    if (-not $task) { throw 'No task: pipe the task text to stdin or pass -Task.' }
+    if (-not $dir) { $dir = $env:USERPROFILE }
+    if ($dir -match '["%&|<>^]') { throw 'The folder path has characters cmd cannot take.' }
+    if (-not (Test-Path -LiteralPath $dir -PathType Container)) { throw "No such folder: $dir" }
+    $dir = (Resolve-Path -LiteralPath $dir).ProviderPath
+
+    $jobId = (Get-Date -Format 'MMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0, 4)
+    $folder = Join-Path $Jobs $jobId
+    New-Item -ItemType Directory -Force -Path $folder | Out-Null
+
+    $note = ''
+    $isWorktree = $false
+    $base = ''
+    if (-not $workDir) {
+        $workDir = $dir
+        if ($mode -eq 'write') {
+            $top = Invoke-Git $dir rev-parse --show-toplevel
+            if ($top.code -eq 0) {
+                $repo = $top.out.Trim()
+                $tree = Join-Path $Work $jobId
+                $add = Invoke-Git $repo worktree add -b "agent/$jobId" $tree HEAD
+                if ($add.code -ne 0) { throw "git worktree failed: $($add.out)" }
+                $sub = (Invoke-Git $dir rev-parse --show-prefix).out.Trim()
+                $workDir = if ($sub) { Join-Path $tree $sub } else { $tree }
+                $dir = $repo.Replace('/', '\')
+                $isWorktree = $true
+                $base = (Invoke-Git $repo rev-parse HEAD).out.Trim()
+                if ((Invoke-Git $repo status --porcelain).out) { $note = 'Uncommitted changes of the project are NOT in the job copy.' }
+            } else {
+                $note = 'Not a git project: the CLI edits the folder directly, no diff and no undo.'
+            }
+        }
+    } elseif ($parent) {
+        $isWorktree = [bool]$parent.worktree
+        $base = $parent.base
+        $dir = $parent.dir
+    }
+
+    Write-Text (Join-Path $folder 'task.md') $task
+    $j = [pscustomobject]@{
+        id = $jobId; cli = $cli; model = $model; asked = $model; mode = $mode; role = $role
+        dir = $dir; workDir = $workDir; worktree = $isWorktree; base = $base; session = $session
+        parent = $(if ($parent) { $parent.id } else { '' })
+        state = 'queued'; runner = 0; timeout = $TimeoutSec; created = (Get-Date -Format s); ended = ''
+        attempts = @(); note = $note; avoid = @()
+    }
+    return $j
+}
+
+function Start-Job2($j) {
+    Save-Job $j
+    $self = $PSCommandPath
+    $line = 'powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $self + '" _runner ' + $j.id
+    if ($env:CANA_AGENT_ROOT) {
+        Start-Process powershell -WindowStyle Hidden -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "' + $self + '" _runner ' + $j.id) | Out-Null
+    } else {
+        # Created through WMI so it outlives the SSH session that asked for it.
+        $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $line }
+        if ($r.ReturnValue -ne 0) { throw "Could not start the runner: $($r.ReturnValue)" }
+    }
+    Write-Output "job=$($j.id) cli=$($j.cli) mode=$($j.mode) model=$(if ($j.model) { $j.model } else { 'auto' })"
+    if ($j.note) { Write-Output "note: $($j.note)" }
+}
+
+# One run of one CLI. Returns ok, the answer, the session id and why it failed.
+function Invoke-Attempt($j, $model) {
+    $folder = Join-Path $Jobs $j.id
+    $exe = Find-Cli $j.cli
+    $in = Join-Path $folder 'task.md'
+    $out = Join-Path $folder 'out.log'
+    $err = Join-Path $folder 'err.log'
+    $last = Join-Path $folder 'last.txt'
+    Remove-Item -LiteralPath $out, $err, $last -Force -ErrorAction SilentlyContinue
+    $w = $j.workDir
+    $write = $j.mode -eq 'write'
+    $a = switch ($j.cli) {
+        'opencode' {
+            $s = "run --format json -m `"$model`" --dir `"$w`""
+            if (-not $write) { $s += ' --agent plan' }
+            if ($j.session) { $s += " -s $($j.session)" }
+            $s
+        }
+        'claude' {
+            $s = '-p --output-format json --permission-mode ' + $(if ($write) { 'acceptEdits' } else { 'plan' })
+            if ($model) { $s += " --model `"$model`"" }
+            if ($j.session) { $s += " --resume $($j.session)" }
+            $s
+        }
+        'codex' {
+            $s = 'exec --json --skip-git-repo-check -s ' + $(if ($write) { 'workspace-write' } else { 'read-only' }) + " -C `"$w`" -o `"$last`""
+            if ($model) { $s += " -m `"$model`"" }
+            if ($j.session) { $s += " resume $($j.session)" }
+            $s + ' -'
+        }
+        'gemini' {
+            $s = '-o json --approval-mode ' + $(if ($write) { 'auto_edit' } else { 'plan' })
+            if ($model) { $s += " -m `"$model`"" }
+            $s
+        }
+    }
+    $line = "`"`"$exe`" $a < `"$in`" > `"$out`" 2> `"$err`"`""
+    $p = Start-Process cmd.exe -ArgumentList "/d /s /c $line" -WorkingDirectory $w -WindowStyle Hidden -PassThru
+    $null = $p.Handle
+    if (-not $p.WaitForExit($j.timeout * 1000)) {
+        & taskkill /T /F /PID $p.Id 2>$null | Out-Null
+        return [pscustomobject]@{ ok = $false; answer = ''; session = ''; why = "timeout after $($j.timeout)s" }
+    }
+
+    $raw = Read-Text $out
+    $answer = ''
+    $session = ''
+    $why = ''
+    if ($j.cli -eq 'opencode' -or $j.cli -eq 'codex') {
+        foreach ($l in ($raw -split "`n")) {
+            if ($l -notmatch '^\s*\{') { continue }
+            try { $e = $l | ConvertFrom-Json } catch { continue }
+            if ($e.sessionID) { $session = $e.sessionID }
+            if ($e.thread_id) { $session = $e.thread_id }
+            if ($e.type -eq 'text' -and $e.part.text) { $answer = $e.part.text }
+            if ($e.type -eq 'item.completed' -and $e.item.type -eq 'agent_message') { $answer = $e.item.text }
+            if ($e.type -eq 'error') { $why = if ($e.error.data.message) { $e.error.data.message } elseif ($e.message) { $e.message } else { $l } }
+        }
+        if (Test-Path -LiteralPath $last) { $answer = Read-Text $last }
+    } else {
+        $at = $raw.IndexOf('{')
+        if ($at -ge 0) {
+            try {
+                $e = $raw.Substring($at) | ConvertFrom-Json
+                $answer = if ($e.result) { $e.result } else { $e.response }
+                $session = $e.session_id
+                if ($e.is_error) { $why = "$answer" }
+                if ($e.error) { $why = "$($e.error.message)" }
+            } catch { }
+        }
+    }
+    if (-not $why -and $p.ExitCode -ne 0) { $why = "exit $($p.ExitCode): " + (Read-Text $err).Trim() }
+    if (-not $why -and -not $answer) { $why = 'no answer: ' + (Read-Text $err).Trim() }
+    if ($why.Length -gt 300) { $why = $why.Substring($why.Length - 300) }
+    return [pscustomobject]@{ ok = (-not $why); answer = "$answer"; session = "$session"; why = $why }
+}
+
+function Invoke-Runner($jobId) {
+    $j = Get-Job2 $jobId
+    $j.runner = $PID
+    Save-Job $j
+    try {
+        while ($true) {
+            $busy = @(Get-ChildItem -LiteralPath $Jobs -Directory | ForEach-Object { Read-Json (Join-Path $_.FullName 'job.json') } |
+                Where-Object { $_ -and $_.state -eq 'running' -and (Get-Process -Id $_.runner -ErrorAction SilentlyContinue) })
+            if ($busy.Count -lt $MaxRunning) { break }
+            Start-Sleep -Seconds 5
+        }
+        $j.state = 'running'
+        Save-Job $j
+
+        # A named model, a paid CLI or a resumed session is tried once; "auto" may move on.
+        if ($j.model -or $j.cli -ne 'opencode' -or $j.session) { $list = @($j.model) }
+        else { $list = @(Get-Candidates $j.role @($j.avoid) | Select-Object -First 3) }
+        if ($list.Count -eq 0) { $list = @(''); if ($j.cli -eq 'opencode') { throw 'No usable free model. Run: probe' } }
+        if ($j.mode -eq 'write' -and -not $j.worktree) { $list = @($list[0]) }
+
+        $result = $null
+        foreach ($m in $list) {
+            $j.model = $m
+            Save-Job $j
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            $result = Invoke-Attempt $j $m
+            $secs = [int]$clock.Elapsed.TotalSeconds
+            $j.attempts = @($j.attempts) + [pscustomobject]@{ model = $m; ok = $result.ok; seconds = $secs; why = $result.why }
+            if ($j.cli -eq 'opencode' -and $m -and -not $result.ok) { Set-Health $m $false $secs $result.why }
+            if ($result.ok) { break }
+            if ($j.worktree -and $list.Count -gt 1) {
+                # Only the job's own throwaway copy is reset before the next model.
+                Invoke-Git $j.workDir checkout -- . | Out-Null
+                Invoke-Git $j.workDir clean -fd | Out-Null
+            }
+        }
+        Write-Text (Join-Path $Jobs "$($j.id)\answer.md") $result.answer
+        if ($result.session) { $j.session = $result.session }
+        $j.state = if ($result.ok) { 'done' } else { 'failed' }
+    } catch {
+        $j.state = 'failed'
+        $j.note = "$($_.Exception.Message)"
+    }
+    $j.ended = Get-Date -Format s
+    Save-Job $j
+}
+
+function Get-Changes($j) {
+    if (-not $j.worktree) { return '' }
+    Invoke-Git $j.workDir add -A | Out-Null
+    return (Invoke-Git $j.workDir diff --cached --stat $j.base).out
+}
+
+switch ($Command) {
+    'models' {
+        $h = Get-Health
+        foreach ($m in Get-FreeModels) {
+            $s = if (-not $h.ContainsKey($m)) { 'untested' } elseif ($h[$m].ok) { "ok $($h[$m].seconds)s" } else { "FAIL $($h[$m].note)" }
+            Write-Output "$m  [$s]"
+        }
+        $p = Read-Json $PreferFile
+        if ($p) { Write-Output ('preferred: ' + ($p | ConvertTo-Json -Compress)) }
+    }
+    'probe' {
+        $list = if ($Model) { @($Model -split ',') } else { Get-FreeModels }
+        $TimeoutSec = [Math]::Min($TimeoutSec, 90)
+        foreach ($m in $list) {
+            if (-not (Test-FreeModel $m)) { Write-Output "$m  skipped: not free"; continue }
+            $j = New-Job 'opencode' $m 'read' 'fast' $Root 'Reply with exactly the word: OK' '' '' $null
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            $r = Invoke-Attempt $j $m
+            $secs = [int]$clock.Elapsed.TotalSeconds
+            Set-Health $m $r.ok $secs $r.why
+            Write-Output "$m  $(if ($r.ok) { "ok ${secs}s" } else { "FAIL ${secs}s $($r.why)" })"
+            Remove-Item -LiteralPath (Join-Path $Jobs $j.id) -Recurse -Force
+        }
+    }
+    'prefer' {
+        # prefer <role> -Model a,b,c
+        if (@('code', 'fast', 'review') -notcontains $Id -or -not $Model) { throw 'Use: prefer code|fast|review -Model a,b' }
+        $p = Read-Json $PreferFile
+        if (-not $p) { $p = [pscustomobject]@{} }
+        $p | Add-Member -Force -NotePropertyName $Id -NotePropertyValue @($Model -split ',')
+        Write-Json $PreferFile $p
+        Write-Output ($p | ConvertTo-Json -Compress)
+    }
+    'run' {
+        if (-not $Task) { $Task = Read-Stdin }
+        Start-Job2 (New-Job $Cli $Model $Mode $Role $Dir $Task '' '' $null)
+    }
+    'resume' {
+        $old = Update-State (Get-Job2 $Id)
+        if ($old.state -eq 'running' -or $old.state -eq 'queued') { throw 'That job is still running.' }
+        if (-not $old.session) { throw 'That job kept no session to resume.' }
+        if ($old.cli -eq 'gemini') { throw 'gemini cannot resume here; start a new job.' }
+        if (-not $Task) { $Task = Read-Stdin }
+        $m = if ($Model) { $Model } else { $old.model }
+        Start-Job2 (New-Job $old.cli $m $old.mode $old.role $old.dir $Task $old.session $old.workDir $old)
+    }
+    'review' {
+        # A second, different model reads the diff of a finished write job.
+        $old = Update-State (Get-Job2 $Id)
+        if (-not $old.worktree) { throw 'Only a write job on a git project has a diff to review.' }
+        Invoke-Git $old.workDir add -A | Out-Null
+        $patch = (Invoke-Git $old.workDir diff --cached $old.base).out
+        if (-not $patch) { throw 'No changes to review.' }
+        if ($patch.Length -gt 60000) { $patch = $patch.Substring(0, 60000) + "`n[diff cut]" }
+        $ask = "Review this diff for bugs and for anything outside the task. Do not edit files. Answer with at most 10 short lines, worst first, then PASS or FAIL.`n`nTASK:`n" +
+            (Read-Text (Join-Path $Jobs "$($old.id)\task.md")) + "`n`nDIFF:`n" + $patch
+        $j = New-Job $Cli $Model 'read' 'review' $old.workDir $ask '' '' $null
+        $j.avoid = @($old.model)
+        if ($Model -and $Model -eq $old.model) { throw 'The reviewer must not be the model that wrote it.' }
+        Start-Job2 $j
+    }
+    'status' {
+        $all = if ($Id) { @(Get-Job2 $Id) } else {
+            @(Get-ChildItem -LiteralPath $Jobs -Directory | Sort-Object Name -Descending | Select-Object -First 8 |
+                ForEach-Object { Read-Json (Join-Path $_.FullName 'job.json') } | Where-Object { $_ })
+        }
+        foreach ($j in $all) {
+            $j = Update-State $j
+            $title = ((Read-Text (Join-Path $Jobs "$($j.id)\task.md")) -replace '\s+', ' ')
+            if ($title.Length -gt 60) { $title = $title.Substring(0, 60) }
+            Write-Output "$($j.id) $($j.state) $($j.cli) $($j.model) $($j.mode) | $title"
+        }
+        if ($all.Count -eq 0) { Write-Output 'no jobs' }
+    }
+    'wait' {
+        $until = (Get-Date).AddSeconds([Math]::Min($TimeoutSec, 280))
+        do {
+            $j = Update-State (Get-Job2 $Id)
+            if ($j.state -ne 'running' -and $j.state -ne 'queued') { break }
+            Start-Sleep -Seconds 3
+        } while ((Get-Date) -lt $until)
+        Write-Output "$($j.id) $($j.state) $($j.model)"
+    }
+    'result' {
+        $j = Update-State (Get-Job2 $Id)
+        Write-Output "state=$($j.state) cli=$($j.cli) model=$($j.model) mode=$($j.mode)"
+        foreach ($a in @($j.attempts)) { if ($a -and -not $a.ok) { Write-Output "failed attempt: $($a.model): $($a.why)" } }
+        if ($j.note) { Write-Output "note: $($j.note)" }
+        $answer = Read-Text (Join-Path $Jobs "$($j.id)\answer.md")
+        if ($answer.Length -gt $Tail) { $answer = "[cut, pass -Tail for more] ..." + $answer.Substring($answer.Length - $Tail) }
+        if ($answer) { Write-Output '--- answer'; Write-Output $answer }
+        if ($j.state -ne 'running' -and $j.state -ne 'queued') {
+            $c = Get-Changes $j
+            if ($c) { Write-Output '--- changed (in the job copy, not yet in the project)'; Write-Output $c }
+        }
+    }
+    'diff' {
+        $j = Get-Job2 $Id
+        if (-not $j.worktree) { throw 'No job copy, so no diff.' }
+        Invoke-Git $j.workDir add -A | Out-Null
+        $patch = (Invoke-Git $j.workDir diff --cached $j.base).out
+        if ($patch.Length -gt $Tail) { $patch = $patch.Substring(0, $Tail) + "`n[cut, pass -Tail for more]" }
+        Write-Output $patch
+    }
+    'apply' {
+        $j = Update-State (Get-Job2 $Id)
+        if (-not $j.worktree) { throw 'No job copy to apply.' }
+        if ($j.state -ne 'done') { throw "The job is $($j.state), not done." }
+        Invoke-Git $j.workDir add -A | Out-Null
+        $file = Join-Path $Jobs "$($j.id)\change.patch"
+        $g = Invoke-Git $j.workDir diff --cached --binary "--output=$file" $j.base
+        if ($g.code -ne 0 -or -not (Test-Path -LiteralPath $file) -or (Get-Item -LiteralPath $file).Length -eq 0) { throw 'No changes to apply.' }
+        $check = Invoke-Git $j.dir apply --check --binary $file
+        if ($check.code -ne 0) { throw "Does not apply cleanly, nothing changed: $($check.out)" }
+        $r = Invoke-Git $j.dir apply --binary $file
+        if ($r.code -ne 0) { throw $r.out }
+        Write-Output "applied to $($j.dir) (not committed)"
+    }
+    'stop' {
+        $j = Get-Job2 $Id
+        if ($j.state -ne 'running' -and $j.state -ne 'queued') { Write-Output "already $($j.state)"; break }
+        if ($j.runner -and (Get-Process -Id $j.runner -ErrorAction SilentlyContinue)) { & taskkill /T /F /PID $j.runner | Out-Null }
+        $j.state = 'stopped'; $j.ended = Get-Date -Format s; Save-Job $j
+        Write-Output "stopped $($j.id)"
+    }
+    'clean' {
+        $j = Update-State (Get-Job2 $Id)
+        if ($j.state -eq 'running' -or $j.state -eq 'queued') { throw 'Stop it first.' }
+        if ($j.worktree) {
+            $tree = Join-Path $Work (Split-Path -Leaf ($j.workDir -replace "^($([regex]::Escape($Work))\\[^\\/]+).*", '$1'))
+            $owner = Split-Path -Leaf $tree
+            if ((Test-Path -LiteralPath $tree) -and $tree.StartsWith($Work + '\')) {
+                Invoke-Git $j.dir worktree remove --force $tree | Out-Null
+                Invoke-Git $j.dir branch -D "agent/$owner" | Out-Null
+            }
+        }
+        Remove-Item -LiteralPath (Join-Path $Jobs $j.id) -Recurse -Force
+        Write-Output "cleaned $($j.id)"
+    }
+    '_runner' { Invoke-Runner $Id }
+    default {
+        Write-Output 'models | probe [-Model a,b] | prefer <role> -Model a,b | run -Dir <folder> [-Mode read|write] [-Role code|fast|review] [-Cli opencode|gemini|claude|codex] [-Model m] [-AllowPaid] (task on stdin)'
+        Write-Output 'status [id] | wait <id> | result <id> | diff <id> | review <id> | resume <id> | apply <id> | stop <id> | clean <id>'
+    }
+}
