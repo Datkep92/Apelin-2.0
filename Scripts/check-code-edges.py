@@ -53,11 +53,14 @@ def main(argv):
     declarations = [edge for edge in edges if edge.get("kind") == "declaration"]
     resolved = [edge for edge in edges if edge.get("confidence") == "resolved"]
     calls = [edge for edge in edges if edge.get("kind") == "call"]
+    # Cạnh khai báo cũng mang `resolved` khi bộ đọc chạy được, nên “có cạnh đã
+    # giải” chưa nói gì về lời gọi: cổng phải đếm riêng lời gọi đã giải.
+    resolved_calls = [edge for edge in resolved if edge.get("kind") == "call"]
     print(
         f"ký hiệu: {answer.get('symbol')} · tệp quét: {answer.get('scanned_files')} · "
         f"tệp đọc: {answer.get('read_files')} · cạnh: {len(edges)} "
-        f"(khai báo {len(declarations)}, lời gọi {len(calls)}, đã giải {len(resolved)}) · "
-        f"giây: {answer.get('seconds')}"
+        f"(khai báo {len(declarations)}, lời gọi {len(calls)}, đã giải {len(resolved)}, "
+        f"lời gọi đã giải {len(resolved_calls)}) · giây: {answer.get('seconds')}"
     )
     for note in answer.get("notes", []):
         print("  · " + note)
@@ -67,7 +70,7 @@ def main(argv):
             file=sys.stderr,
         )
         return 1
-    if require_calls and not resolved:
+    if require_calls and not resolved_calls:
         print(
             "đọc được mô-đun mà không giải được lời gọi nào: cổng đòi ít nhất một "
             "lời gọi đã giải, không nhận số 0 lặng lẽ",
