@@ -1,75 +1,78 @@
-// FORK-PERSONALISATION: IDE C5f — ca kiểm số vai theo nhiệm vụ (owner, 2026-12-17)
+// FORK-PERSONALISATION: IDE C5f — ca kiểm chọn đội theo nhiệm vụ (owner, 2026-12-17)
 @testable import ApelinAgent
 import Testing
 
-/// The team follows the task: a job that reads one place keeps the plain pair,
-/// a job that reads several takes one read-only expert per place, and the team
-/// never grows past what the task can justify.
+/// Read-and-write is one role, checking is another, and a challenge is added
+/// only when the work is big enough for it to find something.
 @Suite("Job router")
 struct JobRouterTests {
     @Test
-    func `a job that reads one place keeps the plain pair`() {
-        let plan = JobRouter.plan(areas: [])
-        #expect(plan.readingExperts == 0)
+    func `a one-file task in one place keeps the smallest team`() {
+        let plan = JobRouter.plan(areas: ["Apelin/Interface"], files: 1)
+        #expect(!plan.requiresChallenge)
         #expect(plan.roles == [.write, .check, .decide])
-        #expect(!plan.readsBeforeWriting)
-        #expect(plan.areas.isEmpty)
+        #expect(plan.order == [.write, .check])
     }
 
     @Test
-    func `one reader per area, with repeats and blanks dropped`() {
-        let plan = JobRouter.plan(areas: ["Apelin/Interface", "  ", "Apelin/Interface", "Packages/ApelinAgent"])
-        #expect(plan.areas == ["Apelin/Interface", "Packages/ApelinAgent"])
-        #expect(plan.readingExperts == 2)
-        #expect(plan.roles.contains(.read))
-        #expect(plan.readsBeforeWriting)
+    func `a task that reaches two places is worth a challenge`() {
+        let plan = JobRouter.plan(areas: ["Apelin/Interface", "Packages/ApelinAgent"], files: 1)
+        #expect(plan.requiresChallenge)
+        #expect(plan.roles.contains(.challenge))
+        #expect(plan.order == [.write, .challenge, .check])
     }
 
     @Test
-    func `no more than three readers, however many areas are named`() {
-        #expect(JobRouter.plan(areas: ["a", "b", "c", "d", "e"]).readingExperts == JobRouter.maximumReaders)
-        #expect(JobRouter.plan(areas: ["a", "b", "c"]).readingExperts == 3)
+    func `a task that touches several files is worth a challenge too`() {
+        #expect(JobRouter.plan(areas: ["Apelin"], files: 3).requiresChallenge)
+        #expect(!JobRouter.plan(areas: [], files: 1).requiresChallenge)
+    }
+
+    @Test
+    func `repeats and blank areas are dropped without dropping the challenge`() {
+        let plan = JobRouter.plan(areas: ["Apelin", "  ", "Apelin"], files: 1)
+        #expect(plan.areas == ["Apelin"])
+        #expect(!plan.requiresChallenge)
     }
 }
 
-/// The roster fills the read-only roles only when the job asks for them, and a
-/// reader is never the writer or the checker.
-@Suite("Reader roles")
-struct ReaderRoleTests {
-    private func roster(readers: Int) -> ExpertRoster {
+/// A challenger is somebody else than the writer and the checker, and a job
+/// that asks for one it cannot get is refused, not filled with the writer.
+@Suite("Challenge role")
+struct ChallengeRoleTests {
+    private func roster(withChallenger: Bool) -> ExpertRoster {
         let base = JobRoster.roster(writer: "model-a")
-        let extra = (0 ..< readers).map { index in
-            Expert(code: "reader-\(index)", roles: [.read], model: "model-r\(index)")
-        }
-        return ExpertRoster(experts: base.experts + extra)
+        guard withChallenger else { return base }
+        let extra = Expert(code: "challenger", roles: [.challenge], model: "model-c")
+        return ExpertRoster(experts: base.experts + [extra])
     }
 
     @Test
-    func `a plain job keeps the smallest team even when readers exist`() {
-        guard case let .assigned(assignment) = roster(readers: 2).assign() else {
+    func `the smallest team needs no challenger`() {
+        guard case let .assigned(assignment) = roster(withChallenger: true).assign() else {
             Issue.record("expected an assignment")
             return
         }
-        #expect(assignment.readers.isEmpty)
+        #expect(assignment.challenger == nil)
     }
 
     @Test
-    func `a job that reads two places gets two readers, apart from writer and checker`() throws {
-        guard case let .assigned(assignment) = roster(readers: 2).assign(readingExperts: 2) else {
+    func `a job that asks for a challenge gets somebody else`() {
+        guard case let .assigned(assignment) = roster(withChallenger: true).assign(roles: [.write, .check, .challenge, .decide]) else {
             Issue.record("expected an assignment")
             return
         }
-        #expect(assignment.readers.count == 2)
-        let codes = Set(assignment.readers.map(\.code))
-        #expect(codes == ["reader-0", "reader-1"])
-        #expect(!codes.contains(assignment.writer.code))
-        #expect(!codes.contains(assignment.checker.code))
+        let challenger = assignment.challenger
+        #expect(challenger?.code == "challenger")
+        #expect(challenger?.code != assignment.writer.code)
+        #expect(challenger?.code != assignment.checker.code)
     }
 
     @Test
-    func `asking for a reader that nobody can fill is refused and named`() {
-        #expect(roster(readers: 0).assign(readingExperts: 1) == .refused(.missingRoles([.read])))
-        // Two asked for, one available: still refused, not filled with one.
-        #expect(roster(readers: 1).assign(readingExperts: 2) == .refused(.missingRoles([.read])))
+    func `asking for a challenge nobody can make is refused and named`() {
+        #expect(
+            roster(withChallenger: false).assign(roles: [.write, .check, .challenge, .decide])
+                == .refused(.missingRoles([.challenge])),
+        )
     }
 }

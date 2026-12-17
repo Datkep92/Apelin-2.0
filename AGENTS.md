@@ -1509,3 +1509,23 @@ fragment. The chat's ListViewKit keeps its own update mechanism.
   signs it with `Packaging/ApelinWidgets.entitlements` and reads them back;
   `install-device.sh --app` signs it too, and the rpath check takes an
   `.appex` as its own `@executable_path`.
+
+## Giao việc tự động — chọn đội theo việc (C5f, 17/12/2026)
+
+Khi một việc cần sửa mã trong dự án này, **không hỏi ai làm vai gì**: chọn đội theo
+chính công việc, bằng `JobRouter.plan(areas:files:)`
+(`Packages/ApelinAgent/Sources/ApelinAgent/IDE/JobRouter.swift`).
+
+1. **Đội**: một chỗ / một tệp → **viết + kiểm**. Hai chỗ trở lên hoặc nhiều tệp → thêm
+   **phản biện**. Vai **quyết định** là Sếp, luôn sau cả ba.
+2. **Thứ tự**: viết (đọc rồi sửa) → phản biện → kiểm. Không đảo: phản biện phải nhìn thấy
+   bản sửa, kiểm phải là bước cuối.
+3. **Khác người**: người kiểm và người phản biện **không bao giờ** là người viết. Thiếu
+   người thì **từ chối và nêu tên vai thiếu**, không lấp bằng chính người viết.
+4. **Model**: chọn theo **bằng chứng sức khoẻ model** (app ghi ra `Settings/model-health.json`),
+   không theo cảm tính; chưa có bằng chứng thì không chọn ai.
+5. **Tốc độ**: đừng mở thêm vai khi việc nhỏ; ngân sách mặc định **4 lần gọi, 2 vòng sửa,
+   600 giây**; hết ngân sách là **dừng**, không nới.
+6. **Xong hay không**: việc chỉ được ghi `done` khi lệnh kiểm riêng của dự án không báo
+   lỗi ngoài vùng giao và có đủ bằng chứng (commit + lượt CI đọc thật + số bản). Thiếu
+   thì ghi `failed` kèm lý do — không có «chắc là xong».

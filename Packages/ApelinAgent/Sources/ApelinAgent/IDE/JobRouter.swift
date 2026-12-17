@@ -1,40 +1,41 @@
-// FORK-PERSONALISATION: IDE C5f — so vai theo nhiem vu (owner, 2026-12-17)
+// FORK-PERSONALISATION: IDE C5f — chọn đội theo nhiệm vụ (owner, 2026-12-17)
 import Foundation
 
-/// How many experts a job needs, decided from how many places it must read.
+/// The team one task needs, decided from the task itself so nobody has to be
+/// asked: read-and-write is always one role, checking is always somebody else,
+/// and a challenge is added only when the work is big enough that arguing
+/// against it can find something.
 ///
-/// A task that touches one place needs the plain pair: one writer and one
-/// checker. A task that has to read two or three places first needs a
-/// read-only expert for each — the team follows the task, and never grows
-/// beyond what the task can justify. Pure: no disk, no clock, no network.
+/// Pure: no disk, no clock, no network. The same task always asks for the same
+/// team, and the team never grows past what the task can justify — every extra
+/// expert costs time, and a job that finishes fast is worth more than one that
+/// talks longer.
 enum JobRouter {
-    /// What one job asks for.
+    /// What one task asks for.
     struct Plan: Equatable, Sendable {
-        /// The places to read, in the order the caller named them, without
+        /// The places the task has to read, in the caller's order, without
         /// repeats and without blanks.
         var areas: [String]
-        /// One read-only expert per area, capped at `maximumReaders`.
-        var readingExperts: Int
+        /// Whether somebody other than the writer should argue against the
+        /// change before it is accepted.
+        var requiresChallenge: Bool
         /// The roles that must be filled.
         var roles: Set<ExpertRole>
 
-        /// Whether this plan needs any read-only expert at all.
-        var readsBeforeWriting: Bool {
-            readingExperts > 0
+        /// The roles in the order they run: the change, the objection, the
+        /// check. Deciding is the person's, and comes after all three.
+        var order: [ExpertRole] {
+            requiresChallenge ? [.write, .challenge, .check] : [.write, .check]
         }
     }
 
-    /// The most read-only experts one job may take. Beyond a few areas the
-    /// reading costs more than it saves, and the device runs so many experts at
-    /// once and no more.
-    static let maximumReaders = 3
-
-    /// The team one task needs.
+    /// A task is worth a challenge when it reaches beyond one place or one file:
+    /// below that the objection costs more than it can find.
     ///
-    /// - Parameter areas: the places the task has to read, as the caller names
-    ///   them. Repeats and blank names are dropped and the order is kept, so the
-    ///   same task always asks for the same team.
-    static func plan(areas: [String]) -> Plan {
+    /// - Parameters:
+    ///   - areas: the places the task has to read.
+    ///   - files: how many files the change is expected to touch.
+    static func plan(areas: [String], files: Int = 1) -> Plan {
         var seen = Set<String>()
         var kept: [String] = []
         for area in areas {
@@ -42,11 +43,11 @@ enum JobRouter {
             guard !name.isEmpty, seen.insert(name).inserted else { continue }
             kept.append(name)
         }
-        let readers = min(kept.count, maximumReaders)
+        let requiresChallenge = kept.count > 1 || files > 1
         var roles: Set<ExpertRole> = [.write, .check, .decide]
-        if readers > 0 {
-            roles.insert(.read)
+        if requiresChallenge {
+            roles.insert(.challenge)
         }
-        return Plan(areas: kept, readingExperts: readers, roles: roles)
+        return Plan(areas: kept, requiresChallenge: requiresChallenge, roles: roles)
     }
 }

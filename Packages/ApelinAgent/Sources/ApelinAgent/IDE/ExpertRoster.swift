@@ -3,12 +3,18 @@
 /// The roles one job needs filled. `allCases` is also the fixed order in which
 /// a roster names the roles nobody can fill.
 enum ExpertRole: String, Equatable, Sendable, CaseIterable {
-    /// Reads one area of the code and answers with sources; never writes. A
-    /// job that must read several places needs one of these per place, so the
-    /// number of experts follows the task instead of being fixed.
-    case read
+    /// Reads what the change needs and makes the change: reading and writing
+    /// are one role, because the person who has to fix something is the one who
+    /// has to understand it.
     case write
+    /// Checks the change against what decides it: the tests, the project's own
+    /// check, the sealed cases. Never the one who wrote it.
     case check
+    /// Argues against the change: what it missed, where it is wrong, what it
+    /// breaks elsewhere. Its answer is not a verdict — it is the strongest
+    /// objection still standing, which the caller weighs.
+    case challenge
+    /// The person who decides, never a model.
     case decide
 }
 
@@ -32,9 +38,12 @@ struct RoleAssignment: Equatable, Sendable {
     let writer: Expert
     let checker: Expert
     let decider: Expert
-    /// The read-only experts, one per area the job had to read. Empty for a
-    /// job that reads one place, and never the writer or the checker.
-    var readers: [Expert] = []
+    /// Absent when the job is small enough that arguing against it would cost
+    /// more than it finds.
+    var challenger: Expert? = nil
+    /// The expert asked to argue against the change, when the job needs one.
+    /// Never the writer and never the checker.
+    var challenger: Expert?
 }
 
 /// Why a roster could not fill one job's roles. A refusal never changes the
@@ -71,14 +80,11 @@ struct ExpertRoster: Equatable, Sendable {
     /// can do both, the two roles cannot be split and the request is refused.
     /// - Parameters:
     ///   - roles: the roles this job needs filled. The plain write-and-check
-    ///     job is the default; a job that reads several places adds `.read`.
-    ///   - readingExperts: how many read-only experts to fill — one per area
-    ///     the job must read. Zero keeps the team at its smallest.
+    ///     job is the default; a job big enough to need one adds `.challenge`.
     func assign(
         roles: Set<ExpertRole> = [.write, .check, .decide],
-        readingExperts: Int = 0,
     ) -> ExpertRosterAssignmentResult {
-        let required = readingExperts > 0 ? roles.union([.read]) : roles
+        let required = roles
         let missing = ExpertRole.allCases.filter { role in
             required.contains(role) && !experts.contains { $0.roles.contains(role) }
         }
@@ -101,20 +107,23 @@ struct ExpertRoster: Equatable, Sendable {
         guard let decider = experts.first(where: { $0.roles.contains(.decide) }) else {
             return .refused(.missingRoles([.decide]))
         }
-        // Readers are never the writer or the checker: one expert answering
-        // both a reading and a writing role would not be two opinions.
-        let readers = experts.filter {
-            $0.roles.contains(.read) && $0.code != writer.code && $0.code != checker.code
-        }
-        guard readers.count >= readingExperts else {
-            return .refused(.missingRoles([.read]))
+        var challenger: Expert?
+        if required.contains(.challenge) {
+            // The objection is worth as little as the objection of the person
+            // who made the change: the challenger is somebody else entirely.
+            guard let found = experts.first(where: {
+                $0.roles.contains(.challenge) && $0.code != writer.code && $0.code != checker.code
+            }) else {
+                return .refused(.missingRoles([.challenge]))
+            }
+            challenger = found
         }
         return .assigned(
             RoleAssignment(
                 writer: writer,
                 checker: checker,
                 decider: decider,
-                readers: Array(readers.prefix(readingExperts)),
+                challenger: challenger,
             ),
         )
     }
