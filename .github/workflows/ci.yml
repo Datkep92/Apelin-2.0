@@ -55,6 +55,58 @@ jobs:
       - name: Run host tests
         run: make harness SWIFTPM_SCRATCH="$RUNNER_TEMP/apelin-spm"
 
+      # C3 — read the repository's own code with the dependency modules the
+      # harness just built. `make harness` builds each package in its own
+      # scratch path: $RUNNER_TEMP/apelin-spm for ApelinKit, and
+      # $RUNNER_TEMP/apelin-spm-ApelinAgent for ApelinAgent, whose scratch also
+      # holds the .swiftmodule of everything ApelinAgent depends on (ApelinCore,
+      # KWWKAI, swift-nio). The reader then type-checks the ApelinAgent module
+      # with those beside it. The module directories, the generated C module
+      # maps and the macOS slices of binary frameworks are looked for the way
+      # the harness's own `module_flags` looks for them — in ONE scratch only,
+      # since two scratches map the same C module twice and Swift refuses that.
+      - name: Read code relationships with the built modules
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The reader takes SDKROOT verbatim and the runner's env may not carry
+          # a macOS one: name it, or swiftc would be handed the wrong SDK.
+          SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+          export SDKROOT
+          scratch="$RUNNER_TEMP/apelin-spm-ApelinAgent"
+          flags="-swift-version 6"
+          for candidate in "$scratch/out/Products/Debug" "$scratch/debug/Modules" \
+            "$scratch/debug" "$scratch/arm64-apple-macosx/debug/Modules" \
+            "$scratch/arm64-apple-macosx/debug"; do
+            if compgen -G "$candidate/*.swiftmodule" > /dev/null; then
+              flags="$flags -I $candidate"
+              break
+            fi
+          done
+          case "$flags" in
+            *" -I "*) ;;
+            *) echo "error: no .swiftmodule under $scratch" >&2; exit 1 ;;
+          esac
+          while IFS= read -r map; do
+            if [ -n "$map" ]; then flags="$flags -Xcc -fmodule-map-file=$map"; fi
+          done < <(
+            {
+              find "$scratch/out" -name '*.modulemap' -path '*GeneratedModuleMaps*' 2>/dev/null || true
+              find "$scratch" -path '*/debug/*.build/module.modulemap' \
+                -not -path '*/out/*' -not -path '*/index-build/*' 2>/dev/null || true
+              find "$scratch/checkouts" -name module.modulemap \
+                -not -path '*/Tests/*' 2>/dev/null || true
+            } | sort -u
+          )
+          while IFS= read -r dir; do
+            if [ -n "$dir" ]; then flags="$flags -F $dir"; fi
+          done < <(
+            find "$scratch/artifacts" -type d -name '*.framework' -path '*/macos-*' -prune 2>/dev/null \
+              | while IFS= read -r fw; do dirname "$fw"; done | sort -u || true
+          )
+          echo "IDE_EDGES_SWIFT_FLAGS=$flags"
+          IDE_EDGES_SWIFT_FLAGS="$flags" python3 Scripts/check-code-edges.py RepairPolicy
+
 
   static-checks:
     name: Parallel static checks
