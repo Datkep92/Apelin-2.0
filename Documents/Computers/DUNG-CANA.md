@@ -1,18 +1,23 @@
 # Dùng tối đa máy tính Windows CANA từ iPhone (công việc Apelin)
 
-Cập nhật: 17/12/2026 22:20. Đọc cùng `computer-link` (skill) và
+Cập nhật: 17/12/2026 22:47. Đọc cùng `computer-link` (skill) và
 `Documents/Computers/HUONG-DAN.md` (trợ thủ).
 
-## 1. Trạng thái thật lúc 22:20 ngày 17/12/2026
+## 1. Trạng thái thật lúc 22:46 ngày 17/12/2026
 
+- **Tailscale ĐÃ THÔNG (17/12 22:41):** trước đó CANA để Tailscale ở `NoState`
+  (chưa đăng nhập). Đã chạy `tailscale up --unattended --hostname=cana`, giờ
+  `100.72.5.65` là CANA, `100.103.84.68` là iPhone, cả hai cùng tài khoản. Kênh
+  lệnh qua Tailscale đạt 0,01 s — dùng được ngoài nhà.
+- **SSH đã bật (17/12 22:45):** OpenSSH Server cài qua `Add-WindowsCapability`
+  (dịch vụ `sshd` Running/Automatic, cổng 22 mở cả IPv4 lẫn IPv6). Đăng nhập
+  bằng khoá ed25519 của iPhone, đã thêm vào
+  `%ProgramData%\ssh\administrators_authorized_keys` với ACL Administrators+SYSTEM
+  — `ssh cana2@100.72.5.65` vào được không cần mật khẩu.
 - **Nối được qua Wi-Fi nhà:** `computer.py discover` thấy CANA tại 192.168.1.4:47778
   (id `54976252-609f-44a0-8afd-d003d4466053`). Lệnh, giao việc, chờ, lấy kết quả
   đều **chạy thật** trên CANA qua địa chỉ này.
-- **Chưa nối được qua Tailscale:** 100.72.5.65:47778 vẫn timeout (~30 s) dù trên
-  iPhone `utun7` có địa chỉ 100.103.84.68 và app Tailscale đang chạy → nhiều khả
-  năng phía Windows chưa bật/đăng nhập Tailscale, hoặc đường về bị tắc.
-- Dùng tạm: mọi lệnh `cana.py`/`computer.py` thêm `--host 192.168.1.4` khi iPhone
-  cùng Wi-Fi với CANA. Muốn dùng ngoài nhà thì Sếp bật Tailscale trên máy CANA.
+- Dùng: `--host 100.72.5.65` khi đi ngoài, `--host 192.168.1.4` khi cùng Wi-Fi.
 
 Nếu `discover` bắt được máy (cùng Wi-Fi) hoặc địa chỉ đổi, ghép đôi lại bằng mã 6
 số (gõ `ma` trong cửa sổ trợ thủ): `computer.py --host <ip> pair --code <mã>`.
