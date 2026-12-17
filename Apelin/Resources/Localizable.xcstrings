@@ -8720,23 +8720,6 @@
         }
       }
     },
-    "Your model selection has been saved.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Your model selection has been saved."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đã lưu các model bạn chọn."
-          }
-        }
-      }
-    },
     "Model verification did not finish.": {
       "extractionState": "manual",
       "localizations": {
@@ -17421,7 +17404,25 @@
     "Run a job with two experts": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Run a job with two experts"}},"vi":{"stringUnit":{"state":"translated","value":"Chạy việc với hai chuyên gia"}}}},
     "Read background job records": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Read background job records"}},"vi":{"stringUnit":{"state":"translated","value":"Đọc sổ việc nền"}}}},
     "Continue with the plan.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Continue with the plan."}},"vi":{"stringUnit":{"state":"translated","value":"Tiếp tục theo kế hoạch."}}}},
-    "Remote job records": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Remote job records"}},"vi":{"stringUnit":{"state":"translated","value":"Sổ việc gửi máy khác"}}}}
+    "Remote job records": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Remote job records"}},"vi":{"stringUnit":{"state":"translated","value":"Sổ việc gửi máy khác"}}}},
+    "SSH": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"SSH"}},"vi":{"stringUnit":{"state":"translated","value":"SSH"}}}},
+    "How to Connect": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"How to Connect"}},"vi":{"stringUnit":{"state":"translated","value":"Cách nối"}}}},
+    "Sign In Without a Password": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Sign In Without a Password"}},"vi":{"stringUnit":{"state":"translated","value":"Đăng nhập không cần mật khẩu"}}}},
+    "SSH Server": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"SSH Server"}},"vi":{"stringUnit":{"state":"translated","value":"Máy chủ SSH"}}}},
+    "Not installed": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Not installed"}},"vi":{"stringUnit":{"state":"translated","value":"Chưa cài"}}}},
+    "Install and Start SSH Server": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Install and Start SSH Server"}},"vi":{"stringUnit":{"state":"translated","value":"Cài và bật máy chủ SSH"}}}},
+    "Working…": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Working…"}},"vi":{"stringUnit":{"state":"translated","value":"Đang làm…"}}}},
+    "Account": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Account"}},"vi":{"stringUnit":{"state":"translated","value":"Tài khoản"}}}},
+    "SSH Command": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"SSH Command"}},"vi":{"stringUnit":{"state":"translated","value":"Câu lệnh SSH"}}}},
+    "Add a Public Key": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Add a Public Key"}},"vi":{"stringUnit":{"state":"translated","value":"Thêm khoá công khai"}}}},
+    "Public Key": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Public Key"}},"vi":{"stringUnit":{"state":"translated","value":"Khoá công khai"}}}},
+    "Server, address and keys": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Server, address and keys"}},"vi":{"stringUnit":{"state":"translated","value":"Máy chủ, địa chỉ và khoá"}}}},
+    "The key was added and the SSH server restarted.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"The key was added and the SSH server restarted."}},"vi":{"stringUnit":{"state":"translated","value":"Đã thêm khoá và khởi động lại máy chủ SSH."}}}},
+    "The request was sent to the computer.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"The request was sent to the computer."}},"vi":{"stringUnit":{"state":"translated","value":"Đã gửi yêu cầu tới máy tính."}}}},
+    "Tap an address to copy it. The computer's own account and password are used.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Tap an address to copy it. The computer's own account and password are used."}},"vi":{"stringUnit":{"state":"translated","value":"Chạm một địa chỉ để chép. Dùng chính tài khoản và mật khẩu của máy tính."}}}},
+    "Paste a public key (the text of a .pub file) and it is added to the administrators' keys on the computer.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Paste a public key (the text of a .pub file) and it is added to the administrators' keys on the computer."}},"vi":{"stringUnit":{"state":"translated","value":"Dán một khoá công khai (nội dung tệp .pub) và khoá đó được thêm vào danh sách khoá của nhóm quản trị trên máy tính."}}}},
+    "The computer keeps the SSH server on port 22. It can be reached over Tailscale from anywhere, or over Wi-Fi at home.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"The computer keeps the SSH server on port 22. It can be reached over Tailscale from anywhere, or over Wi-Fi at home."}},"vi":{"stringUnit":{"state":"translated","value":"Máy tính giữ máy chủ SSH ở cổng 22. Vào được qua Tailscale từ bất cứ đâu, hoặc qua Wi-Fi khi ở nhà."}}}},
+    "Paste the text of a public key, starting with ssh-rsa, ssh-ed25519 or ecdsa-sha2-.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Paste the text of a public key, starting with ssh-rsa, ssh-ed25519 or ecdsa-sha2-."}},"vi":{"stringUnit":{"state":"translated","value":"Dán nội dung khoá công khai, bắt đầu bằng ssh-rsa, ssh-ed25519 hoặc ecdsa-sha2-."}}}}
   },
   "version": "1.0"
 }

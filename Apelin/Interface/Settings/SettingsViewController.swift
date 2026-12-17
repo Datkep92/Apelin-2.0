@@ -35,6 +35,8 @@ final class SettingsViewController: TableController {
         case services
         case gateway
         case computers
+        // FORK-PERSONALISATION: SSH setup from the app (owner, 2026-12-17)
+        case computerSSH
         case version
         case licenses
         case logs
@@ -131,7 +133,7 @@ final class SettingsViewController: TableController {
         case .agent: [.modelProviders, .permissionMode, .profiles, .hooks, .mcpServers, .memories, .skills, .commands, .configuration]
         case .environment: [.toolchain, .sdks, .templates]
         case .git: [.git]
-        case .services: [.services, .gateway, .computers]
+        case .services: [.services, .gateway, .computers, .computerSSH]
         case .about: [.version, .licenses, .logs]
         }
     }
@@ -215,6 +217,10 @@ final class SettingsViewController: TableController {
             case .idle: String(localized: "Not Connected")
             case let .connecting(name), let .connected(name): name
             }
+        // FORK-PERSONALISATION: SSH setup from the app (owner, 2026-12-17)
+        case .computerSSH:
+            content.text = String(localized: "SSH")
+            content.secondaryText = String(localized: "Server, address and keys")
         case .version:
             let info = Bundle.main.infoDictionary
             let version = info?["CFBundleShortVersionString"] as? String ?? "?"
@@ -280,6 +286,9 @@ final class SettingsViewController: TableController {
             return
         case .computers:
             page = ComputersController()
+        // FORK-PERSONALISATION: SSH setup from the app (owner, 2026-12-17)
+        case .computerSSH:
+            page = ComputerSSHController()
         case .licenses:
             page = LicensesViewController()
         case .logs: page = LogsController()
