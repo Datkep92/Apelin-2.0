@@ -34,7 +34,7 @@ final class ComputerSSHController: TableController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = String(localized: "SSH")
+        title = String(localized: "SSH Access")
         navigationItem.backButtonDisplayMode = .minimal
         navigationItem.rightBarButtonItem = UIBarButtonItem(
             image: UIImage(systemName: "arrow.clockwise"),

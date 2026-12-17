@@ -17405,7 +17405,7 @@
     "Read background job records": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Read background job records"}},"vi":{"stringUnit":{"state":"translated","value":"Đọc sổ việc nền"}}}},
     "Continue with the plan.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Continue with the plan."}},"vi":{"stringUnit":{"state":"translated","value":"Tiếp tục theo kế hoạch."}}}},
     "Remote job records": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Remote job records"}},"vi":{"stringUnit":{"state":"translated","value":"Sổ việc gửi máy khác"}}}},
-    "SSH": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"SSH"}},"vi":{"stringUnit":{"state":"translated","value":"SSH"}}}},
+    "SSH Access": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"SSH Access"}},"vi":{"stringUnit":{"state":"translated","value":"Truy cập SSH"}}}},
     "How to Connect": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"How to Connect"}},"vi":{"stringUnit":{"state":"translated","value":"Cách nối"}}}},
     "Sign In Without a Password": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Sign In Without a Password"}},"vi":{"stringUnit":{"state":"translated","value":"Đăng nhập không cần mật khẩu"}}}},
     "SSH Server": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"SSH Server"}},"vi":{"stringUnit":{"state":"translated","value":"Máy chủ SSH"}}}},

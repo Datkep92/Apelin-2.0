@@ -221,7 +221,7 @@ final class SettingsViewController: TableController {
             }
         // FORK-PERSONALISATION: SSH setup from the app (owner, 2026-12-17)
         case .computerSSH:
-            content.text = String(localized: "SSH")
+            content.text = String(localized: "SSH Access")
             content.secondaryText = String(localized: "Server, address and keys")
         // FORK-PERSONALISATION: opencode page in the app (owner, 2026-12-17)
         case .computerAgent:
