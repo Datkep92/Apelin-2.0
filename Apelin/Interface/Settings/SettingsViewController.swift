@@ -37,6 +37,8 @@ final class SettingsViewController: TableController {
         case computers
         // FORK-PERSONALISATION: SSH setup from the app (owner, 2026-12-17)
         case computerSSH
+        // FORK-PERSONALISATION: opencode page in the app (owner, 2026-12-17)
+        case computerAgent
         case version
         case licenses
         case logs
@@ -133,7 +135,7 @@ final class SettingsViewController: TableController {
         case .agent: [.modelProviders, .permissionMode, .profiles, .hooks, .mcpServers, .memories, .skills, .commands, .configuration]
         case .environment: [.toolchain, .sdks, .templates]
         case .git: [.git]
-        case .services: [.services, .gateway, .computers, .computerSSH]
+        case .services: [.services, .gateway, .computers, .computerSSH, .computerAgent]
         case .about: [.version, .licenses, .logs]
         }
     }
@@ -221,6 +223,10 @@ final class SettingsViewController: TableController {
         case .computerSSH:
             content.text = String(localized: "SSH")
             content.secondaryText = String(localized: "Server, address and keys")
+        // FORK-PERSONALISATION: opencode page in the app (owner, 2026-12-17)
+        case .computerAgent:
+            content.text = String(localized: "Computer Agent")
+            content.secondaryText = String(localized: "Give the computer a task and read its reply")
         case .version:
             let info = Bundle.main.infoDictionary
             let version = info?["CFBundleShortVersionString"] as? String ?? "?"
@@ -289,6 +295,9 @@ final class SettingsViewController: TableController {
         // FORK-PERSONALISATION: SSH setup from the app (owner, 2026-12-17)
         case .computerSSH:
             page = ComputerSSHController()
+        // FORK-PERSONALISATION: opencode page in the app (owner, 2026-12-17)
+        case .computerAgent:
+            page = ComputerAgentController()
         case .licenses:
             page = LicensesViewController()
         case .logs: page = LogsController()
