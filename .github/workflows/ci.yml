@@ -77,6 +77,13 @@ jobs:
       - name: Run parallel static checks
         run: make check-parallel TRANSLATIONS=1 CHECK_JOBS=4
 
+      # C3 — the code relationships a reader can follow back. On a Mac the
+      # reader is the toolchain that can resolve a call; on the device it is too
+      # old for this repository's syntax (Documents/Measurements/C3-edges-2026-12-16.md),
+      # so the measure runs here, where its numbers mean something.
+      - name: Read code relationships
+        run: python3 Scripts/check-code-edges.py
+
   build:
     name: Build and verify Debian packages
     runs-on: xcode-27
