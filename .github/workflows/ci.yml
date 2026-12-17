@@ -96,6 +96,8 @@ jobs:
                 -not -path '*/out/*' -not -path '*/index-build/*' 2>/dev/null || true
               find "$scratch/checkouts" -name module.modulemap \
                 -not -path '*/Tests/*' 2>/dev/null || true
+              # The vendored grammars carry their own module maps.
+              find "$PWD/Packages/Runestone/Sources" -path '*/TreeSitter*/include/module.modulemap'
             } | sort -u
           )
           while IFS= read -r dir; do
@@ -104,6 +106,7 @@ jobs:
             find "$scratch/artifacts" -type d -name '*.framework' -path '*/macos-*' -prune 2>/dev/null \
               | while IFS= read -r fw; do dirname "$fw"; done | sort -u || true
           )
+          flags="$flags -Xcc -I$PWD/Packages/Runestone/Sources/TreeSitter/include"
           echo "IDE_EDGES_SWIFT_FLAGS=$flags"
           IDE_EDGES_SWIFT_FLAGS="$flags" python3 Scripts/check-code-edges.py --require-calls RepairPolicy
 
