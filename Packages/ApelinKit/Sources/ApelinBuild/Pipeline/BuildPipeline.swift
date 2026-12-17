@@ -13,8 +13,8 @@ import Foundation
 /// toolchain's, run by argv through `ToolRunner`; nothing is a shell string.
 public final class BuildPipeline: @unchecked Sendable {
     public let inputs: BuildInputs
-    private let reporter: BuildReporter
-    private let cancellation: BuildCancellation
+    let reporter: BuildReporter
+    let cancellation: BuildCancellation
 
     private var objects: [String: [Architecture: [String]]] = [:]
     private var slices: [String: [Architecture: String]] = [:]
@@ -45,7 +45,7 @@ public final class BuildPipeline: @unchecked Sendable {
         inputs.workDirectory
     }
 
-    private var root: String {
+    var root: String {
         inputs.projectRoot.path
     }
 
@@ -91,7 +91,7 @@ public final class BuildPipeline: @unchecked Sendable {
 
     // MARK: Tools
 
-    private func tool(_ name: String) throws -> String {
+    func tool(_ name: String) throws -> String {
         let path = inputs.toolchain.tool(name).path
         guard access(path, X_OK) == 0 else {
             throw BuildFailure("toolchain \(inputs.toolchain.id) has no runnable \(name)")
@@ -99,7 +99,7 @@ public final class BuildPipeline: @unchecked Sendable {
         return path
     }
 
-    private var environment: [String: String] {
+    var environment: [String: String] {
         let bin = inputs.toolchain.tool("").deletingLastPathComponent().path
         let bootstrapBin = inputs.installRoot == "/"
             ? ""
@@ -138,7 +138,7 @@ public final class BuildPipeline: @unchecked Sendable {
         return result
     }
 
-    private func log(_ line: String) {
+    func log(_ line: String) {
         reporter.log(line)
         logHandle?.write(Data((line + "\n").utf8))
     }
@@ -235,6 +235,9 @@ public final class BuildPipeline: @unchecked Sendable {
         let sources = try sources(of: product)
         let support = try support(for: product)
         var produced: [Architecture: [String]] = [:]
+        var jobs: [CompileJob] = []
+        let cache = objectCache(flags: flags)
+        let headers = cache == nil ? [] : projectHeaders()
         for arch in architectures {
             let directory = work.appendingPathComponent("obj/\(product.id)/\(arch.rawValue)").path
             try makeDirectory(directory)
@@ -281,14 +284,48 @@ public final class BuildPipeline: @unchecked Sendable {
                     argv += support.includes.map { "-I" + $0 }
                     argv += configuration.cFlags ?? []
                     argv += flags
+                    // The build's own ID is new every time; an object that
+                    // reads it is never stored (`ObjectCache.volatileWords`).
+                    let key = cache.map { _ in
+                        ObjectCache.key([inputs.toolchain.id, inputs.sdk.id, source.relative]
+                            + argv.filter { !$0.hasPrefix("-DAPELIN_BUILD_ID=") } + headers)
+                    }
                     argv += ["-c", source.relative, "-o", object]
-                    try execute(tool("clang"), argv, label: "clang")
+                    jobs.append(CompileJob(source: source.relative, object: object, argv: argv, cacheKey: key))
                     list.append(object)
                 }
                 produced[arch] = list
             }
         }
+        if !jobs.isEmpty {
+            try compileAll(jobs, cache: cache)
+        }
         objects[product.id] = produced
+    }
+
+    // FORK-PERSONALISATION: cache object cho bản debug (owner, 2026-12-18)
+    /// A release is compiled from nothing. So is a build with a flag whose
+    /// inputs the dependency list may miss: anything but macros, warnings and
+    /// optimisation.
+    private func objectCache(flags: [String]) -> ObjectCache? {
+        let extra = (configuration.cFlags ?? []) + flags
+        guard inputs.configuration == .debug,
+              extra.allSatisfy({ $0.hasPrefix("-D") || $0.hasPrefix("-W") || $0.hasPrefix("-O") })
+        else { return nil }
+        let cache = ObjectCache(
+            directory: work.deletingLastPathComponent().deletingLastPathComponent()
+                .appendingPathComponent(".object-cache"),
+            root: root,
+        )
+        cache.prune()
+        return cache
+    }
+
+    /// Every header the project holds, by path: one added earlier on the
+    /// search path changes what an unchanged `#import` reads.
+    private func projectHeaders() -> [String] {
+        let found = FileManager.default.enumerator(atPath: root)?.compactMap { $0 as? String } ?? []
+        return found.filter { $0.hasSuffix(".h") || $0.hasSuffix(".hpp") }.sorted()
     }
 
     private func link(_ product: ProjectDocument.Product, flags: [String]) throws {
