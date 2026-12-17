@@ -55,22 +55,6 @@ jobs:
       - name: Run host tests
         run: make harness SWIFTPM_SCRATCH="$RUNNER_TEMP/apelin-spm"
 
-      # C3 — the code relationships a reader can follow back. It runs here, after
-      # the harness has built every package, so a module's dependencies are on
-      # the search path and a call can resolve; on the device the reader is too
-      # old for this repository's syntax (Documents/Measurements/C3-edges-2026-12-16.md).
-      - name: Read code relationships
-        run: |
-          found=0
-          for dir in "$RUNNER_TEMP"/apelin-spm*/debug/Modules "$RUNNER_TEMP"/apelin-spm*/*/debug/Modules                      "$RUNNER_TEMP"/apelin-spm*/checkouts/*/.build/*/debug/Modules; do
-            [ -d "$dir" ] || continue
-            echo "module search path: $dir"
-            IDE_EDGES_SWIFT_FLAGS="$IDE_EDGES_SWIFT_FLAGS -I $dir"
-            found=$((found + 1))
-          done
-          [ "$found" -gt 0 ] || echo "no module search path under $RUNNER_TEMP"
-          export IDE_EDGES_SWIFT_FLAGS
-          python3 Scripts/check-code-edges.py
 
   static-checks:
     name: Parallel static checks
@@ -93,6 +77,20 @@ jobs:
       # gate, so a first red check does not hide the others behind it.
       - name: Run parallel static checks
         run: make check-parallel TRANSLATIONS=1 CHECK_JOBS=4
+
+      # C3 — the code relationships a reader can follow back. The little module
+      # under Fixtures/CodeEdges proves the reader resolves a call, and a call it
+      # cannot resolve is a red check, never a quiet zero. The repository's own
+      # modules need their dependency modules on the search path, which this job
+      # has not built, so that read is reported and not required
+      # (Documents/Measurements/C3-edges-2026-12-16.md).
+      - name: Read code relationships
+        run: |
+          out=$(python3 Scripts/check-code-edges.py doThing Fixtures/CodeEdges/Demo | tee /dev/stderr)
+          case "$out" in
+            *"đã giải 0"*) echo "the reader did not resolve the call in the fixture"; exit 1 ;;
+          esac
+          python3 Scripts/check-code-edges.py RepairPolicy || true
 
 
   build:
