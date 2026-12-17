@@ -562,6 +562,12 @@ public extension AgentToolName {
                     "description": "The changed files the check covers, as paths from the project root.",
                     "items": .object(["type": "string"]),
                 ]),
+                "areas": .object([
+                    "type": "array",
+                    "description": "The places the task must read, as paths from the project root. Two or more places, or several files, call for a challenge before the check.",
+                    "items": .object(["type": "string"]),
+                ]),
+                "challenged": Schema.boolean("Whether a challenge step ran and its objection was weighed. A plan that called for one and reports none is recorded failed, never done."),
                 "writer": Schema.string("The actor that wrote the change; omit to record this session itself."),
                 "checksPassed": Schema.boolean("Whether the independent checks already passed. A job that stopped on a failed role is never recorded as done, whatever this says."),
                 "commit": Schema.string("The commit the change is on, when it has one."),

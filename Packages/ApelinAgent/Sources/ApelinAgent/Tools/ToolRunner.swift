@@ -1008,6 +1008,18 @@ actor ToolRunner {
                 check = .failed("the CI run was read and does not prove this change: \(ciFailure)")
             }
             let changedFiles = arguments.argStrings("files") ?? []
+            // The team follows the task: one place and one file keep the pair;
+            // anything wider calls for an objection before the check. A plan
+            // that asked for one and got none is not done (IDE C5f).
+            let plan = JobRouter.plan(
+                areas: arguments.argStrings("areas") ?? [],
+                files: changedFiles.count,
+            )
+            var planNote = "plan: " + plan.order.map(\.rawValue).joined(separator: " then ")
+            if plan.requiresChallenge, arguments.argBool("challenged") != true {
+                planNote += " — the challenge did not run"
+                check = .failed("the plan called for a challenge and none was reported")
+            }
             // The check the writer did not choose: the one the project declares
             // for itself. What it reports outside the changed files is what the
             // change broke, and a job whose check cannot run is not called done
@@ -1068,7 +1080,7 @@ actor ToolRunner {
                 kept = await background.saveRecord(record)
             }
             var report = JobRunReport(jobID: jobID, result: result, keptRecord: kept)
-            report.note = [writerNote, checkNote].compactMap { $0 }.joined(separator: "; ")
+            report.note = [writerNote, planNote, checkNote].compactMap { $0 }.joined(separator: "; ")
             return try json(report)
 
         case .projectCheckDistribution:
