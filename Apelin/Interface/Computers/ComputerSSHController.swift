@@ -5,6 +5,7 @@ import UIKit
 /// thêm khoá công khai để đăng nhập không cần mật khẩu.
 ///
 /// FORK-PERSONALISATION: SSH setup from the app (owner, 2026-12-17)
+/// FORK-PERSONALISATION: adding a key appends it, keeping the keys already there
 final class ComputerSSHController: TableController {
     private enum Section: Int, CaseIterable {
         case state
@@ -254,23 +255,24 @@ final class ComputerSSHController: TableController {
     private func addKey(_ key: String) {
         busy = true
         tableView.reloadData()
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("apelin-ssh.pub")
+        let folder = FileManager.default.temporaryDirectory
+        let file = folder.appendingPathComponent("apelin-ssh.pub")
+        let script = folder.appendingPathComponent("apelin-ssh-add-key.ps1")
         Task { @MainActor in
             var problem: String?
             do {
                 try key.write(to: file, atomically: true, encoding: .utf8)
+                try Self.addKeyScript.write(to: script, atomically: true, encoding: .utf8)
                 _ = try await link.upload(file, to: "ssh-key.pub")
+                _ = try await link.upload(script, to: "ssh-add-key.ps1")
+                var text = ""
+                let code = try await link.run(Self.addKeyCommand) { out in text += out }
+                if code != 0 { problem = text.trimmingCharacters(in: .whitespacesAndNewlines) }
             } catch {
                 problem = error.readableMessage
             }
-            if problem == nil {
-                let command = """
-                powershell -NoProfile -Command "$p=\"$env:ProgramData\\ssh\\administrators_authorized_keys\"; Move-Item -Force \"$env:USERPROFILE\\Documents\\Apelin\\ssh-key.pub\" $p; icacls $p /inheritance:r /grant 'Administrators:F' /grant 'SYSTEM:F'; Restart-Service sshd"
-                """
-                let text = await run(command)
-                if !text.isEmpty { problem = text }
-            }
             try? FileManager.default.removeItem(at: file)
+            try? FileManager.default.removeItem(at: script)
             busy = false
             tableView.reloadData()
             let alert = UIAlertController(
@@ -282,4 +284,40 @@ final class ComputerSSHController: TableController {
             present(alert, animated: true)
         }
     }
+
+    // MARK: - Script chạy trên máy tính
+
+    private static let addKeyCommand =
+        #"powershell -NoProfile -ExecutionPolicy Bypass -File "%USERPROFILE%\Documents\Apelin\ssh-add-key.ps1""#
+
+    /// Thêm khoá vào cuối tệp khoá của nhóm quản trị. Không ghi đè: mỗi dòng là
+    /// một thiết bị đang đăng nhập được. Khoá đã có thì không thêm lần nữa.
+    private static let addKeyScript = #"""
+    $ErrorActionPreference = 'Stop'
+    $source = Join-Path $env:USERPROFILE 'Documents\Apelin\ssh-key.pub'
+    $target = Join-Path $env:ProgramData 'ssh\administrators_authorized_keys'
+    try {
+        $key = [IO.File]::ReadAllText($source).Trim()
+        if ($key -match '[\r\n]' -or $key -notmatch '^(ssh-rsa|ssh-ed25519|ecdsa-sha2-\S+)\s+\S+') {
+            throw 'Not a public key.'
+        }
+        $old = ''
+        if (Test-Path -LiteralPath $target) { $old = [IO.File]::ReadAllText($target) }
+        $body = ($key -split '\s+')[1]
+        $known = @($old -split "`n" | ForEach-Object { ($_.Trim() -split '\s+')[1] })
+        if ($known -cnotcontains $body) {
+            $gap = ''
+            if ($old.Length -gt 0 -and -not $old.EndsWith("`n")) { $gap = "`r`n" }
+            [IO.File]::AppendAllText($target, $gap + $key + "`r`n")
+        }
+        icacls $target /inheritance:r /grant '*S-1-5-32-544:F' /grant '*S-1-5-18:F' | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'Could not set the permissions of the key file.' }
+        Restart-Service sshd
+    } catch {
+        Write-Output $_.Exception.Message
+        exit 1
+    } finally {
+        Remove-Item -LiteralPath $source -Force -ErrorAction SilentlyContinue
+    }
+    """#
 }
