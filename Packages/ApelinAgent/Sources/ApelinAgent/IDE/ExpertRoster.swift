@@ -3,6 +3,10 @@
 /// The roles one job needs filled. `allCases` is also the fixed order in which
 /// a roster names the roles nobody can fill.
 enum ExpertRole: String, Equatable, Sendable, CaseIterable {
+    /// Reads one area of the code and answers with sources; never writes. A
+    /// job that must read several places needs one of these per place, so the
+    /// number of experts follows the task instead of being fixed.
+    case read
     case write
     case check
     case decide
@@ -28,6 +32,9 @@ struct RoleAssignment: Equatable, Sendable {
     let writer: Expert
     let checker: Expert
     let decider: Expert
+    /// The read-only experts, one per area the job had to read. Empty for a
+    /// job that reads one place, and never the writer or the checker.
+    var readers: [Expert] = []
 }
 
 /// Why a roster could not fill one job's roles. A refusal never changes the
@@ -62,9 +69,18 @@ struct ExpertRoster: Equatable, Sendable {
     /// A missing role is checked first and names every role nobody can fill.
     /// Then a writer and a different checker are chosen; when only one expert
     /// can do both, the two roles cannot be split and the request is refused.
-    func assign() -> ExpertRosterAssignmentResult {
+    /// - Parameters:
+    ///   - roles: the roles this job needs filled. The plain write-and-check
+    ///     job is the default; a job that reads several places adds `.read`.
+    ///   - readingExperts: how many read-only experts to fill — one per area
+    ///     the job must read. Zero keeps the team at its smallest.
+    func assign(
+        roles: Set<ExpertRole> = [.write, .check, .decide],
+        readingExperts: Int = 0,
+    ) -> ExpertRosterAssignmentResult {
+        let required = readingExperts > 0 ? roles.union([.read]) : roles
         let missing = ExpertRole.allCases.filter { role in
-            !experts.contains { $0.roles.contains(role) }
+            required.contains(role) && !experts.contains { $0.roles.contains(role) }
         }
         guard missing.isEmpty else { return .refused(.missingRoles(missing)) }
 
@@ -85,6 +101,21 @@ struct ExpertRoster: Equatable, Sendable {
         guard let decider = experts.first(where: { $0.roles.contains(.decide) }) else {
             return .refused(.missingRoles([.decide]))
         }
-        return .assigned(RoleAssignment(writer: writer, checker: checker, decider: decider))
+        // Readers are never the writer or the checker: one expert answering
+        // both a reading and a writing role would not be two opinions.
+        let readers = experts.filter {
+            $0.roles.contains(.read) && $0.code != writer.code && $0.code != checker.code
+        }
+        guard readers.count >= readingExperts else {
+            return .refused(.missingRoles([.read]))
+        }
+        return .assigned(
+            RoleAssignment(
+                writer: writer,
+                checker: checker,
+                decider: decider,
+                readers: Array(readers.prefix(readingExperts)),
+            ),
+        )
     }
 }
