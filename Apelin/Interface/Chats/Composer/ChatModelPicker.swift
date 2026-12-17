@@ -288,6 +288,24 @@ private func pickerModels(_ account: AgentAccount) -> [String] {
     return (account.models ?? []).filter { seen.insert($0).inserted }
 }
 
+// FORK-PERSONALISATION: model-families
+/// A family's name as a header shows it.
+private func pickerFamilyTitle(_ family: String) -> String {
+    family == ModelFamily.other ? String(localized: "Other") : family
+}
+
+/// `rows` without the models every key of which failed a test, where the
+/// reader asked for only the working ones.
+private func pickerWorkingRows(_ rows: [PickerRow], accounts: [AgentAccount]) -> [PickerRow] {
+    guard ModelPickerPreferences.onlyWorking else { return rows }
+    return rows.filter { row in
+        guard let name = row.modelName, let servers = row.servers else { return true }
+        return ModelChoice.isUsable(among: servers, accounts: accounts, state: { account in
+            pickerState(model: name, account: account)
+        })
+    }
+}
+
 /// How a configuration's state with one model is read: the key's own record,
 /// which is what the picker's test buttons and the composer's fallback use.
 /// The identity comes from `ModelHealth` itself (not `ModelProbe`, which is
@@ -379,8 +397,9 @@ final class ChatModelPickerController: TableController, UISearchResultsUpdating 
         case current
         /// The models of one configuration the typed query matched.
         case matches(Int)
-        /// One letter of the flat list: every model, alphabetically.
-        case letter(String)
+        // FORK-PERSONALISATION: model-families
+        /// One family of the flat list: every model of one maker's line.
+        case family(String)
         /// A query nothing matched.
         case noResults
     }
@@ -494,7 +513,7 @@ final class ChatModelPickerController: TableController, UISearchResultsUpdating 
         navigationItem.backButtonDisplayMode = .minimal
         search.searchResultsUpdater = self
         search.obscuresBackgroundDuringPresentation = false
-        search.searchBar.placeholder = "Search Models"
+        search.searchBar.placeholder = String(localized: "Search Models")
         search.searchBar.autocapitalizationType = .none
         navigationItem.searchController = search
         navigationItem.hidesSearchBarWhenScrolling = false
@@ -510,7 +529,16 @@ final class ChatModelPickerController: TableController, UISearchResultsUpdating 
             primaryAction: UIAction { [weak self] _ in self?.showQuickSetup() },
         )
         setup.accessibilityLabel = String(localized: "Quick Setup")
-        navigationItem.rightBarButtonItem = setup
+        // FORK-PERSONALISATION: model-families — test theo họ model
+        let test = UIBarButtonItem(image: UIImage(systemName: "bolt"), menu: testMenu())
+        test.accessibilityLabel = String(localized: "Test Models")
+        navigationItem.rightBarButtonItems = [setup, test]
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(healthChanged),
+            name: .modelHealthDidUpdate,
+            object: nil,
+        )
         dataSource.headerTitle = { [weak self] section in
             self?.header(section)
         }
@@ -544,6 +572,38 @@ final class ChatModelPickerController: TableController, UISearchResultsUpdating 
 
     @objc private func enabledModelsChanged() {
         reloadAccounts()
+    }
+
+    /// A test answered: the rows' marks, the key each row names and what
+    /// "only working" hides all follow it.
+    @objc private func healthChanged() {
+        regroup(redraw: true)
+    }
+
+    /// Every enabled model, or one family of them, tested with each key that
+    /// serves it. Built as the menu opens, so it counts today's list.
+    private func testMenu() -> UIMenu {
+        UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] completion in
+            guard let self else { return completion([]) }
+            let targets = ModelHealthRun.targets(of: accounts)
+            var actions: [UIMenuElement] = [UIAction(
+                title: String(localized: "Test All (\(targets.count))"),
+                attributes: targets.isEmpty || ModelHealthRun.isRunning ? .disabled : [],
+            ) { [weak self] _ in
+                guard let self else { return }
+                ModelHealthRun.report(targets, from: self)
+            }]
+            actions += ModelFamily.grouped(targets) { $0.model }.map { group in
+                UIAction(
+                    title: "\(pickerFamilyTitle(group.family)) (\(group.items.count))",
+                    attributes: ModelHealthRun.isRunning ? .disabled : [],
+                ) { [weak self] _ in
+                    guard let self else { return }
+                    ModelHealthRun.report(group.items, from: self)
+                }
+            }
+            completion(actions)
+        }])
     }
 
     /// The enabled configurations again, after Quick Setup changed one: the
@@ -585,38 +645,21 @@ final class ChatModelPickerController: TableController, UISearchResultsUpdating 
         }
     }
 
-    /// Every model across every configuration, listed once, alphabetically,
-    /// in one section per first letter. The rows themselves were built with
+    /// Every model across every configuration, listed once, in one section
+    /// per family and by name inside it. The rows themselves were built with
     /// the sheet; typing and hiding what failed only narrow them, so a
     /// keystroke costs a filter rather than a pass over the catalog.
     private func buildFlatList() -> [(Section, [PickerRow])] {
-        var rows = allRows
-        if ModelPickerPreferences.onlyWorking {
-            rows = rows.filter { row in
-                guard let name = row.modelName, let servers = row.servers else { return true }
-                return ModelChoice.isUsable(among: servers, accounts: accounts, state: { account in
-                    pickerState(model: name, account: account)
-                })
-            }
-        }
+        var rows = pickerWorkingRows(allRows, accounts: accounts)
         if !query.isEmpty {
             rows = rows.filter { $0.modelName?.localizedStandardContains(query) ?? false }
         }
         guard !rows.isEmpty else {
             return allRows.isEmpty ? [(.noResults, [.noModels])] : [(.noResults, [.empty])]
         }
-        var order: [String] = []
-        var letters: [String: [PickerRow]] = [:]
-        for row in rows {
-            let letter = row.modelName?.first.map { String($0).uppercased() } ?? "#"
-            if letters[letter] == nil { order.append(letter) }
-            letters[letter, default: []].append(row)
-        }
-        return order
-            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-            .map { letter -> (Section, [PickerRow]) in
-                (.letter(letter), letters[letter] ?? [])
-            }
+        rows.sort { ($0.modelName ?? "").localizedStandardCompare($1.modelName ?? "") == .orderedAscending }
+        return ModelFamily.grouped(rows) { $0.modelName ?? "" }
+            .map { (.family($0.family), $0.items) }
     }
 
     func updateSearchResults(for searchController: UISearchController) {
@@ -631,7 +674,7 @@ final class ChatModelPickerController: TableController, UISearchResultsUpdating 
         case .configurations: nil
         case .current: currentGroup?.title
         case let .matches(index): providers[index].title
-        case let .letter(letter): letter
+        case let .family(family): pickerFamilyTitle(family)
         case .noResults: nil
         }
     }
@@ -641,7 +684,10 @@ final class ChatModelPickerController: TableController, UISearchResultsUpdating 
     /// their list, narrowed by the typed query like the other pages.
     private func buildCurrentList() -> [(Section, [PickerRow])] {
         guard let group = currentGroup else { return [(.noResults, [.noModels])] }
-        var rows = pickerModelRows(indices: group.indices, accounts: accounts, selected: selected)
+        var rows = pickerWorkingRows(
+            pickerModelRows(indices: group.indices, accounts: accounts, selected: selected),
+            accounts: accounts,
+        )
         if !query.isEmpty {
             rows = rows.filter { row in
                 guard let name = row.modelName else { return true }
@@ -661,7 +707,7 @@ final class ChatModelPickerController: TableController, UISearchResultsUpdating 
                 let first = providers[group.indices[0]]
                 let title = group.title
                 let detail: String? = group.indices.count > 1
-                    ? "\(group.indices.count) configurations"
+                    ? String(localized: "\(group.indices.count) configurations")
                     : providerDetail(for: first)
                 return .configuration(groupIndex, title, group.provider, detail)
             }
@@ -689,13 +735,14 @@ final class ChatModelPickerController: TableController, UISearchResultsUpdating 
 
     /// The rows shown now: the configuration in use's models (tab 1), the
     /// configurations (tab 2), or every model (tab 3).
-    private func regroup() {
+    private func regroup(redraw: Bool = false) {
         switch currentTab {
         case 0: sections = accounts.isEmpty ? [(.noResults, [.noModels])] : buildCurrentList()
         case 2: sections = accounts.isEmpty ? [(.noResults, [.noModels])] : buildFlatList()
         default: sections = buildGroups()
         }
-        dataSource.update(sections)
+        let drawn = redraw ? Set(sections.flatMap { $0.1.map(\.id) }) : []
+        dataSource.update(sections, changedItems: drawn, animatingDifferences: redraw ? false : nil)
     }
 
     /// The configurations a section's rows index into: the Providers tab lists
@@ -831,8 +878,10 @@ private final class ChatModelListController: TableController {
     private var selectedForSaving: Set<String>?
     private var customModels: Set<String> = []
     private var hiddenModels: Set<String> = []
+    /// The last family on the page, which carries the footer.
+    private var lastFamily: String?
 
-    private lazy var dataSource = TableDataSource<Int, String, PickerRow>(
+    private lazy var dataSource = TableDataSource<String, String, PickerRow>(
         tableView: tableView,
         identifier: { $0.id },
     ) { [weak self] _, indexPath, row in
@@ -899,12 +948,23 @@ private final class ChatModelListController: TableController {
             navigationItem.rightBarButtonItems = [addButton, editButton]
         }
 
-        dataSource.footerTitle = { [weak self] _ in
-            guard let self, !self.dormant.isEmpty else { return nil }
+        dataSource.headerTitle = { pickerFamilyTitle($0) }
+        dataSource.footerTitle = { [weak self] family in
+            guard let self, family == self.lastFamily, !self.dormant.isEmpty else { return nil }
             return String(localized: "A dimmed model is offered here but not switched on. Tap it to switch it on and use it.")
         }
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(healthChanged),
+            name: .modelHealthDidUpdate,
+            object: nil,
+        )
         rewrite()
         loadCatalogue()
+    }
+
+    @objc private func healthChanged() {
+        rewrite(redraw: true)
     }
 
     deinit {
@@ -935,10 +995,17 @@ private final class ChatModelListController: TableController {
     /// them serve is still one row, sent with a key that works unless the
     /// key button opens the list. A model the configuration offers without
     /// it being switched on is drawn dimmed under the others.
-    private func rewrite() {
+    private func rewrite(redraw: Bool = false) {
         var rows = pickerModelRows(indices: indices, accounts: accounts, selected: selected)
         rows += dormant.map { .dormantModel($0.0, $0.1, String(localized: "Not Enabled")) }
-        dataSource.update([(0, rows)])
+        let groups = ModelFamily.grouped(rows) { $0.modelName ?? "" }
+        lastFamily = groups.last?.family
+        let drawn = redraw ? Set(rows.map(\.id)) : []
+        dataSource.update(
+            groups.map { ($0.family, $0.items) },
+            changedItems: drawn,
+            animatingDifferences: redraw ? false : nil,
+        )
     }
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
@@ -953,7 +1020,7 @@ private final class ChatModelListController: TableController {
             } else {
                 selectedForSaving!.insert(model)
             }
-            rewrite()
+            rewrite(redraw: true)
             return
         }
 
@@ -1051,7 +1118,7 @@ private final class ChatModelListController: TableController {
             cancelEditMode()
         }
 
-        rewrite()
+        rewrite(redraw: true)
     }
 
     /// Exits edit mode without saving
@@ -1073,7 +1140,7 @@ private final class ChatModelListController: TableController {
         navigationItem.leftBarButtonItem = nil
         navigationItem.rightBarButtonItems = [addButton, editButton]
 
-        rewrite()
+        rewrite(redraw: true)
     }
 
     /// Saves the selected models
@@ -1238,6 +1305,16 @@ private final class ChatModelKeyController: TableController {
             )
         }
         dataSource.update([(0, rows)])
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(healthChanged),
+            name: .modelHealthDidUpdate,
+            object: nil,
+        )
+    }
+
+    @objc private func healthChanged() {
+        tableView.reloadData()
     }
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {

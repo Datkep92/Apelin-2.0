@@ -1103,6 +1103,7 @@ checkChatDeletion()
 checkModelPickerGrouping()
 
 checkModelKeys()
+checkModelFamily()
 
 checkModelCandidates()
 

@@ -451,83 +451,20 @@ final class SidebarController: UIViewController {
         guard !isHealthChecking else { return }
         isHealthChecking = true
 
-        Task {
+        modelHealthButton.image = UIImage(systemName: "heart.circle.fill")
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { isHealthChecking = false }
             do {
-                let list = try await ApelinService.app.agentAccountList()
-                let accounts = list.accounts
-                let candidates = buildHealthCandidates(from: accounts)
-                let total = candidates.count
-
-                for (index, candidate) in candidates.enumerated() {
-                    guard isHealthChecking else { break }
-                    let retryKey = ModelHealth.makeRetryKey(
-                        provider: candidate.account.provider,
-                        profileID: candidate.account.profileID,
-                        model: candidate.model,
-                    )
-
-                    await MainActor.run {
-                        modelHealthButton.image = UIImage(systemName: "heart.circle.fill")
-                    }
-
-                    let (healthy, error) = await probeModel(
-                        account: candidate.account,
-                        model: candidate.model,
-                    )
-
-                    await MainActor.run {
-                        ModelHealth.shared.mark(healthy: healthy, retryKey: retryKey, error: error)
-                        NotificationCenter.default.post(
-                            name: .modelHealthDidUpdate,
-                            object: nil,
-                            userInfo: ["retryKey": retryKey, "healthy": healthy],
-                        )
-                    }
-                }
+                let accounts = try await ApelinService.app.agentAccountList().accounts
+                // Nil while another page's run is going; that one reports.
+                guard let summary = await ModelHealthRun.run(ModelHealthRun.targets(of: accounts)) else { return }
+                presentNotice(title: "Health Check Complete", message: summary.message)
             } catch {
-                await MainActor.run {
-                    presentNotice(
-                        title: "Health Check Failed",
-                        message: error.readableMessage,
-                    )
-                }
-            }
-
-            await MainActor.run {
-                isHealthChecking = false
-                presentNotice(
-                    title: "Health Check Complete",
-                    message: "All models have been probed.",
-                )
+                presentNotice(title: "Health Check Failed", message: error.readableMessage)
             }
         }
     }
-
-    private struct HealthCandidate {
-        let account: AgentAccount
-        let model: String
-    }
-
-    private func buildHealthCandidates(from accounts: [AgentAccount]) -> [HealthCandidate] {
-        let enabled = EnabledModels.accounts(from: accounts)
-        return enabled.flatMap { account in
-            (account.models ?? []).map { model in HealthCandidate(account: account, model: model) }
-        }
-    }
-
-    private func probeModel(account: AgentAccount, model: String) async -> (Bool, String?) {
-        do {
-            let reply = try await ApelinService.app.agentModelProbe(
-                provider: account.provider,
-                model: model,
-                profileID: account.profileID,
-            )
-            return (reply.healthy, reply.healthy ? nil : "The provider did not accept this model")
-        } catch {
-            return (false, error.readableMessage)
-        }
-    }
-
 
     /// A search controller given before the bar is first shown is shown
     /// with it, whatever `hidesSearchBarWhenScrolling` says; given after,

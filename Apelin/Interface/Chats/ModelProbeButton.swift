@@ -10,13 +10,15 @@ enum ModelProbe {
         ModelHealth.makeRetryKey(provider: account.provider, profileID: account.profileID, model: model)
     }
 
-    @discardableResult
-    static func run(account: AgentAccount, model: String, from controller: UIViewController) async -> Bool {
+    /// Tests one model and records the verdict. Nil is no verdict: it was
+    /// already being tested, or the question never got an answer (the account
+    /// worker was not reachable), which says nothing about the model.
+    static func check(account: AgentAccount, model: String) async -> Bool? {
         let key = retryKey(account: account, model: model)
-        guard ModelHealth.shared.state(for: key) != .probing else { return false }
+        guard ModelHealth.shared.state(for: key) != .probing else { return nil }
         ModelHealth.shared.markProbing(key)
-        NotificationCenter.default.post(name: .modelHealthDidUpdate, object: nil, userInfo: ["retryKey": key])
-        let healthy: Bool
+        announce(key)
+        let healthy: Bool?
         do {
             healthy = try await ApelinService.app.agentModelProbe(
                 provider: account.provider,
@@ -24,20 +26,38 @@ enum ModelProbe {
                 profileID: account.profileID,
             ).healthy
         } catch {
-            healthy = false
+            healthy = nil
         }
-        if healthy {
-            ModelHealth.shared.markHealthy(key)
-        } else {
-            ModelHealth.shared.markUnhealthy(key, error: nil)
+        switch healthy {
+        case true?: ModelHealth.shared.markHealthy(key)
+        case false?: ModelHealth.shared.markUnhealthy(key, error: nil)
+        case nil: ModelHealth.shared.discardProbe(key)
         }
-        NotificationCenter.default.post(name: .modelHealthDidUpdate, object: nil, userInfo: ["retryKey": key])
-        let title: String.LocalizationValue = healthy ? "Model Works" : "Model Not Working"
-        let message = healthy
-            ? String(localized: "\(model) answered with the saved key.")
-            : String(localized: "\(model) did not answer. Check the key, endpoint and model ID, then try again.")
-        controller.presentNotice(title: title, message: message)
+        announce(key)
         return healthy
+    }
+
+    private static func announce(_ key: String) {
+        NotificationCenter.default.post(name: .modelHealthDidUpdate, object: nil, userInfo: ["retryKey": key])
+    }
+
+    /// One test the reader asked for, answered with a notice.
+    static func run(account: AgentAccount, model: String, from controller: UIViewController) async {
+        guard ModelHealth.shared.state(for: retryKey(account: account, model: model)) != .probing else { return }
+        switch await check(account: account, model: model) {
+        case true?:
+            controller.presentNotice(title: "Model Works", message: String(localized: "\(model) answered with the saved key."))
+        case false?:
+            controller.presentNotice(
+                title: "Model Not Working",
+                message: String(localized: "\(model) did not answer. Check the key, endpoint and model ID, then try again."),
+            )
+        case nil:
+            controller.presentNotice(
+                title: "Could Not Test",
+                message: String(localized: "The test of \(model) did not run. Try again in a moment."),
+            )
+        }
     }
 }
 

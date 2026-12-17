@@ -27,6 +27,8 @@ final class ChatModelQuickSetupController: TableController {
         let title: String
         let detail: String?
         let count: Int
+        /// The health check's row while its run is going.
+        var busy = false
 
         var id: String {
             switch kind {
@@ -42,7 +44,7 @@ final class ChatModelQuickSetupController: TableController {
     /// turning those on is what this page is for.
     private var accounts: [AgentAccount]
     private var sections: [(Section, [Row])] = []
-    private var runningCheck = false
+    private var runningCheck: Bool { ModelHealthRun.isRunning }
 
     /// Where a model picked on a configuration's page goes: the chat sets the
     /// conversation's model with it, so choosing what to enable and using it
@@ -76,6 +78,13 @@ final class ChatModelQuickSetupController: TableController {
             name: .modelHealthCheckDidFinish,
             object: nil,
         )
+        // The run's first test is what says it is going.
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(checkFinished),
+            name: .modelHealthDidUpdate,
+            object: nil,
+        )
         reload()
     }
 
@@ -102,6 +111,7 @@ final class ChatModelQuickSetupController: TableController {
                 title: String(localized: "Model Health Check"),
                 detail: String(localized: "Probe all models to mark inactive ones"),
                 count: 0,
+                busy: runningCheck,
             ),
             Row(
                 kind: .onlyWorking,
@@ -111,7 +121,9 @@ final class ChatModelQuickSetupController: TableController {
             ),
         ]
         sections = [(.configurations, configurations), (.options, options)]
-        dataSource.update(sections, reconfigure: true)
+        // Cells here are made anew, so a changed row is reloaded, never
+        // reconfigured, which UIKit refuses for a new cell.
+        dataSource.update(sections)
     }
 
     /// The first models a configuration offers, so a row says what is behind
@@ -187,15 +199,11 @@ final class ChatModelQuickSetupController: TableController {
     /// hide the models none of which answered.
     private func runCheck() {
         guard !runningCheck, !accounts.isEmpty else { return }
-        runningCheck = true
-        reload()
-        ModelHealth.shared.runHealthCheck(accounts: accounts)
+        let targets = ModelHealthRun.targets(of: accounts)
+        ModelHealthRun.report(targets, from: self)
     }
 
     @objc private func checkFinished() {
-        guard runningCheck else { return }
-        runningCheck = false
         reload()
-        presentNotice(title: "Model Health Check", message: "All models have been probed.")
     }
 }

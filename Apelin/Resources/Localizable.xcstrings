@@ -2278,16 +2278,6 @@
         }
       }
     },
-    "All models have been probed.": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đã thử kết nối mọi model."
-          }
-        }
-      }
-    },
     "All Projects…": {
       "localizations": {
         "vi": {
@@ -17485,7 +17475,6 @@
     "Check Selected": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Check Selected"}},"vi":{"stringUnit":{"state":"translated","value":"Kiểm tra mục đã chọn"}}}},
     "Check Selected Models": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Check Selected Models"}},"vi":{"stringUnit":{"state":"translated","value":"Kiểm tra các model đã chọn"}}}},
     "Check Complete": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Check Complete"}},"vi":{"stringUnit":{"state":"translated","value":"Kiểm tra xong"}}}},
-    "Every selected model answered.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Every selected model answered."}},"vi":{"stringUnit":{"state":"translated","value":"Tất cả model đã chọn đều trả lời."}}}},
     "Run a job with two experts": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Run a job with two experts"}},"vi":{"stringUnit":{"state":"translated","value":"Chạy việc với hai chuyên gia"}}}},
     "Read background job records": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Read background job records"}},"vi":{"stringUnit":{"state":"translated","value":"Đọc sổ việc nền"}}}},
     "Continue with the plan.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Continue with the plan."}},"vi":{"stringUnit":{"state":"translated","value":"Tiếp tục theo kế hoạch."}}}},
@@ -17526,7 +17515,19 @@
     "The computer is not connected. Open the companion on it.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"The computer is not connected. Open the companion on it."}},"vi":{"stringUnit":{"state":"translated","value":"Chưa nối được máy tính. Hãy mở trợ thủ trên máy."}}}},
     "Could not read the jobs. Update the job script on the computer.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Could not read the jobs. Update the job script on the computer."}},"vi":{"stringUnit":{"state":"translated","value":"Không đọc được danh sách việc. Hãy cập nhật script giao việc trên máy tính."}}}},
     "The model the computer uses, as provider/model.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"The model the computer uses, as provider/model."}},"vi":{"stringUnit":{"state":"translated","value":"Model máy tính dùng, viết dạng nhà-cung-cấp/tên-model."}}}},
-    "The folder on the computer the work happens in. Leave it empty for your own folder.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"The folder on the computer the work happens in. Leave it empty for your own folder."}},"vi":{"stringUnit":{"state":"translated","value":"Thư mục trên máy tính nơi việc diễn ra. Để trống là dùng thư mục của bạn."}}}}
+    "The folder on the computer the work happens in. Leave it empty for your own folder.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"The folder on the computer the work happens in. Leave it empty for your own folder."}},"vi":{"stringUnit":{"state":"translated","value":"Thư mục trên máy tính nơi việc diễn ra. Để trống là dùng thư mục của bạn."}}}},
+    "Test Models": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Test Models"}},"vi":{"stringUnit":{"state":"translated","value":"Kiểm tra model"}}}},
+    "Test All (%lld)": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Test All (%lld)"}},"vi":{"stringUnit":{"state":"translated","value":"Kiểm tra tất cả (%lld)"}}}},
+    "Other": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Other"}},"vi":{"stringUnit":{"state":"translated","value":"Khác"}}}},
+    "%lld configurations": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"%lld configurations"}},"vi":{"stringUnit":{"state":"translated","value":"%lld cấu hình"}}}},
+    "Models of the Same Family": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Models of the Same Family"}},"vi":{"stringUnit":{"state":"translated","value":"Model cùng họ"}}}},
+    "Works": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Works"}},"vi":{"stringUnit":{"state":"translated","value":"Dùng được"}}}},
+    "Not Working": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Not Working"}},"vi":{"stringUnit":{"state":"translated","value":"Không dùng được"}}}},
+    "Testing": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Testing"}},"vi":{"stringUnit":{"state":"translated","value":"Đang kiểm tra"}}}},
+    "Test These Models (%lld)": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Test These Models (%lld)"}},"vi":{"stringUnit":{"state":"translated","value":"Kiểm tra các model này (%lld)"}}}},
+    "Could Not Test": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Could Not Test"}},"vi":{"stringUnit":{"state":"translated","value":"Chưa kiểm tra được"}}}},
+    "The test of %@ did not run. Try again in a moment.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"The test of %@ did not run. Try again in a moment."}},"vi":{"stringUnit":{"state":"translated","value":"Chưa chạy được bài kiểm tra %@. Hãy thử lại sau giây lát."}}}},
+    "%lld answered, %lld failed, %lld not tested.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"%lld answered, %lld failed, %lld not tested."}},"vi":{"stringUnit":{"state":"translated","value":"%lld trả lời, %lld lỗi, %lld chưa kiểm tra."}}}}
   },
   "version": "1.0"
 }

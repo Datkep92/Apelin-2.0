@@ -29,7 +29,7 @@ final class ModelHealth: @unchecked Sendable {
     // FORK-PERSONALISATION: IDE C5c — mạch thất bại liên tiếp (owner, 2026-12-16)
     private var failures: [String: Int] = [:]
     private let failuresKey = "wiki.qaq.apelin.modelHealthFailures"
-    private var isDirty = false
+    private var beforeProbe: [String: Record] = [:]
 
     /// The folder the app and the agent worker share, set once by the app at
     /// launch from `DataFolder.app.root`. A build that compiles this file
@@ -52,15 +52,6 @@ final class ModelHealth: @unchecked Sendable {
     /// Shared key for a (provider, profileID, model) triple.
     static func makeRetryKey(provider: AgentProvider, profileID: String?, model: String) -> String {
         "\(provider.rawValue)|\(profileID ?? "")|\(model)"
-    }
-
-    /// Save a single probe result.
-    func mark(healthy: Bool, retryKey: String, error: String?) {
-        if healthy {
-            markHealthy(retryKey)
-        } else {
-            markUnhealthy(retryKey, error: error)
-        }
     }
 
     /// Current status of a model. nil = never probed.
@@ -87,9 +78,27 @@ final class ModelHealth: @unchecked Sendable {
         return false
     }
 
-    /// Mark a model as currently being probed.
+    /// Mark a model as currently being probed, keeping what it was before so a
+    /// test that reaches no verdict can put it back.
     func markProbing(_ retryKey: String) {
+        lock.lock()
+        if let record = cache[retryKey], record.status != .probing {
+            beforeProbe[retryKey] = record
+        }
+        lock.unlock()
         set(.probing, for: retryKey)
+    }
+
+    // FORK-PERSONALISATION: model-families — test không có kết luận thì không bôi đỏ model
+    /// A test that never got an answer about the model (the app could not
+    /// reach the account worker, say): the model goes back to what it was.
+    func discardProbe(_ retryKey: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard cache[retryKey]?.status == .probing else { return }
+        cache[retryKey] = beforeProbe.removeValue(forKey: retryKey)
+        saveInternal()
+        writeSharedSnapshot()
     }
 
     /// Mark healthy and save.
@@ -107,20 +116,10 @@ final class ModelHealth: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         cache.removeAll()
-        isDirty = true
+        failures.removeAll()
         saveInternal()
-    }
-
-    /// Clear records for accounts whose id starts with accountID.
-    func clear(accountIDs: [String]) {
-        lock.lock()
-        defer { lock.unlock() }
-        for id in accountIDs {
-            let prefix = "\(id)|"
-            cache.keys.filter { $0.hasPrefix(prefix) }.forEach { cache.removeValue(forKey: $0) }
-        }
-        isDirty = true
-        saveInternal()
+        saveFailures()
+        writeSharedSnapshot()
     }
 
     /// All retryKeys that are currently unhealthy.
@@ -133,103 +132,6 @@ final class ModelHealth: @unchecked Sendable {
         }.map(\.key)
     }
 
-    // MARK: - Health Check Run
-
-    /// Probe all models from all accounts in the background.
-    /// `onProgress` called on main with (retryKey, isHealthy, error) for each result.
-    /// Runs entirely off-main using Task.detached.
-    func runHealthCheck(
-        accounts: [AgentAccount],
-        onProgress: @escaping @MainActor (String, Bool, String?) -> Void,
-        completion: @escaping @MainActor () -> Void
-    ) {
-        runHealthCheck(accounts: accounts, models: nil, onProgress: onProgress, completion: completion)
-    }
-
-    /// Probe the models of `accounts` in the background. When `models` is given,
-    /// only those names are probed — and only for the accounts that serve them;
-    /// when it is nil, every enabled model of every account is probed.
-    func runHealthCheck(
-        accounts: [AgentAccount],
-        models: [String]?,
-        onProgress: @escaping @MainActor (String, Bool, String?) -> Void,
-        completion: @escaping @MainActor () -> Void
-    ) {
-        Task.detached { [weak self] in
-            guard let self else { return }
-            let candidates = self.buildCandidates(from: accounts, models: models)
-
-            for (index, (account, model)) in candidates.enumerated() {
-                let retryKey = Self.makeRetryKey(
-                    provider: account.provider,
-                    profileID: account.profileID,
-                    model: model
-                )
-
-                // Mark probing
-                await MainActor.run {
-                    self.markProbing(retryKey)
-                    onProgress(retryKey, true, nil)
-                }
-
-                let (healthy, error) = await self.probe(account: account, model: model)
-
-                await MainActor.run {
-                    if healthy {
-                        self.markHealthy(retryKey)
-                    } else {
-                        self.markUnhealthy(retryKey, error: error)
-                    }
-                    onProgress(retryKey, healthy, error)
-                }
-            }
-
-            await MainActor.run {
-                NotificationCenter.default.post(
-                    name: .modelHealthCheckDidFinish,
-                    object: nil
-                )
-                completion()
-            }
-        }
-    }
-
-    /// Run a health check and post a notification when done.
-    func runHealthCheck(accounts: [AgentAccount]) {
-        runHealthCheck(accounts: accounts, models: nil)
-    }
-
-    /// Run a health check over the named models of `accounts` and post a
-    /// notification when done.
-    func runHealthCheck(accounts: [AgentAccount], models: [String]?) {
-        Task.detached { [weak self] in
-            guard let self else { return }
-            let candidates = self.buildCandidates(from: accounts, models: models)
-
-            for (account, model) in candidates {
-                let retryKey = Self.makeRetryKey(
-                    provider: account.provider,
-                    profileID: account.profileID,
-                    model: model
-                )
-                self.markProbing(retryKey)
-                let (healthy, error) = await self.probe(account: account, model: model)
-                if healthy {
-                    self.markHealthy(retryKey)
-                } else {
-                    self.markUnhealthy(retryKey, error: error)
-                }
-            }
-
-            await MainActor.run {
-                NotificationCenter.default.post(
-                    name: .modelHealthCheckDidFinish,
-                    object: nil
-                )
-            }
-        }
-    }
-
     // MARK: - Private
 
     private struct Record: Codable {
@@ -238,96 +140,28 @@ final class ModelHealth: @unchecked Sendable {
         var lastError: String?
     }
 
-    private enum ModelHealthStatus: Codable {
+    private enum ModelHealthStatus: Codable, Equatable {
         case healthy
         case unhealthy(failedAt: Date, error: String?)
         case probing
     }
 
-    /// The (account, model) pairs to probe. When `models` is given, only those
-    /// names appear — and only for the accounts that list them, so a key that
-    /// does not serve a selected model is skipped rather than probed with a
-    /// model id it does not know.
-    private func buildCandidates(from accounts: [AgentAccount], models: [String]?) -> [(AgentAccount, String)] {
-        let enabled = EnabledModels.accounts(from: accounts)
-        guard let models, !models.isEmpty else {
-            return enabled.flatMap { account in
-                (account.models ?? []).map { model in (account, model) }
-            }
-        }
-        let wanted = Set(models)
-        return enabled.compactMap { account in
-            let hit = (account.models ?? []).filter { wanted.contains($0) }
-            return hit.isEmpty ? nil : hit.map { model in (account, model) }
-        }.flatMap { $0 }
-    }
-
-    /// Send a lightweight probe request. Healthy = got any HTTP response.
-    private func probe(account: AgentAccount, model: String) async -> (Bool, String?) {
-        guard let baseURL = account.baseURL,
-              let url = URL(string: "\(baseURL)/chat/completions")
-        else {
-            return (false, "Invalid base URL")
-        }
-
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-
-        let body: [String: Any] = [
-            "model": model,
-            "max_tokens": 1,
-            "messages": [],
-        ]
-        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        request.timeoutInterval = 5
-
-        do {
-            let (_, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse else {
-                return (false, "Invalid response")
-            }
-            // Got a response — endpoint is reachable
-            let healthy = (200..<300).contains(http.statusCode)
-            if healthy {
-                return (true, nil)
-            } else {
-                // Server responded but with error code: still reachable
-                return (false, "HTTP \(http.statusCode)")
-            }
-        } catch let error as NSError {
-            if error.domain == NSURLErrorDomain {
-                switch error.code {
-                case NSURLErrorTimedOut:
-                    return (false, "Timeout")
-                case NSURLErrorNotConnectedToInternet:
-                    return (false, "No internet")
-                case NSURLErrorCannotFindHost, NSURLErrorCannotConnectToHost:
-                    return (false, "Cannot connect")
-                default:
-                    return (false, "Network error")
-                }
-            }
-            return (false, error.localizedDescription)
-        }
-    }
-
-    // makeRetryKey is defined above (public static)
-
     private func set(_ status: ModelHealthStatus, for retryKey: String) {
         lock.lock()
         defer { lock.unlock() }
         cache[retryKey] = Record(status: status, lastProbedAt: Date(), lastError: nil)
-        if case .unhealthy = status {
+        switch status {
+        case .unhealthy:
             // A model that is unhealthy now has failed at least once, even when
             // the count predates this counter: the choice rule reads it, and a
             // failure counted as none would let a failing model look usable.
             failures[retryKey] = max(1, (failures[retryKey] ?? 0) + 1)
-        } else {
+        case .healthy:
             failures[retryKey] = 0
+        case .probing:
+            // Asking is not an answer: the run of failures stands until one.
+            break
         }
-        isDirty = true
         saveInternal()
         saveFailures()
         writeSharedSnapshot()
@@ -372,7 +206,9 @@ final class ModelHealth: @unchecked Sendable {
         defer { lock.unlock() }
         if let data = defaults.data(forKey: storageKey),
            let decoded = try? JSONDecoder().decode([String: Record].self, from: data) {
-            cache = decoded
+            // A test cut off by the app closing never ends: read as untested,
+            // or its button would refuse to run it ever again.
+            cache = decoded.filter { $0.value.status != .probing }
         }
         if let data = defaults.data(forKey: failuresKey),
            let decoded = try? JSONDecoder().decode([String: Int].self, from: data) {
@@ -380,15 +216,11 @@ final class ModelHealth: @unchecked Sendable {
         }
     }
 
+    /// Called with `lock` held.
     private func saveInternal() {
-        let snapshot = cache
-        lock.unlock()
-        // Already unlocked; snapshot captured at lock time
-        lock.lock()
-        if let encoded = try? JSONEncoder().encode(snapshot) {
+        if let encoded = try? JSONEncoder().encode(cache) {
             defaults.set(encoded, forKey: storageKey)
         }
-        isDirty = false
     }
 }
 

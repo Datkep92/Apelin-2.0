@@ -876,12 +876,86 @@ final class ChatController: UIViewController {
         composer.modelBar.setModelName(selection?.model)
         let keys = keyChoices(for: selection)
         composer.modelBar.setKeys(keys.keys, selected: keys.current)
+        showFamily(of: selection)
         composer.modelBar.setEfforts(
             selection?.supportedEfforts ?? [],
             selected: selection?.effort,
             offersDefault: selection?.effortsAssumed ?? false,
         )
         composer.modelBar.setTiers(selection?.supportedTiers ?? [], selected: selection?.tier)
+    }
+
+    // FORK-PERSONALISATION: model-families — đổi nhanh model cùng họ
+    /// Offers the family control where the model shown has company: another
+    /// enabled model of its family.
+    private func showFamily(of selection: ComposerModelSelection?) {
+        guard let selection else {
+            composer.modelBar.setFamily(nil, menu: nil)
+            return
+        }
+        let family = ModelFamily.name(of: selection.model)
+        let others = ModelFamily.choices(of: family, in: keyOptions).contains { $0.model != selection.model }
+        guard family != ModelFamily.other, others else {
+            composer.modelBar.setFamily(nil, menu: nil)
+            return
+        }
+        composer.modelBar.setFamily(family) { [weak self] in
+            self?.familyMenu(family) ?? []
+        }
+    }
+
+    /// The family's models, the working ones first, each sent with the key
+    /// that last answered with it, and a test of them all.
+    private func familyMenu(_ family: String) -> [UIMenuElement] {
+        let selection = barSelection
+        let accounts = keyOptions
+        func state(_ model: String, _ account: AgentAccount) -> ModelProbeState {
+            ModelHealth.shared.state(for: ModelProbe.retryKey(account: account, model: model))
+        }
+        let rows = ModelFamily.choices(of: family, in: accounts).compactMap { choice -> (model: String, account: AgentAccount, state: ModelProbeState)? in
+            guard let index = ModelChoice.preferred(among: choice.servers, accounts: accounts, current: selection, state: { account in
+                state(choice.model, account)
+            }) else { return nil }
+            let account = accounts[index]
+            return (choice.model, account, state(choice.model, account))
+        }
+        let shown = rows.filter { row in
+            !ModelPickerPreferences.onlyWorking || row.state != .unhealthy || row.model == selection?.model
+        }
+        // Stable by name within one rank, the order `choices` gave.
+        let ordered = shown.enumerated().sorted { left, right in
+            let ranks = (ModelChoice.rank(left.element.state), ModelChoice.rank(right.element.state))
+            return ranks.0 == ranks.1 ? left.offset < right.offset : ranks.0 < ranks.1
+        }.map(\.element)
+        var elements: [UIMenuElement] = ordered.map { row in
+            let mark: (image: String, words: String)? = switch row.state {
+            case .healthy: ("checkmark.circle", String(localized: "Works"))
+            case .unhealthy: ("xmark.circle", String(localized: "Not Working"))
+            case .probing: ("clock", String(localized: "Testing"))
+            case .idle: nil
+            }
+            let action = UIAction(
+                title: row.model,
+                image: mark.flatMap { UIImage(systemName: $0.image) },
+                state: row.model == selection?.model ? .on : .off,
+            ) { [weak self] _ in
+                self?.switchModel(to: row.model, of: row.account)
+            }
+            action.subtitle = mark?.words
+            return action
+        }
+        let targets = ModelFamily.choices(of: family, in: accounts).flatMap { choice in
+            choice.servers.map { ModelTestTarget(account: accounts[$0], model: choice.model) }
+        }
+        elements.append(UIMenu(options: .displayInline, children: [UIAction(
+            title: String(localized: "Test These Models (\(targets.count))"),
+            image: UIImage(systemName: "bolt"),
+            attributes: ModelHealthRun.isRunning ? .disabled : [],
+        ) { [weak self] _ in
+            guard let self else { return }
+            ModelHealthRun.report(targets, from: self)
+        }]))
+        return elements
     }
 
     /// The keys that can send `selection`'s model, and the one that sends it
@@ -907,6 +981,11 @@ final class ChatController: UIViewController {
     /// nothing.
     private func switchKey(to account: AgentAccount) {
         guard let model = barSelection?.model else { return }
+        switchModel(to: model, of: account)
+    }
+
+    /// The conversation goes on with this model and key.
+    private func switchModel(to model: String, of account: AgentAccount) {
         let selection = Self.selection(of: model, in: account)
         if let id = chat?.id {
             runtime.setModelSelection(selection, for: id)

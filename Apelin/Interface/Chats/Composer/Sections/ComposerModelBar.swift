@@ -11,6 +11,9 @@ final class ComposerModelBar: ComposerSectionView {
     /// model shown: switching keeps the model, the conversation and its
     /// history, which is the one change that costs the reader nothing.
     private let keyButton = ComposerBlockButton(text: "", image: UIImage(systemName: "key"))
+    // FORK-PERSONALISATION: model-families — đổi nhanh model cùng họ
+    /// The other models of the family of the model shown.
+    private let familyButton = ComposerBlockButton(text: "", image: UIImage(systemName: "square.stack"))
     private let effortButton = ComposerBlockButton(text: String(localized: "High"), image: UIImage(systemName: "brain"))
     private let tierButton = ComposerBlockButton(text: String(localized: "Standard"), image: UIImage(systemName: "bolt"))
     private let stopButton = ComposerBlockButton(
@@ -51,6 +54,7 @@ final class ComposerModelBar: ComposerSectionView {
     var onContextTapped: (() -> Void)?
     /// The key the reader picked, which sends the model shown from now on.
     var onKeyChanged: ((AgentAccount) -> Void)?
+    private var familyName: String?
     private var keyIDs: [String] = []
     private var keyNames: [String] = []
     private var currentKeyID: String?
@@ -59,11 +63,14 @@ final class ComposerModelBar: ComposerSectionView {
 
     override func initializeViews() {
         super.initializeViews()
-        for control in [button, keyButton, effortButton, tierButton, modelsButton, configButton, retryButton, stopButton] {
+        for control in [button, familyButton, keyButton, effortButton, tierButton, modelsButton, configButton, retryButton, stopButton] {
             addSubview(control)
         }
         addSubview(contextButton)
         contextButton.addAction(UIAction { [weak self] _ in self?.onContextTapped?() }, for: .touchUpInside)
+        familyButton.showsMenuAsPrimaryAction = true
+        familyButton.tintColor = .secondaryLabel
+        setControl(familyButton, visible: false)
         keyButton.showsMenuAsPrimaryAction = true
         keyButton.tintColor = .secondaryLabel
         setControl(keyButton, visible: false)
@@ -97,6 +104,23 @@ final class ComposerModelBar: ComposerSectionView {
             button.setText(name ?? String(localized: "Select Model"))
             button.accessibilityLabel = String(localized: "Select Model")
             button.accessibilityValue = name
+        }
+    }
+
+    /// The control for the family of the model shown: nil hides it. The menu
+    /// is asked for each time it opens, so a test's verdict is in it.
+    func setFamily(_ name: String?, menu elements: (() -> [UIMenuElement])?) {
+        if name != familyName {
+            familyName = name
+            updateControls { [self] in
+                setControl(familyButton, visible: name != nil)
+                familyButton.setText(name ?? "")
+                familyButton.accessibilityLabel = String(localized: "Models of the Same Family")
+                familyButton.accessibilityValue = name
+            }
+        }
+        familyButton.menu = elements.map { elements in
+            UIMenu(children: [UIDeferredMenuElement.uncached { $0(elements()) }])
         }
     }
 
@@ -240,7 +264,7 @@ final class ComposerModelBar: ComposerSectionView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let secondaryControls = [keyButton, effortButton, tierButton, modelsButton, configButton, retryButton, stopButton]
+        let secondaryControls = [familyButton, keyButton, effortButton, tierButton, modelsButton, configButton, retryButton, stopButton]
         let spacing: CGFloat = 8
         let modelMin: CGFloat = 44
         // The ring keeps its size whatever the row does around it: it has no
@@ -268,7 +292,7 @@ final class ComposerModelBar: ComposerSectionView {
             x = (bounds.width - modelWidth - otherWidth) / 2
         }
         let rowHeight = button.intrinsicContentSize.height
-        for control in [button, keyButton, effortButton, tierButton, modelsButton, configButton, retryButton, stopButton] {
+        for control in [button, familyButton, keyButton, effortButton, tierButton, modelsButton, configButton, retryButton, stopButton] {
             let width = control === button ? modelWidth : control.intrinsicContentSize.width
             control.frame = directionalFrame(
                 CGRect(x: x, y: 0, width: width, height: control.intrinsicContentSize.height),

@@ -324,32 +324,19 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
     /// actually answer. Only the models of this account are probed, and the
     /// results are shared with the chat's model picker.
     private func checkSelected() {
-        guard !selected.isEmpty, account.baseURL != nil else { return }
+        guard !selected.isEmpty, !ModelHealthRun.isRunning else { return }
         checkingSelected = true
         moreButton.menu = moreMenu()
-        let models = Array(selected)
-        ModelHealth.shared.runHealthCheck(
-            accounts: [account],
-            models: models,
-            onProgress: { _, _, _ in },
-            completion: { [weak self] in
-                guard let self else { return }
-                self.checkingSelected = false
-                self.moreButton.menu = self.moreMenu()
-                let failed = models.compactMap { model in
-                    let key = ModelProbe.retryKey(account: self.account, model: model)
-                    return ModelHealth.shared.state(for: key) == .unhealthy ? model : nil
-                }
-                if failed.isEmpty {
-                    self.presentNotice(title: "Check Complete", message: "Every selected model answered.")
-                } else {
-                    self.presentNotice(
-                        title: "Check Complete",
-                        message: failed.joined(separator: ", ") + " did not answer. Check the key, endpoint and model ID."
-                    )
-                }
-            },
-        )
+        let targets = selected.sorted().map { ModelTestTarget(account: account, model: $0) }
+        Task { @MainActor [weak self] in
+            let summary = await ModelHealthRun.run(targets)
+            guard let self else { return }
+            checkingSelected = false
+            moreButton.menu = moreMenu()
+            if let summary {
+                presentNotice(title: "Check Complete", message: summary.message)
+            }
+        }
     }
 
     override func tableView(
