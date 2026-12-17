@@ -61,7 +61,12 @@ jobs:
       # old for this repository's syntax (Documents/Measurements/C3-edges-2026-12-16.md).
       - name: Read code relationships
         run: |
-          export IDE_EDGES_SWIFT_FLAGS="-I $RUNNER_TEMP/apelin-spm/debug/Modules"
+          for dir in "$RUNNER_TEMP"/apelin-spm*/debug/Modules; do
+            [ -d "$dir" ] || continue
+            echo "module search path: $dir"
+            IDE_EDGES_SWIFT_FLAGS="$IDE_EDGES_SWIFT_FLAGS -I $dir"
+          done
+          export IDE_EDGES_SWIFT_FLAGS
           python3 Scripts/check-code-edges.py
 
   static-checks:
