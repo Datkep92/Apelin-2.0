@@ -65,6 +65,27 @@ enum ScopeCheck {
         return Verdict(decision: decision, brokenOutside: broken, notReported: notReported)
     }
 
+    /// The verdict a project's own check gives for one change.
+    ///
+    /// The check's own answer is what is read: a run that ended badly, or
+    /// printed something that is not the check's JSON, proves nothing and
+    /// answers nil — which a caller must never read as a clean project.
+    ///
+    /// - Parameters:
+    ///   - checkOutput: what the check printed.
+    ///   - exitCode: how the check ended.
+    ///   - changed: the files the writer was given.
+    static func verdict(
+        checkOutput: String,
+        exitCode: Int32,
+        changed: [String],
+    ) -> Verdict? {
+        guard exitCode == 0, let counts = ProjectCheckScript.errorCounts(fromOutput: checkOutput) else {
+            return nil
+        }
+        return decide(scope: changed + Array(counts.keys), changed: changed, errorsByFile: counts)
+    }
+
     /// A path as a check names it: no leading `./`, no doubled separator, no
     /// trailing slash. Two spellings of one file are one file.
     private static func normalised(_ path: String) -> String {

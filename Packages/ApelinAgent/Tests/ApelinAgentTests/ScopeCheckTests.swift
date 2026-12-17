@@ -50,6 +50,41 @@ struct ScopeCheckTests {
     }
 
     @Test
+    func `the check's own answer is what the verdict reads`() {
+        let clean = ScopeCheck.verdict(
+            checkOutput: #"{"errors":[]}"#,
+            exitCode: 0,
+            changed: ["Sources/A.swift"],
+        )
+        #expect(clean?.decision == .passed(checked: 0))
+
+        // An error in a file the writer was not given is what the change broke.
+        let broken = ScopeCheck.verdict(
+            checkOutput: #"{"errors":[{"path":"Sources/B.swift","line":2,"column":1,"message":"x"}]}"#,
+            exitCode: 0,
+            changed: ["Sources/A.swift"],
+        )
+        #expect(broken?.decision == .failed(checked: 1, failed: ["Sources/B.swift"]))
+        #expect(broken?.brokenOutside == ["Sources/B.swift"])
+
+        // An error inside the change is the caller's own development check.
+        let inside = ScopeCheck.verdict(
+            checkOutput: #"{"errors":[{"path":"Sources/A.swift","line":2,"column":1,"message":"x"}]}"#,
+            exitCode: 0,
+            changed: ["Sources/A.swift"],
+        )
+        #expect(inside?.decision == .passed(checked: 0))
+        #expect(inside?.brokenOutside.isEmpty == true)
+    }
+
+    @Test
+    func `a check that gave no readable answer decides nothing`() {
+        #expect(ScopeCheck.verdict(checkOutput: #"{"errors":[]}"#, exitCode: 2, changed: []) == nil)
+        #expect(ScopeCheck.verdict(checkOutput: "boom", exitCode: 0, changed: []) == nil)
+        #expect(ScopeCheck.verdict(checkOutput: "", exitCode: 0, changed: []) == nil)
+    }
+
+    @Test
     func `a changed file outside the check's scope is not sealed`() {
         let verdict = ScopeCheck.decide(
             scope: ["Sources/A.swift"],

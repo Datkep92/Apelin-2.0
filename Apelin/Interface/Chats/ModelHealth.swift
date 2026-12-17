@@ -320,7 +320,10 @@ final class ModelHealth: @unchecked Sendable {
         defer { lock.unlock() }
         cache[retryKey] = Record(status: status, lastProbedAt: Date(), lastError: nil)
         if case .unhealthy = status {
-            failures[retryKey] = (failures[retryKey] ?? 0) + 1
+            // A model that is unhealthy now has failed at least once, even when
+            // the count predates this counter: the choice rule reads it, and a
+            // failure counted as none would let a failing model look usable.
+            failures[retryKey] = max(1, (failures[retryKey] ?? 0) + 1)
         } else {
             failures[retryKey] = 0
         }

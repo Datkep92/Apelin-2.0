@@ -1028,13 +1028,11 @@ actor ToolRunner {
                     ))
                     // A check that ended badly, or whose output cannot be read,
                     // answers nothing: the job is not done on that account.
-                    if answer.exitCode == 0,
-                       let counts = ProjectCheckScript.errorCounts(fromOutput: answer.stdout) {
-                        let verdict = ScopeCheck.decide(
-                            scope: changedFiles + Array(counts.keys),
-                            changed: changedFiles,
-                            errorsByFile: counts,
-                        )
+                    if let verdict = ScopeCheck.verdict(
+                        checkOutput: answer.stdout,
+                        exitCode: answer.exitCode,
+                        changed: changedFiles,
+                    ) {
                         if verdict.brokenOutside.isEmpty {
                             checkNote = "the project's own check found nothing outside the change"
                         } else {
