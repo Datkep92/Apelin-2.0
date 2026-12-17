@@ -2,7 +2,7 @@
 
 > **Trạng thái: đang thi hành, C0 có bằng chứng một phần; C1a + C1b + C1c đã có mã/kiểm native, CHƯA hoàn thành C1 (thiếu runtime app và holdout).** Cập nhật 13/12/2026; sổ kiểm, manifest một writer, 12 oracle B0-v1 và mọi chặn ở [Research/IDE-B0.md](Research/IDE-B0.md). Bản kế hoạch ban đầu đối chiếu nguồn tại `c796069317c6071ef740943268c871a9f5550c39`; không coi nguồn cũ là runtime hiện tại. Không cấp quyền cài/restart/phát hành.
 >
-> C0 đã tái hiện lỗi bản sao bằng công cụ đang chạy và native harness trên iPhone; chưa đo model thật, chưa đủ 36 lần/task. C1a gia cố backup/provenance; C1b cho revert kiểm revision; C1c thay `rename` vô điều kiện bằng công bố có điều kiện (`renameatx_np` + `RENAME_SWAP`, đối chiếu byte rồi hoàn lại) nên ca competing-writer 0/3 → 3/3, probe tích hợp 18/21 → 21/21; runtime app vẫn chưa kiểm. Build app thuộc CI, cài/runtime app là cổng riêng. C2–C7 chưa triển khai.
+> C0 đã tái hiện lỗi bản sao bằng công cụ đang chạy và native harness trên iPhone; chưa đo model thật, chưa đủ 36 lần/task. C1a gia cố backup/provenance; C1b cho revert kiểm revision; C1c thay `rename` vô điều kiện bằng công bố có điều kiện (`renameatx_np` + `RENAME_SWAP`, đối chiếu byte rồi hoàn lại) nên ca competing-writer 0/3 → 3/3, probe tích hợp 18/21 → 21/21; runtime app vẫn chưa kiểm. Build app thuộc CI, cài/runtime app là cổng riêng. C2–C7 chưa triển khai; **C3/P2 (một phần) 17/12/2026:** bộ đọc quan hệ mã đọc cả mô-đun `ApelinAgent` và trên CI (`50034442334`, 0.4.252) giải được **1 lời gọi thật**, cổng `--require-calls` đã siết để đỏ khi 0 lời gọi — chi tiết `Documents/Measurements/C3-0.4.252-2026-12-17.md`; các tiêu chí còn lại của C3 (precision/recall so B0, ngân sách token, vòng chat thật) chưa đạt.
 
 ## 1. Mục tiêu và ranh giới
 
