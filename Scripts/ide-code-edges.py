@@ -98,29 +98,55 @@ def relative(path):
         return path
 
 
+def names_symbol(head, symbol):
+    """Whether a `decl=` name from the reader is really about this symbol.
+
+    An ordinary mention ends in the name itself (`ApelinAgent.(file).RepairPolicy`).
+    A call to a type's initializer is spelled one piece longer — the piece before
+    `@` is `init(label:)` and the type sits just before it
+    (`ApelinAgent.(file).RepairPolicy.init(attemptsAlready:budget:)`) — so the
+    last piece alone is never the symbol there.
+    """
+    pieces = head.split(".")
+    last = pieces[-1].split("(")[0]
+    if last == symbol:
+        return True
+    return len(pieces) >= 2 and pieces[-2] == symbol and last == "init"
+
+
 def edges_in(symbol, text):
     """The edges the reader printed, each attributed to the file it is in.
 
     One read may carry several files (a caller beside the file that declares
     the symbol), so the file each node belongs to is followed, not assumed.
+
+    Whether a mention is a call is decided by its **place in the tree**: the
+    printer indents one node's children under it, so the line's indentation
+    gives the ancestors. A call's name is the child of `call_expr` — or, for
+    `Type(…)` written as a constructor call, of `constructor_ref_call_expr`
+    beneath it; a name handed to a call as an argument sits under
+    `argument_list` and is only a reference.
     """
     edges = []
-    current = None
+    stack = []  # (indent, node name) in the printer's own nesting
     current_file = ""
     for line in text.splitlines():
         opened = re.search(r'\(source_file "(.+)"', line)
         if opened:
             current_file = opened.group(1)
         site = LOCATION.search(line) or RANGE_START.search(line)
+        stripped = line.strip()
+        indent = len(line) - len(line.lstrip())
+        while stack and stack[-1][0] >= indent:
+            stack.pop()
         found = DECL_REF.search(line)
         if found:
             target_path, target_line, target_column = found.group(2), int(found.group(3)), int(found.group(4))
-            # Chỉ nhận cạnh khi cái được gọi **chính là** tên đang hỏi: đầu
-            # `decl=` là tên đã mã hoá, và tên thật đứng ngay trước dấu `@`.
-            head = found.group(1)
-            name = head.rsplit(".", 1)[-1].split("(")[0]
-            if name == symbol or head.endswith("." + symbol):
-                kind = "call" if current == "call_expr" else "reference"
+            # Chỉ nhận cạnh khi cái được nhắc **chính là** tên đang hỏi: đầu
+            # `decl=` là tên đã mã hoá (xem `names_symbol`).
+            if names_symbol(found.group(1), symbol):
+                parent = stack[-1][1] if stack else ""
+                kind = "call" if parent in ("call_expr", "constructor_ref_call_expr") else "reference"
                 edges.append({
                     "path": relative(current_file),
                     "line": int(site.group(2)) if site else 0,
@@ -130,11 +156,11 @@ def edges_in(symbol, text):
                     "evidence": "ast",
                 })
             continue
-        stripped = line.strip()
         if stripped.startswith("("):
-            current = stripped[1:].split(" ", 1)[0]
+            node = stripped[1:].split(" ", 1)[0]
+            stack.append((indent, node))
             # Khai báo của chính tên đang hỏi.
-            if current in DECL_KINDS:
+            if node in DECL_KINDS:
                 name = re.search(r'"([^"]+)"', stripped)
                 declared = name.group(1).split("(")[0] if name else ""
                 if declared == symbol:
@@ -197,18 +223,20 @@ def main(argv):
             edges.append(edge)
     declared_in = sorted({os.path.normpath(os.path.join(ROOT, e["path"]))
                           for e in edges if e["kind"] == "declaration"})
-    resolved_keys = {(e["path"], e["line"], e["kind"]) for e in edges}
+    # Cùng một chỗ có thể được đọc hai lần (đọc lẻ rồi đọc cả mô-đun): cạnh
+    # nào đã giải được thì thắng cạnh chỉ đọc ở mức cú pháp.
+    by_key = {(e["path"], e["line"], e["kind"]): i for i, e in enumerate(edges)}
     # Lời gọi chỉ giải được khi bộ đọc có **cả mô-đun**: đọc một tệp gọi cạnh tệp
     # khai báo vẫn thiếu kiểu của các tệp anh em (đo trên Mac: 0 lời gọi đã giải).
     modules = sorted({module_root(path) for path in declared_in})
     dumped = 0
     for module in modules:
-        files = sorted(swift_files([module]))
-        if not files or len(files) > 300:
-            notes.append(f"bỏ qua mô-đun {relative(module)} ({len(files)} tệp, quá nhiều để đọc một lần)")
+        module_files = sorted(swift_files([module]))
+        if not module_files or len(module_files) > 300:
+            notes.append(f"bỏ qua mô-đun {relative(module)} ({len(module_files)} tệp, quá nhiều để đọc một lần)")
             continue
         run = subprocess.run(
-            ["swiftc"] + flags + ["-module-name", "apelin_edges", "-dump-ast"] + files,
+            ["swiftc"] + flags + ["-module-name", "apelin_edges", "-dump-ast"] + module_files,
             capture_output=True, text=True, timeout=600,
         )
         # Đọc nhiều tệp một lần thì bộ đọc in ra stderr, không phải stdout.
@@ -224,9 +252,21 @@ def main(argv):
         for edge in edges_in(symbol, dump):
             edge["confidence"] = "resolved"
             key = (edge["path"], edge["line"], edge["kind"])
-            if key not in resolved_keys:
-                resolved_keys.add(key)
+            if key in by_key:
+                edges[by_key[key]] = edge
+            else:
+                by_key[key] = len(edges)
                 edges.append(edge)
+    # Bộ đọc in một câu khởi tạo hai lượt ("Original init" rồi "Processed init"),
+    # nên cùng một chỗ có thể tới hai lần.
+    unique, seen = [], set()
+    for edge in edges:
+        key = (edge["path"], edge["line"], edge["kind"])
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(edge)
+    edges = unique
     if dumped:
         notes.append(f"đọc cả mô-đun cho {dumped} mô-đun: lời gọi giải được trong đó")
     if parsed_only:

@@ -8,7 +8,12 @@ này có nghĩa. Cổng này không đòi một con số đẹp: nó đòi bộ 
 đọc ít nhất một tệp và tìm ra khai báo của ký hiệu — vì "không tìm thấy gì" là câu
 trả lời không dùng được cho câu hỏi "đổi hàm này ảnh hưởng chỗ nào".
 
-    python3 Scripts/check-code-edges.py [tên-ký-hiệu] [đường-dẫn …]
+    python3 Scripts/check-code-edges.py [--require-calls] [tên-ký-hiệu] [đường-dẫn …]
+
+`--require-calls` siết cổng lại: ở nơi đọc được cả mô-đun (máy dựng) thì bộ trích
+phải giải được **ít nhất một lời gọi**; "khai báo có, lời gọi 0" là đỏ, không
+phải một số 0 lặng lẽ. Đặt cờ này ở bước CI có mô-đun đã dựng; trên máy thì
+không, vì bộ đọc Swift ở đây không đọc nổi mô-đun này.
 """
 
 import json
@@ -26,8 +31,10 @@ DEFAULT_PATHS = ["Packages/ApelinAgent/Sources/ApelinAgent/IDE"]
 
 
 def main(argv):
-    symbol = argv[0] if argv else DEFAULT_SYMBOL
-    paths = argv[1:] or DEFAULT_PATHS
+    require_calls = "--require-calls" in argv
+    rest = [arg for arg in argv if arg != "--require-calls"]
+    symbol = rest[0] if rest else DEFAULT_SYMBOL
+    paths = rest[1:] or DEFAULT_PATHS
     run = subprocess.run(
         [sys.executable, os.path.join(HERE, "ide-code-edges.py"), symbol] + paths,
         capture_output=True, text=True, cwd=ROOT, timeout=900,
@@ -57,6 +64,13 @@ def main(argv):
     if not declarations:
         print(
             "không tìm ra khai báo nào của ký hiệu này: câu trả lời không dùng được",
+            file=sys.stderr,
+        )
+        return 1
+    if require_calls and not resolved:
+        print(
+            "đọc được mô-đun mà không giải được lời gọi nào: cổng đòi ít nhất một "
+            "lời gọi đã giải, không nhận số 0 lặng lẽ",
             file=sys.stderr,
         )
         return 1

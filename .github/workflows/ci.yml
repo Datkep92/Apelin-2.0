@@ -105,7 +105,7 @@ jobs:
               | while IFS= read -r fw; do dirname "$fw"; done | sort -u || true
           )
           echo "IDE_EDGES_SWIFT_FLAGS=$flags"
-          IDE_EDGES_SWIFT_FLAGS="$flags" python3 Scripts/check-code-edges.py RepairPolicy
+          IDE_EDGES_SWIFT_FLAGS="$flags" python3 Scripts/check-code-edges.py --require-calls RepairPolicy
 
 
   static-checks:
