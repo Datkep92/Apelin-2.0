@@ -1007,13 +1007,58 @@ actor ToolRunner {
             if let ciFailure {
                 check = .failed("the CI run was read and does not prove this change: \(ciFailure)")
             }
+            let changedFiles = arguments.argStrings("files") ?? []
+            // The check the writer did not choose: the one the project declares
+            // for itself. What it reports outside the changed files is what the
+            // change broke, and a job whose check cannot run is not called done
+            // (IDE C4i). A project that declares none runs none.
+            var checkNote: String?
+            let description = URL(fileURLWithPath: root.path)
+                .appendingPathComponent("apelin-project.json")
+            if let declaration = ProjectCheckScript.Declaration.read(
+                fromProjectDescription: (try? Data(contentsOf: description)) ?? Data(),
+            ) {
+                do {
+                    let answer = try await backend.runCode(RunCodeRequest(
+                        context: context,
+                        invocation: .argv(declaration.argv),
+                        workingDirectory: "",
+                        timeoutSeconds: 300,
+                        asRoot: false,
+                    ))
+                    // A check that ended badly, or whose output cannot be read,
+                    // answers nothing: the job is not done on that account.
+                    if answer.exitCode == 0,
+                       let counts = ProjectCheckScript.errorCounts(fromOutput: answer.stdout) {
+                        let verdict = ScopeCheck.decide(
+                            scope: changedFiles + Array(counts.keys),
+                            changed: changedFiles,
+                            errorsByFile: counts,
+                        )
+                        if verdict.brokenOutside.isEmpty {
+                            checkNote = "the project's own check found nothing outside the change"
+                        } else {
+                            checkNote = "broken outside the change: "
+                                + verdict.brokenOutside.joined(separator: ", ")
+                            check = .failed("the change broke files it was not given: "
+                                + verdict.brokenOutside.joined(separator: ", "))
+                        }
+                    } else {
+                        checkNote = "the project's own check gave no readable answer"
+                        check = .failed("the project's own check gave no readable answer")
+                    }
+                } catch {
+                    checkNote = "the project's own check could not run: \(error.localizedDescription)"
+                    check = .failed("the project's own check could not run")
+                }
+            }
             let result = ExpertJobRun.run(
                 ExpertJobRun.Request(
                     jobID: jobID,
                     plan: JobRoster.plan(jobID: jobID, writer: writer, budget: budget),
                     roster: JobRoster.roster(writer: writer),
                     budget: budget,
-                    files: arguments.argStrings("files") ?? [],
+                    files: changedFiles,
                     checksPassed: arguments.argBool("checksPassed") ?? true,
                     evidence: evidence,
                 ),
@@ -1025,7 +1070,7 @@ actor ToolRunner {
                 kept = await background.saveRecord(record)
             }
             var report = JobRunReport(jobID: jobID, result: result, keptRecord: kept)
-            report.note = writerNote
+            report.note = [writerNote, checkNote].compactMap { $0 }.joined(separator: "; ")
             return try json(report)
 
         case .projectCheckDistribution:
