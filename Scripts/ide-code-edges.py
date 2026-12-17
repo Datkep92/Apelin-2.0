@@ -167,6 +167,13 @@ def main(argv):
     edges = []
     failures = 0
     flags = ["-sdk", sdk()] if sdk() else []
+    # A module imports its dependencies, so reading it needs their built
+    # modules too: the caller passes the search paths in this variable
+    # (CI has them beside the SwiftPM build). Without them the reader says
+    # "no such module", which is said, not hidden.
+    extra = os.environ.get("IDE_EDGES_SWIFT_FLAGS", "").split()
+    if extra:
+        flags = flags + extra
     parsed_only = 0
     for path in interesting:
         run = subprocess.run(
