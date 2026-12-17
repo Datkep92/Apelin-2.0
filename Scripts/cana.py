@@ -38,9 +38,12 @@ def load_state():
         return {}
 
 
+HOST_ARGS = []  # --host/--port do người dùng chỉ định, chuyển tiếp cho computer.py
+
+
 def computer(*args, timeout=90):
     """Gọi computer.py, trả (mã thoát, stdout, stderr)."""
-    cmd = [sys.executable, COMPUTER] + list(args)
+    cmd = [sys.executable, COMPUTER] + list(HOST_ARGS) + list(args)
     p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     return p.returncode, p.stdout, p.stderr
 
@@ -49,6 +52,11 @@ def do_check(timeout=6):
     st = load_state()
     host = st.get("host")
     port = int(st.get("port") or 47778)
+    # --host/--port trên dòng lệnh thắng tệp trạng thái
+    if "--host" in HOST_ARGS:
+        host = HOST_ARGS[HOST_ARGS.index("--host") + 1]
+    if "--port" in HOST_ARGS:
+        port = int(HOST_ARGS[HOST_ARGS.index("--port") + 1])
     if not host:
         print("chưa ghép đôi máy tính nào (~/Documents/.apelin-computer.json trống)")
         return 1
@@ -108,16 +116,17 @@ def do_hand(path, name=None):
         "$done = Join-Path $dir ($name + '.done')\r\n"
         "try { Remove-Item -LiteralPath $done -Force -ErrorAction SilentlyContinue } catch { }\r\n"
         "\"bat dau $(Get-Date -Format o)\" | Set-Content -LiteralPath $log -Encoding UTF8\r\n"
-        "& (Join-Path $dir ($name + '.ps1')) *>> $log\r\n"
-        "$code = $LASTEXITCODE\r\n"
+        "& (Join-Path $dir ($name + '.ps1')) *>&1 | Add-Content -LiteralPath $log -Encoding UTF8\r\n"
+        "$code = if ($?) { 0 } else { 1 }\r\n"
         "\"ket thuc $(Get-Date -Format o)\" | Add-Content -LiteralPath $log -Encoding UTF8\r\n"
         "\"exit=$code\" | Set-Content -LiteralPath $done -Encoding UTF8\r\n"
     )
     tmp_script = os.path.join("/tmp", f"cana-{name}.ps1")
     tmp_runner = os.path.join("/tmp", f"cana-{name}.run.ps1")
-    with open(tmp_script, "w", encoding="utf-8") as f:
+    # Ghi kèm BOM để PowerShell 5 đọc tệp là UTF-8 (không có BOM nó đọc theo bảng mã ANSI).
+    with open(tmp_script, "w", encoding="utf-8-sig") as f:
         f.write(body)
-    with open(tmp_runner, "w", encoding="utf-8") as f:
+    with open(tmp_runner, "w", encoding="utf-8-sig") as f:
         f.write(runner)
     for local, remote in ((tmp_script, f"{JOBS_REMOTE}/{name}.ps1"),
                           (tmp_runner, f"{JOBS_REMOTE}/{name}.run.ps1")):
@@ -159,6 +168,30 @@ def do_wait(name, timeout=1800, interval=5):
         time.sleep(interval)
 
 
+def decode_log(raw):
+    """PowerShell có lúc ghi trộn UTF-8 và UTF-16LE trong cùng một tệp; đọc cả hai."""
+    if raw.startswith(b"\xef\xbb\xbf"):
+        raw = raw[3:]
+    if b"\x00" not in raw:
+        return raw.decode("utf-8", errors="replace")
+    out, buf, i, n = [], bytearray(), 0, len(raw)
+    while i < n:
+        # Ký tự UTF-16LE tiếng Việt/ASCII có byte thứ hai là 0x00, 0x01 hoặc 0x1E;
+        # tiếp theo trong UTF-8 không bao giờ rơi vào các giá trị này.
+        if i + 1 < n and raw[i + 1] in (0x00, 0x01, 0x1E):
+            if buf:
+                out.append(buf.decode("utf-8", errors="replace"))
+                buf.clear()
+            out.append(raw[i:i + 2].decode("utf-16-le", errors="replace"))
+            i += 2
+        else:
+            buf.append(raw[i])
+            i += 1
+    if buf:
+        out.append(buf.decode("utf-8", errors="replace"))
+    return "".join(out)
+
+
 def do_result(name, save=None):
     name = safe_name(name)
     rc, out, err = computer("ls", JOBS_REMOTE, timeout=30)
@@ -174,8 +207,9 @@ def do_result(name, save=None):
     if log:
         rc, o, e = computer("get", f"{JOBS_REMOTE}/{name}.log", local_log, timeout=120)
         if rc == 0 and os.path.exists(local_log):
-            with open(local_log, "r", encoding="utf-8", errors="replace") as f:
-                text = f.read()
+            with open(local_log, "rb") as f:
+                raw = f.read()
+            text = decode_log(raw)
             print(text[-20000:])
         else:
             print(f"không tải được log: {e or o}", file=sys.stderr)
@@ -198,6 +232,8 @@ def do_lsjobs():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--host", help="địa chỉ máy tính (mặc định: máy đã ghép đôi)")
+    ap.add_argument("--port", help="cổng kênh tin (mặc định 47778)")
     sub = ap.add_subparsers(dest="cmd")
     sub.add_parser("check")
     sub.add_parser("sysinfo")
@@ -212,6 +248,11 @@ def main():
     r.add_argument("--save")
     sub.add_parser("lsjobs")
     args = ap.parse_args()
+
+    if args.host:
+        HOST_ARGS.extend(["--host", args.host])
+    if args.port:
+        HOST_ARGS.extend(["--port", str(args.port)])
 
     if args.cmd == "check":
         return do_check()

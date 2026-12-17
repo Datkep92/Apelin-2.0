@@ -1,27 +1,18 @@
 # Dùng tối đa máy tính Windows CANA từ iPhone (công việc Apelin)
 
-Cập nhật: 17/12/2026 20:10. Đọc cùng `computer-link` (skill) và
+Cập nhật: 17/12/2026 22:20. Đọc cùng `computer-link` (skill) và
 `Documents/Computers/HUONG-DAN.md` (trợ thủ).
 
-## 1. Trạng thái thật lúc 20:10 ngày 17/12/2026
+## 1. Trạng thái thật lúc 22:20 ngày 17/12/2026
 
-- `Scripts/computer.py info` → `socket.timeout` (~31 s). `discover` → không thấy máy nào.
-- Thử TCP 100.72.5.65 các cổng 47778 / 445 / 3389 / 135 → cả bốn đều **timeout**
-  (địa chỉ không tới được, không phải cổng bị đóng: đóng thì trả "refused").
-- Thử LAN cũ 192.168.1.4 và 192.168.1.3 cổng 47778 → timeout. `discover` không ra gì.
-- Trên iPhone: Tailscale.app và IPNExtension đang chạy (chưa chắc đã "Connected").
-- Kết luận: đường tới CANA hiện tắc. Khả năng: (a) máy tính đang tắt/ngủ,
-  (b) Tailscale trên máy tính chưa bật/chưa đăng nhập, (c) Tailscale trên iPhone
-  ở trạng thái tắt (mở app, bật công tắc), (d) cửa sổ trợ thủ
-  `ApelinCompanion.ps1` chưa mở. Không đoán được từ xa.
-
-**Sếp cần làm khi muốn dùng lại:** bật máy tính CANA, bật Tailscale trên cả hai
-máy (iPhone: mở app Tailscale → công tắc Connected), mở cửa sổ trợ thủ
-`ApelinCompanion.ps1` (chuột phải → Run with PowerShell). Rồi chạy:
-
-```bash
-python3 Scripts/cana.py check
-```
+- **Nối được qua Wi-Fi nhà:** `computer.py discover` thấy CANA tại 192.168.1.4:47778
+  (id `54976252-609f-44a0-8afd-d003d4466053`). Lệnh, giao việc, chờ, lấy kết quả
+  đều **chạy thật** trên CANA qua địa chỉ này.
+- **Chưa nối được qua Tailscale:** 100.72.5.65:47778 vẫn timeout (~30 s) dù trên
+  iPhone `utun7` có địa chỉ 100.103.84.68 và app Tailscale đang chạy → nhiều khả
+  năng phía Windows chưa bật/đăng nhập Tailscale, hoặc đường về bị tắc.
+- Dùng tạm: mọi lệnh `cana.py`/`computer.py` thêm `--host 192.168.1.4` khi iPhone
+  cùng Wi-Fi với CANA. Muốn dùng ngoài nhà thì Sếp bật Tailscale trên máy CANA.
 
 Nếu `discover` bắt được máy (cùng Wi-Fi) hoặc địa chỉ đổi, ghép đôi lại bằng mã 6
 số (gõ `ma` trong cửa sổ trợ thủ): `computer.py --host <ip> pair --code <mã>`.
@@ -93,6 +84,15 @@ Không nên/không làm được:
 
 ## 6. Nhật ký kiểm thật (ghi thêm mỗi lần thử)
 
+- 17/12/2026 22:14–22:21 — **nối được qua Wi-Fi nhà (192.168.1.4:47778)**.
+  `cana.py --host 192.168.1.4 check` đạt 0,01 s; `sysinfo` ra Windows
+  10.0.26200.9711, Python 3.12.10, Node v24.16.0, Git 2.54, winget 1.29, GPU Intel
+  Iris Xe, RAM 7,7 GB, i5-1135G7, trống ổ C 17,5 / D 61 / E 55,8 / F 3,7 GB.
+  Giao việc thật ba lần: `hello` (đạt, 22:16:53→55), `tiengviet` (đạt nhưng chữ
+  Việt bị sai mã), `tiengviet2` (đạt, chữ Việt đúng: "Xin chào, đây là CANA.",
+  Python 3.12.10). Sửa `cana.py`: thêm `--host`, script gửi kèm BOM cho Windows đọc
+  UTF-8, log ghi một kiểu UTF-8, hàm đọc log chịu được log cũ trộn UTF-8/UTF-16LE.
+  Qua Tailscale 100.72.5.65 vẫn timeout (~30 s).
 - 17/12/2026 20:07–20:10 — `computer.py info` timeout; `discover` rỗng; TCP
   100.72.5.65 (47778/445/3389/135) và 192.168.1.4:47778 đều timeout. Tailscale
   trên iPhone có tiến trình. Chưa nối được → chưa thử `cana.py hand`. 
