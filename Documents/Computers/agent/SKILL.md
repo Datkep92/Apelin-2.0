@@ -28,6 +28,8 @@ EOF
 
 | Lệnh | Việc |
 |---|---|
+| `cana clis` | CLI nào dùng được, cái nào phải hỏi trước |
+| `cana add <tên>` | khai báo CLI mới (JSON qua stdin) |
 | `cana models` | model miễn phí và kết quả thử gần nhất |
 | `cana probe -Model a,b` | thử lại vài model (bỏ `-Model` là thử tất cả, hơn 10 phút) |
 | `cana prefer code -Model a,b` | thứ tự ưu tiên cho vai `code`, `fast`, `review` |
@@ -49,10 +51,23 @@ EOF
 - Người dùng nêu tên model thì truyền `-Model`. Đổi giữa chừng: `cana resume <id> -Model <m>`.
 - Kết quả sai hoặc yếu: giao lại bằng model khác, nói rõ sai ở đâu. Sau 2 lần vẫn hỏng thì
   báo người dùng và hỏi có dùng `claude`/`codex` không.
-- `-Cli claude` hoặc `-Cli codex` (kèm `-AllowPaid`) **chỉ khi người dùng yêu cầu** trong
-  tin nhắn của họ: chúng trừ vào gói trả phí. Model trả phí của opencode cũng vậy.
-  Không tự thêm `-AllowPaid`.
-- `-Cli gemini` chỉ dùng khi người dùng yêu cầu.
+- `-Cli` chọn CLI, mặc định `opencode`. `deveco` và `pi` cũng chạy model miễn phí; dùng khi
+  `opencode` hỏng hoặc người dùng nêu tên. `models`, `probe` nhận `-Cli` tương tự.
+- `claude`, `codex`, `gemini` (kèm `-AllowPaid`) và model trả phí của bất kỳ CLI nào:
+  **chỉ khi người dùng yêu cầu** trong tin nhắn của họ. Không tự thêm `-AllowPaid`.
+- `freebuff` chỉ có giao diện tương tác, không giao việc được; bảo người dùng tự mở bằng
+  `ssh -t cana2@100.72.5.65 freebuff`.
+
+## Thêm CLI mới
+
+1. Xem `<cli> --help` qua SSH: cần một cách chạy không tương tác, nhận việc qua stdin.
+2. Gửi mục JSON cho `cana add <tên>`, theo mẫu trong `Documents/Apelin/agent/clis.json`:
+   `exe`, `args` (chỗ điền `{model}` `{access}` `{resume}` `{dir}` `{last}`), `modelArg`,
+   `read`, `write`, `resumeArg`, `output` (`events`, `json`, `text`), và nếu lọc được
+   model miễn phí: `free`, `models` (`lines`, `table`), `modelsArgs`.
+3. CLI mới mặc định phải hỏi trước. Chỉ khi người dùng xác nhận miễn phí mới ghi
+   `"paid": false` và thêm `-AllowPaid` cho lệnh `add`.
+4. Thử một việc đọc nhỏ rồi mới giao việc thật.
 
 ## Cách điều phối
 

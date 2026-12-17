@@ -49,12 +49,41 @@ function Find-Cli($name) {
     throw "CLI not found: $name"
 }
 
-function Test-FreeModel($m) { $m -match '(-free$|:free$|/free$)' }
-
-function Get-FreeModels {
-    $exe = Find-Cli 'opencode'
-    @(& $exe models 2>$null | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^[\w.-]+/[\w./:-]+$' -and (Test-FreeModel $_) })
+# Every CLI is an entry in clis.json, so adding one needs no change here.
+function Get-Registry {
+    $file = Join-Path $Root 'clis.json'
+    if (-not (Test-Path -LiteralPath $file)) { $file = Join-Path $PSScriptRoot 'clis.json' }
+    $r = Read-Json $file
+    if (-not $r) { throw 'clis.json is missing next to the script.' }
+    return $r
 }
+
+function Get-Spec($name) {
+    $spec = (Get-Registry).$name
+    if (-not $spec) { throw "Unknown cli: $name. Run: clis" }
+    return $spec
+}
+
+# A CLI that does not say "paid": false needs the owner's word.
+function Test-Paid($spec) { $spec.paid -ne $false }
+function Test-FreeModel($spec, $m) { [bool]($spec.free -and $m -match $spec.free) }
+
+function Get-FreeModels($name) {
+    $spec = Get-Spec $name
+    if (-not $spec.free -or -not $spec.models) { return @() }
+    $exe = Find-Cli $spec.exe
+    $old = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { $lines = @('' | & $exe ($spec.modelsArgs -split ' ') 2>$null) }
+    finally { $ErrorActionPreference = $old }
+    @(foreach ($l in $lines) {
+        $m = "$l".Trim()
+        if ($spec.models -eq 'table') { $c = $m -split '\s+'; if ($c.Count -lt 2) { continue }; $m = $c[0] + '/' + $c[1] }
+        if ($m -match '^[\w.-]+/[\w./:-]+$' -and (Test-FreeModel $spec $m)) { $m }
+    })
+}
+
+function Get-HealthKey($name, $model) { if ($name -eq 'opencode') { $model } else { "$name|$model" } }
 
 function Get-Health {
     $h = @{}
@@ -71,9 +100,11 @@ function Set-Health($model, $ok, $seconds, $note) {
 
 # Order: the owner's preference for the role, then models that answered (fastest first),
 # then untested ones. A model that failed in the last 6 hours goes last.
-function Get-Candidates($role, $avoid) {
-    $free = Get-FreeModels
-    $h = Get-Health
+function Get-Candidates($cli, $role, $avoid) {
+    $free = @(Get-FreeModels $cli)
+    $all = Get-Health
+    $h = @{}
+    foreach ($m in $free) { $k = Get-HealthKey $cli $m; if ($all.ContainsKey($k)) { $h[$m] = $all[$k] } }
     $pref = @()
     $p = Read-Json $PreferFile
     if ($p -and $p.$role) { $pref = @($p.$role) }
@@ -116,12 +147,13 @@ function Invoke-Git($repo) {
 }
 
 function New-Job($cli, $model, $mode, $role, $dir, $task, $session, $workDir, $parent) {
-    if (@('opencode', 'gemini', 'claude', 'codex') -notcontains $cli) { throw "Unknown cli: $cli" }
-    if (($cli -eq 'claude' -or $cli -eq 'codex') -and -not $AllowPaid) {
-        throw "$cli spends the owner's subscription. Pass -AllowPaid only when the owner asked for it."
+    $spec = Get-Spec $cli
+    if ($spec.headless -eq $false) { throw "$cli cannot take a job: $($spec.note)" }
+    if ((Test-Paid $spec) -and -not $AllowPaid) {
+        throw "$cli spends the owner's account. Pass -AllowPaid only when the owner asked for it."
     }
     if ($model -and $model -notmatch '^[\w./:-]+$') { throw "Bad model name: $model" }
-    if ($cli -eq 'opencode' -and $model -and -not (Test-FreeModel $model) -and -not $AllowPaid) {
+    if ($spec.free -and $model -and -not (Test-FreeModel $spec $model) -and -not $AllowPaid) {
         throw "Model $model is not free. Pass -AllowPaid only when the owner asked for it."
     }
     if (-not $task) { throw 'No task: pipe the task text to stdin or pass -Task.' }
@@ -191,39 +223,20 @@ function Start-Job2($j) {
 # One run of one CLI. Returns ok, the answer, the session id and why it failed.
 function Invoke-Attempt($j, $model) {
     $folder = Join-Path $Jobs $j.id
-    $exe = Find-Cli $j.cli
+    $spec = Get-Spec $j.cli
+    $exe = Find-Cli $spec.exe
     $in = Join-Path $folder 'task.md'
     $out = Join-Path $folder 'out.log'
     $err = Join-Path $folder 'err.log'
     $last = Join-Path $folder 'last.txt'
     Remove-Item -LiteralPath $out, $err, $last -Force -ErrorAction SilentlyContinue
     $w = $j.workDir
-    $write = $j.mode -eq 'write'
-    $a = switch ($j.cli) {
-        'opencode' {
-            $s = "run --format json -m `"$model`" --dir `"$w`""
-            if (-not $write) { $s += ' --agent plan' }
-            if ($j.session) { $s += " -s $($j.session)" }
-            $s
-        }
-        'claude' {
-            $s = '-p --output-format json --permission-mode ' + $(if ($write) { 'acceptEdits' } else { 'plan' })
-            if ($model) { $s += " --model `"$model`"" }
-            if ($j.session) { $s += " --resume $($j.session)" }
-            $s
-        }
-        'codex' {
-            $s = 'exec --json --skip-git-repo-check -s ' + $(if ($write) { 'workspace-write' } else { 'read-only' }) + " -C `"$w`" -o `"$last`""
-            if ($model) { $s += " -m `"$model`"" }
-            if ($j.session) { $s += " resume $($j.session)" }
-            $s + ' -'
-        }
-        'gemini' {
-            $s = '-o json --approval-mode ' + $(if ($write) { 'auto_edit' } else { 'plan' })
-            if ($model) { $s += " -m `"$model`"" }
-            $s
-        }
-    }
+    if ($j.session -and $j.session -notmatch '^[\w-]+$') { throw 'Bad session id.' }
+    $a = [string]$spec.args
+    $a = $a.Replace('{model}', $(if ($model) { ([string]$spec.modelArg).Replace('{v}', $model) } else { '' }))
+    $a = $a.Replace('{access}', [string]$(if ($j.mode -eq 'write') { $spec.write } else { $spec.read }))
+    $a = $a.Replace('{resume}', $(if ($j.session) { ([string]$spec.resumeArg).Replace('{v}', $j.session) } else { '' }))
+    $a = $a.Replace('{dir}', $w).Replace('{last}', $last)
     $line = "`"`"$exe`" $a < `"$in`" > `"$out`" 2> `"$err`"`""
     $p = Start-Process cmd.exe -ArgumentList "/d /s /c $line" -WorkingDirectory $w -WindowStyle Hidden -PassThru
     $null = $p.Handle
@@ -236,17 +249,25 @@ function Invoke-Attempt($j, $model) {
     $answer = ''
     $session = ''
     $why = ''
-    if ($j.cli -eq 'opencode' -or $j.cli -eq 'codex') {
+    if ($spec.output -eq 'events') {
         foreach ($l in ($raw -split "`n")) {
             if ($l -notmatch '^\s*\{') { continue }
             try { $e = $l | ConvertFrom-Json } catch { continue }
             if ($e.sessionID) { $session = $e.sessionID }
             if ($e.thread_id) { $session = $e.thread_id }
+            if ($e.type -eq 'session' -and $e.id) { $session = $e.id }
+            if ($e.type -eq 'message_end' -and $e.message.role -eq 'assistant') {
+                $text = (@($e.message.content | Where-Object { $_.type -eq 'text' } | ForEach-Object { $_.text }) -join "`n").Trim()
+                if ($text) { $answer = $text }
+                $why = if ($e.message.stopReason -eq 'error') { [string]$e.message.errorMessage } else { '' }
+            }
             if ($e.type -eq 'text' -and $e.part.text) { $answer = $e.part.text }
             if ($e.type -eq 'item.completed' -and $e.item.type -eq 'agent_message') { $answer = $e.item.text }
             if ($e.type -eq 'error') { $why = if ($e.error.data.message) { $e.error.data.message } elseif ($e.message) { $e.message } else { $l } }
         }
         if (Test-Path -LiteralPath $last) { $answer = Read-Text $last }
+    } elseif ($spec.output -eq 'text') {
+        $answer = $raw.Trim()
     } else {
         $at = $raw.IndexOf('{')
         if ($at -ge 0) {
@@ -279,10 +300,11 @@ function Invoke-Runner($jobId) {
         $j.state = 'running'
         Save-Job $j
 
-        # A named model, a paid CLI or a resumed session is tried once; "auto" may move on.
-        if ($j.model -or $j.cli -ne 'opencode' -or $j.session) { $list = @($j.model) }
-        else { $list = @(Get-Candidates $j.role @($j.avoid) | Select-Object -First 3) }
-        if ($list.Count -eq 0) { $list = @(''); if ($j.cli -eq 'opencode') { throw 'No usable free model. Run: probe' } }
+        # A named model or a resumed session is tried once; "auto" may move on.
+        $spec = Get-Spec $j.cli
+        if ($j.model -or $j.session -or -not $spec.free) { $list = @($j.model) }
+        else { $list = @(Get-Candidates $j.cli $j.role @($j.avoid) | Select-Object -First 3) }
+        if ($list.Count -eq 0) { throw "No usable free model for $($j.cli). Run: probe -Cli $($j.cli)" }
         if ($j.mode -eq 'write' -and -not $j.worktree) { $list = @($list[0]) }
 
         $result = $null
@@ -293,7 +315,7 @@ function Invoke-Runner($jobId) {
             $result = Invoke-Attempt $j $m
             $secs = [int]$clock.Elapsed.TotalSeconds
             $j.attempts = @($j.attempts) + [pscustomobject]@{ model = $m; ok = $result.ok; seconds = $secs; why = $result.why }
-            if ($j.cli -eq 'opencode' -and $m -and -not $result.ok) { Set-Health $m $false $secs $result.why }
+            if ($spec.free -and $m -and -not $result.ok) { Set-Health (Get-HealthKey $j.cli $m) $false $secs $result.why }
             if ($result.ok) { break }
             if ($j.worktree -and $list.Count -gt 1) {
                 # Only the job's own throwaway copy is reset before the next model.
@@ -319,27 +341,54 @@ function Get-Changes($j) {
 }
 
 switch ($Command) {
+    'clis' {
+        $r = Get-Registry
+        foreach ($p in $r.PSObject.Properties) {
+            $state = try { $null = Find-Cli $p.Value.exe; 'installed' } catch { 'missing' }
+            $use = if ($p.Value.headless -eq $false) { 'hand only' } elseif (Test-Paid $p.Value) { 'ask owner' } else { 'free models' }
+            Write-Output "$($p.Name)  [$state, $use]"
+        }
+    }
+    'add' {
+        # add <name>, the entry as JSON on stdin. New CLIs ask the owner unless -AllowPaid.
+        if ($Id -notmatch '^[a-z0-9-]+$') { throw 'Use: add <name> with the entry JSON on stdin.' }
+        if (-not $Task) { $Task = Read-Stdin }
+        $spec = $Task | ConvertFrom-Json
+        if ($spec.exe -notmatch '^[\w.-]+$') { throw 'exe must be a plain command name.' }
+        if ($spec.headless -ne $false -and -not $spec.args) { throw 'args is missing.' }
+        foreach ($f in 'args', 'modelArg', 'read', 'write', 'resumeArg', 'modelsArgs') {
+            if ([string]$spec.$f -match '[%&|<>^\r\n]') { throw "$f has characters cmd cannot take." }
+        }
+        if (@('events', 'json', 'text', '') -notcontains [string]$spec.output) { throw 'output is events, json or text.' }
+        if (-not $AllowPaid) { $spec | Add-Member -Force -NotePropertyName paid -NotePropertyValue $true }
+        $r = Get-Registry
+        $r | Add-Member -Force -NotePropertyName $Id -NotePropertyValue $spec
+        Write-Json (Join-Path $Root 'clis.json') $r
+        Write-Output "added $Id (paid=$(Test-Paid $spec))"
+    }
     'models' {
         $h = Get-Health
-        foreach ($m in Get-FreeModels) {
-            $s = if (-not $h.ContainsKey($m)) { 'untested' } elseif ($h[$m].ok) { "ok $($h[$m].seconds)s" } else { "FAIL $($h[$m].note)" }
+        foreach ($m in Get-FreeModels $Cli) {
+            $k = Get-HealthKey $Cli $m
+            $s = if (-not $h.ContainsKey($k)) { 'untested' } elseif ($h[$k].ok) { "ok $($h[$k].seconds)s" } else { "FAIL $($h[$k].note)" }
             Write-Output "$m  [$s]"
         }
         $p = Read-Json $PreferFile
         if ($p) { Write-Output ('preferred: ' + ($p | ConvertTo-Json -Compress)) }
     }
     'probe' {
-        $list = if ($Model) { @($Model -split ',') } else { Get-FreeModels }
+        $spec = Get-Spec $Cli
+        $list = if ($Model) { @($Model -split ',') } else { Get-FreeModels $Cli }
         $TimeoutSec = [Math]::Min($TimeoutSec, 90)
         foreach ($m in $list) {
-            if (-not (Test-FreeModel $m)) { Write-Output "$m  skipped: not free"; continue }
-            $j = New-Job 'opencode' $m 'read' 'fast' $Root 'Reply with exactly the word: OK' '' '' $null
+            if (-not (Test-FreeModel $spec $m) -and -not $AllowPaid) { Write-Output "$m  skipped: not free"; continue }
+            $j = New-Job $Cli $m 'read' 'fast' $Root 'Reply with exactly the word: OK' '' '' $null
             $clock = [Diagnostics.Stopwatch]::StartNew()
             $r = Invoke-Attempt $j $m
             $secs = [int]$clock.Elapsed.TotalSeconds
-            Set-Health $m $r.ok $secs $r.why
+            Set-Health (Get-HealthKey $Cli $m) $r.ok $secs $r.why
             Write-Output "$m  $(if ($r.ok) { "ok ${secs}s" } else { "FAIL ${secs}s $($r.why)" })"
-            Remove-Item -LiteralPath (Join-Path $Jobs $j.id) -Recurse -Force
+            Remove-Item -LiteralPath (Join-Path $Jobs $j.id) -Recurse -Force -ErrorAction SilentlyContinue
         }
     }
     'prefer' {
@@ -359,7 +408,7 @@ switch ($Command) {
         $old = Update-State (Get-Job2 $Id)
         if ($old.state -eq 'running' -or $old.state -eq 'queued') { throw 'That job is still running.' }
         if (-not $old.session) { throw 'That job kept no session to resume.' }
-        if ($old.cli -eq 'gemini') { throw 'gemini cannot resume here; start a new job.' }
+        if (-not (Get-Spec $old.cli).resumeArg) { throw "$($old.cli) cannot resume here; start a new job." }
         if (-not $Task) { $Task = Read-Stdin }
         $m = if ($Model) { $Model } else { $old.model }
         Start-Job2 (New-Job $old.cli $m $old.mode $old.role $old.dir $Task $old.session $old.workDir $old)
@@ -459,7 +508,7 @@ switch ($Command) {
     }
     '_runner' { Invoke-Runner $Id }
     default {
-        Write-Output 'models | probe [-Model a,b] | prefer <role> -Model a,b | run -Dir <folder> [-Mode read|write] [-Role code|fast|review] [-Cli opencode|gemini|claude|codex] [-Model m] [-AllowPaid] (task on stdin)'
+        Write-Output 'clis | add <name> | models [-Cli c] | probe [-Cli c] [-Model a,b] | prefer <role> -Model a,b | run -Dir <folder> [-Mode read|write] [-Role code|fast|review] [-Cli name from clis] [-Model m] [-AllowPaid] (task on stdin)'
         Write-Output 'status [id] | wait <id> | result <id> | diff <id> | review <id> | resume <id> | apply <id> | stop <id> | clean <id>'
     }
 }

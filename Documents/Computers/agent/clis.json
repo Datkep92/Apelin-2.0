@@ -1,0 +1,75 @@
+{
+  "opencode": {
+    "exe": "opencode",
+    "args": "run --format json {model} --dir \"{dir}\" {access} {resume}",
+    "modelArg": "-m \"{v}\"",
+    "read": "--agent plan",
+    "write": "",
+    "resumeArg": "-s {v}",
+    "output": "events",
+    "free": "(-free$|:free$|/free$)",
+    "models": "lines",
+    "modelsArgs": "models",
+    "paid": false
+  },
+  "deveco": {
+    "exe": "deveco",
+    "args": "run --format json {model} --dir \"{dir}\" {access} {resume}",
+    "modelArg": "-m \"{v}\"",
+    "read": "--agent plan",
+    "write": "",
+    "resumeArg": "-s {v}",
+    "output": "events",
+    "free": "(-free$|:free$|/free$)",
+    "models": "lines",
+    "modelsArgs": "models",
+    "paid": false
+  },
+  "pi": {
+    "exe": "pi",
+    "args": "-p --mode json {model} {access} {resume}",
+    "modelArg": "--model \"{v}\"",
+    "read": "--tools read,grep,find,ls",
+    "write": "",
+    "resumeArg": "--session {v}",
+    "output": "events",
+    "free": "(-free$|:free$|/free$)",
+    "models": "table",
+    "modelsArgs": "--list-models",
+    "paid": false
+  },
+  "claude": {
+    "exe": "claude",
+    "args": "-p --output-format json {access} {model} {resume}",
+    "modelArg": "--model \"{v}\"",
+    "read": "--permission-mode plan",
+    "write": "--permission-mode acceptEdits",
+    "resumeArg": "--resume {v}",
+    "output": "json",
+    "paid": true
+  },
+  "codex": {
+    "exe": "codex",
+    "args": "exec --json --skip-git-repo-check {access} -C \"{dir}\" -o \"{last}\" {model} {resume} -",
+    "modelArg": "-m \"{v}\"",
+    "read": "-s read-only",
+    "write": "-s workspace-write",
+    "resumeArg": "resume {v}",
+    "output": "events",
+    "paid": true
+  },
+  "gemini": {
+    "exe": "gemini",
+    "args": "-o json {access} {model}",
+    "modelArg": "-m \"{v}\"",
+    "read": "--approval-mode plan",
+    "write": "--approval-mode auto_edit",
+    "output": "json",
+    "paid": true
+  },
+  "freebuff": {
+    "exe": "freebuff",
+    "headless": false,
+    "note": "freebuff 0.0.197 has only an interactive screen: no way to pass a task and read the answer. Use it by hand: ssh -t cana2@100.72.5.65 freebuff"
+  }
+}
