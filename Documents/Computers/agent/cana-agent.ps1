@@ -138,6 +138,44 @@ function Update-State($j) {
     return $j
 }
 
+# What a running job did last, read from the CLI's own event stream while it writes.
+function Get-Activity($j) {
+    if ($j.state -ne 'running') { return '' }
+    $file = Join-Path $Jobs "$($j.id)\out.log"
+    if (-not (Test-Path -LiteralPath $file)) { return 'starting' }
+    try {
+        $stream = [IO.File]::Open($file, 'Open', 'Read', 'ReadWrite')
+        try {
+            if ($stream.Length -gt 65536) { $null = $stream.Seek(-65536, 'End') }
+            $text = (New-Object IO.StreamReader($stream, $Utf8)).ReadToEnd()
+        } finally { $stream.Dispose() }
+    } catch { return 'working' }
+    $lines = @($text -split "`n" | Where-Object { $_ -match '^\s*\{' })
+    [array]::Reverse($lines)
+    foreach ($l in $lines) {
+        try { $e = $l | ConvertFrom-Json } catch { continue }
+        $tool = if ($e.part.tool) { $e.part.tool } elseif ($e.toolName) { $e.toolName } elseif ($e.item.type -and $e.item.type -ne 'agent_message') { $e.item.type }
+        if (-not $tool) { continue }
+        $in = if ($e.part.state.input) { $e.part.state.input } else { $e.args }
+        $what = @($in.filePath, $in.path, $in.command, $in.pattern, $e.item.command) | Where-Object { $_ } | Select-Object -First 1
+        $line = ("$tool $what" -replace '\s+', ' ').Trim()
+        if ($line.Length -gt 80) { $line = $line.Substring(0, 80) }
+        return $line
+    }
+    return 'thinking'
+}
+
+function Get-RecentJobs($count) {
+    @(Get-ChildItem -LiteralPath $Jobs -Directory | Sort-Object Name -Descending | Select-Object -First $count |
+        ForEach-Object { Read-Json (Join-Path $_.FullName 'job.json') } | Where-Object { $_ } | ForEach-Object { Update-State $_ })
+}
+
+function Get-Title($j, $max) {
+    $t = ((Read-Text (Join-Path $Jobs "$($j.id)\task.md")) -replace '\s+', ' ').Trim()
+    if ($t.Length -gt $max) { $t = $t.Substring(0, $max) }
+    return $t
+}
+
 function Invoke-Git($repo) {
     $old = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
@@ -429,15 +467,11 @@ switch ($Command) {
         Start-Job2 $j
     }
     'status' {
-        $all = if ($Id) { @(Get-Job2 $Id) } else {
-            @(Get-ChildItem -LiteralPath $Jobs -Directory | Sort-Object Name -Descending | Select-Object -First 8 |
-                ForEach-Object { Read-Json (Join-Path $_.FullName 'job.json') } | Where-Object { $_ })
-        }
+        $all = @(if ($Id) { Update-State (Get-Job2 $Id) } else { Get-RecentJobs 8 })
         foreach ($j in $all) {
-            $j = Update-State $j
-            $title = ((Read-Text (Join-Path $Jobs "$($j.id)\task.md")) -replace '\s+', ' ')
-            if ($title.Length -gt 60) { $title = $title.Substring(0, 60) }
-            Write-Output "$($j.id) $($j.state) $($j.cli) $($j.model) $($j.mode) | $title"
+            Write-Output "$($j.id) $($j.state) $($j.cli) $($j.model) $($j.mode) | $(Get-Title $j 60)"
+            $now = Get-Activity $j
+            if ($now) { Write-Output "    now: $now" }
         }
         if ($all.Count -eq 0) { Write-Output 'no jobs' }
     }
@@ -449,6 +483,23 @@ switch ($Command) {
             Start-Sleep -Seconds 3
         } while ((Get-Date) -lt $until)
         Write-Output "$($j.id) $($j.state) $($j.model)"
+        $now = Get-Activity $j
+        if ($now) { Write-Output "    now: $now" }
+    }
+    'snapshot' {
+        # For the app: the recent jobs as one line of base64 JSON, so no code page can garble it.
+        $rows = @(Get-RecentJobs 12 | ForEach-Object {
+            $answer = Read-Text (Join-Path $Jobs "$($_.id)\answer.md")
+            if ($answer.Length -gt 2000) { $answer = $answer.Substring($answer.Length - 2000) }
+            $why = @($_.attempts | Where-Object { $_ -and -not $_.ok } | Select-Object -Last 1).why
+            [pscustomobject]@{
+                id = $_.id; state = $_.state; cli = $_.cli; model = "$($_.model)"; mode = $_.mode
+                title = (Get-Title $_ 120); activity = (Get-Activity $_); answer = $answer
+                error = $(if ($_.state -eq 'failed') { "$why $($_.note)".Trim() } else { '' })
+            }
+        })
+        $json = ConvertTo-Json -InputObject $rows -Depth 4 -Compress
+        Write-Output ('jobs:' + [Convert]::ToBase64String($Utf8.GetBytes($json)))
     }
     'result' {
         $j = Update-State (Get-Job2 $Id)
@@ -509,6 +560,6 @@ switch ($Command) {
     '_runner' { Invoke-Runner $Id }
     default {
         Write-Output 'clis | add <name> | models [-Cli c] | probe [-Cli c] [-Model a,b] | prefer <role> -Model a,b | run -Dir <folder> [-Mode read|write] [-Role code|fast|review] [-Cli name from clis] [-Model m] [-AllowPaid] (task on stdin)'
-        Write-Output 'status [id] | wait <id> | result <id> | diff <id> | review <id> | resume <id> | apply <id> | stop <id> | clean <id>'
+        Write-Output 'snapshot | status [id] | wait <id> | result <id> | diff <id> | review <id> | resume <id> | apply <id> | stop <id> | clean <id>'
     }
 }

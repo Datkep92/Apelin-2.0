@@ -319,6 +319,13 @@ final class SidebarController: UIViewController {
     navigationItem.preferredSearchBarPlacement = .stacked
     navigationItem.hidesSearchBarWhenScrolling = true
     navigationItem.rightBarButtonItems = [newChatButton]
+    updateComputerButton()
+    NotificationCenter.default.addObserver(
+        self,
+        selector: #selector(updateComputerButton),
+        name: .computerJobsDidChange,
+        object: nil,
+    )
     showProject()
         refresh()
         NotificationCenter.default.addObserver(
@@ -382,6 +389,31 @@ final class SidebarController: UIViewController {
         item.accessibilityHint = String(localized: "Probe all models to mark inactive ones")
         return item
     }()
+
+    /// Sidebar header button for the paired computer's CLI jobs; green while
+    /// one runs.
+    /// FORK-PERSONALISATION: computer jobs in the sidebar (owner, 2026-12-18)
+    private lazy var computerButton: UIBarButtonItem = {
+        let item = UIBarButtonItem(
+            image: UIImage(systemName: "desktopcomputer"),
+            primaryAction: UIKit.UIAction { [weak self] _ in
+                self?.presentPageAsFormSheet(ComputerJobsController())
+            },
+        )
+        item.accessibilityLabel = String(localized: "Computer Jobs")
+        return item
+    }()
+
+    /// Shown only once a computer is paired.
+    @objc private func updateComputerButton() {
+        let items = ComputerLink.shared.saved.isEmpty ? [newChatButton] : [newChatButton, computerButton]
+        if navigationItem.rightBarButtonItems?.count != items.count {
+            navigationItem.rightBarButtonItems = items
+        }
+        let running = ComputerJobs.shared.activeCount
+        computerButton.tintColor = running > 0 ? .systemGreen : nil
+        computerButton.accessibilityValue = running > 0 ? String(localized: "\(running) running") : nil
+    }
 
     /// Sidebar header button that starts a new conversation.
     private lazy var newChatButton: UIBarButtonItem = {
@@ -505,11 +537,18 @@ final class SidebarController: UIViewController {
         if navigationItem.searchController == nil {
             navigationItem.searchController = searchController
         }
+        ComputerJobs.shared.start()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        ComputerJobs.shared.stop()
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         navigationController?.setToolbarHidden(true, animated: animated)
+        updateComputerButton()
     }
 
     // MARK: - The list
