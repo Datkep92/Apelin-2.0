@@ -12,7 +12,7 @@
     "The computer sent a path outside the project.": {"extractionState":"manual","localizations":{"vi":{"stringUnit":{"state":"translated","value":"Máy tính gửi đường dẫn nằm ngoài dự án."}}}},
     "The computer still holds changes you have not applied, so its copy was not updated from this phone.": {"extractionState":"manual","localizations":{"vi":{"stringUnit":{"state":"translated","value":"Máy tính còn thay đổi bạn chưa áp dụng, nên bản sao trên đó chưa được cập nhật từ điện thoại."}}}},
     "The project could not be read.": {"extractionState":"manual","localizations":{"vi":{"stringUnit":{"state":"translated","value":"Không đọc được dự án."}}}},
-    "The project is too large to send to the computer.": {"extractionState":"manual","localizations":{"vi":{"stringUnit":{"state":"translated","value":"Dự án quá lớn để gửi sang máy tính."}}}},
+    "The project is over %lld MB, too large to send to the computer. Largest: %@. Move what is not source out of the project.": {"extractionState":"manual","localizations":{"vi":{"stringUnit":{"state":"translated","value":"Dự án vượt %lld MB, quá lớn để gửi sang máy tính. Lớn nhất: %@. Hãy chuyển những thứ không phải mã nguồn ra khỏi dự án."}}}},
     "These files changed on this phone after they were sent, so nothing was written:": {"extractionState":"manual","localizations":{"vi":{"stringUnit":{"state":"translated","value":"Các file này đã đổi trên điện thoại sau khi gửi, nên chưa ghi gì:"}}}},
     "%lld turns": {"extractionState":"manual","localizations":{"vi":{"stringUnit":{"state":"translated","value":"%lld lượt"}}}},
     "Answers": {"extractionState":"manual","localizations":{"vi":{"stringUnit":{"state":"translated","value":"Có trả lời"}}}},

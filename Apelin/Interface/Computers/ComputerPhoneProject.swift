@@ -37,9 +37,15 @@ struct ComputerPhoneProject: Equatable {
     // MARK: - Gửi sang máy tính
 
     /// What is rebuilt or private to this device stays here.
-    private static let leftBehind: Set<String> = [".git", ".build", ".theos", "Builds", "DerivedData", "node_modules"]
+    private static let leftBehind: Set<String> = [
+        ".git", ".build", ".theos", ".swiftpm", "Builds", "DerivedData", "node_modules", "obj", "build", "Dist", "Pods",
+    ]
+    /// Packages, libraries and archives are built or downloaded, never edited.
+    private static let leftBehindKinds: Set<String> = [
+        "deb", "dylib", "a", "o", "ipa", "zip", "tar", "gz", "zst", "xz", "dsym", "app", "framework", "xcarchive",
+    ]
     private static let largestFile = 2 << 20
-    private static let largestProject = 24 << 20
+    private static let largestProject = 64 << 20
 
     /// One line per file: base64 of the path, a tab, base64 of the bytes — or
     /// `=` when the computer's copy already holds those bytes, by `known`.
@@ -50,9 +56,12 @@ struct ComputerPhoneProject: Equatable {
         }
         var lines: [String] = []
         var total = 0
+        // What each top-level folder adds, to say what makes a project too large.
+        var sizes: [String: Int] = [:]
         while let path = walk.nextObject() as? String {
             let type = walk.fileAttributes?[.type] as? FileAttributeType
-            if Self.leftBehind.contains((path as NSString).lastPathComponent) {
+            let leaf = (path as NSString).lastPathComponent
+            if Self.leftBehind.contains(leaf) || Self.leftBehindKinds.contains((leaf as NSString).pathExtension.lowercased()) {
                 if type == .typeDirectory { walk.skipDescendants() }
                 continue
             }
@@ -60,8 +69,13 @@ struct ComputerPhoneProject: Equatable {
             // Links are never followed, and a huge file is an asset, not source.
             guard type == .typeRegular, size <= Self.largestFile else { continue }
             total += size
+            sizes[String(path.split(separator: "/").first ?? "")] = (sizes[String(path.split(separator: "/").first ?? "")] ?? 0) + size
             guard total <= Self.largestProject else {
-                throw ComputerError.refused(String(localized: "The project is too large to send to the computer."))
+                let biggest = sizes.sorted { $0.value > $1.value }.prefix(3)
+                    .map { "\($0.key) (\($0.value >> 20) MB)" }.joined(separator: ", ")
+                throw ComputerError.refused(
+                    String(localized: "The project is over \(Self.largestProject >> 20) MB, too large to send to the computer. Largest: \(biggest). Move what is not source out of the project.")
+                )
             }
             let data = try Data(contentsOf: root.appendingPathComponent(path))
             let content = known[path] == Self.blob(data) ? "=" : data.base64EncodedString()
