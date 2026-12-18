@@ -1,6 +1,8 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "C:\\Users\\you\\Documents\\project": {"extractionState":"manual","localizations":{"vi":{"stringUnit":{"state":"translated","value":"C:\\Users\\you\\Documents\\project"}}}},
+    "provider/model": {"extractionState":"manual","localizations":{"vi":{"stringUnit":{"state":"translated","value":"provider/model"}}}},
     "%lld files written.": {"extractionState":"manual","localizations":{"vi":{"stringUnit":{"state":"translated","value":"Đã ghi %lld file."}}}},
     "Apply to Phone": {"extractionState":"manual","localizations":{"vi":{"stringUnit":{"state":"translated","value":"Áp dụng vào điện thoại"}}}},
     "Folder on the Computer…": {"extractionState":"manual","localizations":{"vi":{"stringUnit":{"state":"translated","value":"Thư mục trên máy tính…"}}}},
