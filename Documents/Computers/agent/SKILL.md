@@ -36,6 +36,9 @@ EOF
 | `cana run ...` | giao việc, trả mã việc ngay |
 | `cana wait <id>` | chờ tối đa 280 giây |
 | `cana status` | 8 việc mới nhất |
+| `cana threads` / `cana follow <phiên>` | các phiên, và từng lượt trong một phiên (trang trong app dùng) |
+| `cana send -Thread <id> -TaskFile f` | nói tiếp phiên, đổi được `-Model`; không có `-Thread` là phiên mới |
+| `cana forget <phiên>` | xoá phiên cùng bản sao của nó |
 | `cana result <id>` | câu trả lời ngắn và các tệp đã đổi |
 | `cana diff <id>` | bản sửa (chỉ đọc khi cần) |
 | `cana review <id>` | model khác soát bản sửa |

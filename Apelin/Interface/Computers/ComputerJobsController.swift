@@ -14,13 +14,21 @@ final class ComputerJobsController: TableController {
         super.viewDidLoad()
         title = String(localized: "Computer Jobs")
         navigationItem.backButtonDisplayMode = .minimal
-        navigationItem.rightBarButtonItem = UIBarButtonItem(
+        let reload = UIBarButtonItem(
             image: UIImage(systemName: "arrow.clockwise"),
             style: .plain,
             target: self,
             action: #selector(refresh),
         )
-        navigationItem.rightBarButtonItem?.accessibilityLabel = String(localized: "Refresh Status")
+        reload.accessibilityLabel = String(localized: "Refresh Status")
+        let agent = UIBarButtonItem(
+            image: UIImage(systemName: "square.and.pencil"),
+            style: .plain,
+            target: self,
+            action: #selector(openAgent),
+        )
+        agent.accessibilityLabel = String(localized: "Computer Agent")
+        navigationItem.rightBarButtonItems = [reload, agent]
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(changed),
@@ -32,6 +40,10 @@ final class ComputerJobsController: TableController {
 
     @objc private func refresh() {
         Task { @MainActor in await store.refresh() }
+    }
+
+    @objc private func openAgent() {
+        navigationController?.pushViewController(ComputerAgentController(), animated: true)
     }
 
     @objc private func changed() {

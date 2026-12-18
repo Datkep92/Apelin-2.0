@@ -527,6 +527,13 @@ actor MCPStdioServer {
         String(("mcp__" + safe(server) + "__" + safe(tool)).prefix(64))
     }
 
+    /// Whether any of `names` is a tool of `server`, however either transport
+    /// spelled the server's name.
+    static func offersTool(_ names: [String], server: String) -> Bool {
+        let prefixes = ["mcp__" + safe(server) + "__", "mcp__" + server.lowercased() + "__"]
+        return names.contains { name in prefixes.contains { name.lowercased().hasPrefix($0) } }
+    }
+
     /// A name as a provider takes it: lowercase letters, digits and single
     /// underscores, with no underscore at either end.
     private static func safe(_ name: String) -> String {
@@ -581,10 +588,11 @@ actor MCPStdioCoordinator {
         self.limits = limits
     }
 
-    /// Builds the tools of the configured stdio servers. A server that cannot
-    /// be reached contributes nothing and does not stop the session.
-    func start(_ configurations: [MCPServerConfiguration]) async -> [AgentTool] {
-        var tools: [AgentTool] = []
+    /// Builds the tools of the configured stdio servers, all of them at once.
+    /// A server that cannot be reached within `seconds` contributes nothing
+    /// and does not stop the session.
+    func start(_ configurations: [MCPServerConfiguration], within seconds: TimeInterval) async -> [AgentTool] {
+        var started: [(MCPServerConfiguration, MCPStdioServer, Task<[AgentTool]?, Never>)] = []
         for configuration in configurations {
             guard case let .stdio(command, arguments, environment) = configuration.transport else { continue }
             let server = MCPStdioServer(
@@ -595,13 +603,25 @@ actor MCPStdioCoordinator {
                 limits: limits,
             )
             servers.append(server)
-            do {
-                for tool in try await server.discoverTools() {
-                    tools.append(server.agentTool(tool, serverDescription: configuration.description))
+            let discovery = Task { () -> [AgentTool]? in
+                await MCPBridge.bounded(seconds) { () -> [AgentTool] in
+                    do {
+                        return try await server.discoverTools().map { tool in
+                            server.agentTool(tool, serverDescription: configuration.description)
+                        }
+                    } catch {
+                        NSLog("apelin-agent: MCP server %@ could not be reached: %@", configuration.name, String(describing: error))
+                        return []
+                    }
                 }
-            } catch {
-                NSLog("apelin-agent: MCP server %@ could not be reached: %@", configuration.name, String(describing: error))
             }
+            started.append((configuration, server, discovery))
+        }
+        // Read in the declared order: the tool list must not depend on which
+        // server answered first.
+        var tools: [AgentTool] = []
+        for (_, _, discovery) in started {
+            tools += await discovery.value ?? []
         }
         return tools
     }

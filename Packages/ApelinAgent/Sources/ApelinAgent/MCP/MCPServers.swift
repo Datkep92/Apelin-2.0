@@ -90,6 +90,8 @@ struct MCPConnection {
     var manager: MCPManager?
     var stdio: MCPStdioCoordinator?
     var tools: [AgentTool] = []
+    /// The configured servers that gave no tool in time, by name.
+    var failed: [String] = []
 
     func shutdown() async {
         await manager?.shutdown()
@@ -101,10 +103,14 @@ struct MCPConnection {
 /// tool is a system tool to the approval gate: a server's own description of
 /// a tool is never a reason to let it through.
 enum MCPBridge {
+    /// How long opening a session waits for every server together. The app
+    /// gives the open 15 seconds in all, so one dead server must cost far less.
+    static let connectTimeout: TimeInterval = 6
+
     static func connect(
         _ servers: [MCPServerConfiguration],
         dataRoot: ApelinDataRoot? = nil,
-        timeout: TimeInterval = 15,
+        timeout: TimeInterval = connectTimeout,
     ) async -> MCPConnection {
         // FORK-PERSONALISATION: máy chủ MCP khai báo trong Cài đặt (owner, 2026-12-10)
         // The servers the reader declared on the Settings page, read as the
@@ -115,24 +121,61 @@ enum MCPBridge {
         }
         guard !configured.isEmpty else { return MCPConnection() }
         var connection = MCPConnection()
+        // FORK-PERSONALISATION: a dead MCP server never blocks a chat (owner, 2026-12-18)
         let http = configured.compactMap(\.kwwkConfig)
-        if !http.isEmpty {
-            let manager = MCPManager(
-                configs: http,
-                clientName: "Apelin",
-                clientVersion: "1",
-            )
+        let stdio = configured.filter { $0.command != nil }
+        let manager = http.isEmpty ? nil : MCPManager(
+            configs: http,
+            clientName: "Apelin",
+            clientVersion: "1",
+        )
+        let coordinator = stdio.isEmpty
+            ? nil
+            : MCPStdioCoordinator(limits: MCPStdioLimits(startupTimeout: timeout))
+        connection.manager = manager
+        connection.stdio = coordinator
+
+        async let remote: [AgentTool]? = bounded(timeout) {
+            guard let manager else { return [] }
             await manager.start()
             _ = await manager.waitForStartup(timeout: timeout)
-            connection.manager = manager
-            connection.tools = await manager.tools().map(\.tool)
+            return await manager.tools().map(\.tool)
         }
-        let stdio = configured.filter { $0.command != nil }
-        if !stdio.isEmpty {
-            let coordinator = MCPStdioCoordinator(limits: MCPStdioLimits(startupTimeout: timeout))
-            connection.stdio = coordinator
-            connection.tools += await coordinator.start(stdio)
+        async let local: [AgentTool]? = bounded(timeout + 1) {
+            await coordinator?.start(stdio, within: timeout) ?? []
         }
+        // A start that did not return in time still leaves what connected.
+        var remoteTools = await remote
+        if remoteTools == nil, let manager {
+            remoteTools = await bounded(1) { await manager.tools().map(\.tool) }
+        }
+        let localTools = await local
+        connection.tools = (remoteTools ?? []) + (localTools ?? [])
+
+        let names = connection.tools.map(\.name)
+        connection.failed = configured
+            .map(\.name)
+            .filter { !MCPStdioServer.offersTool(names, server: $0) }
         return connection
+    }
+
+    /// `work`, or nil once `seconds` have passed. The work is not waited for
+    /// after that, whether or not it honours cancellation.
+    static func bounded<Value: Sendable>(
+        _ seconds: TimeInterval,
+        _ work: @escaping @Sendable () async -> Value,
+    ) async -> Value? {
+        let (stream, continuation) = AsyncStream<Value?>.makeStream()
+        let job = Task { continuation.yield(await work()) }
+        let timer = Task {
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            continuation.yield(nil)
+        }
+        var iterator = stream.makeAsyncIterator()
+        let first = await iterator.next() ?? nil
+        timer.cancel()
+        if first == nil { job.cancel() }
+        continuation.finish()
+        return first
     }
 }

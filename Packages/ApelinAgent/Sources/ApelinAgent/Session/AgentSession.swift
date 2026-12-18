@@ -232,6 +232,11 @@ public actor AgentSession {
         }
         let mcp = await MCPBridge.connect(configuration.mcpServers, dataRoot: configuration.dataRoot)
         let mcpTools = mcp.tools
+        if !mcp.failed.isEmpty {
+            let body = "Không kết nối được máy chủ MCP: \(mcp.failed.joined(separator: ", ")). "
+                + "Chat vẫn chạy, chỉ thiếu công cụ của máy chủ đó."
+            _ = try? await log.append(AgentSessionEvent.notice(title: nil, body: body))
+        }
         let toolExtensions = ToolExtensionOffer.read(
             installRoot: configuration.installRoot,
             policy: configuration.toolExtensionPolicy,

@@ -1,36 +1,77 @@
 import UIKit
 
-/// Giao việc cho trợ lý trên máy tính (opencode) rồi xem câu trả lời ngay trong
-/// app. Việc chạy nền trên máy tính nên mất kết nối giữa chừng không mất việc:
-/// mở lại trang là đọc tiếp phần đã ghi.
+/// Giao việc cho các CLI AI trên máy tính đã ghép đôi: chọn CLI, model, quyền,
+/// thư mục; nói tiếp một phiên cũ, đổi model giữa chừng. Phiên nằm trên máy
+/// tính và việc chạy nền ở đó, nên đóng trang hay mất kết nối không mất gì.
 ///
-/// FORK-PERSONALISATION: opencode page in the app (owner, 2026-12-17)
+/// FORK-PERSONALISATION: every computer CLI from the phone (owner, 2026-12-18)
 final class ComputerAgentController: UIViewController, UITextFieldDelegate {
     private let link = ComputerLink.shared
     private let output = UITextView()
     private let field = UITextField()
-    private let runButton = UIButton(type: .system)
+    private let sendButton = UIButton(type: .system)
     private let spinner = UIActivityIndicatorView(style: .medium)
-    private var running = false
+    private let cliButton = UIButton(type: .system)
+    private let modelButton = UIButton(type: .system)
+    private let accessButton = UIButton(type: .system)
+    private let changesButton = UIButton(type: .system)
+    private let applyButton = UIButton(type: .system)
+
+    private var tools: [ComputerCli.Tool] = []
+    private var turns: [ComputerCli.Turn] = []
     private var poller: Task<Void, Never>?
-    private var shown = 0
+    private var sending = false
+    /// What went wrong last, shown under the conversation until the next send.
+    private var problem = ""
 
-    private var computer: SavedComputer? { link.saved.first }
+    // MARK: - Lựa chọn, nhớ giữa các lần mở
 
-    /// Model dùng khi giao việc. Đổi được, nhớ giữa các lần mở.
+    private let defaults = UserDefaults.standard
+
+    private var session: String? {
+        get { defaults.string(forKey: "computerAgent.session") }
+        set { defaults.set(newValue, forKey: "computerAgent.session") }
+    }
+
+    private var cli: String {
+        get { defaults.string(forKey: "computerAgent.cli") ?? "opencode" }
+        set { defaults.set(newValue, forKey: "computerAgent.cli") }
+    }
+
+    /// Mỗi CLI nhớ model riêng. Trống là để CLI tự chọn.
     private var model: String {
-        get {
-            let saved = UserDefaults.standard.string(forKey: "computerAgent.model") ?? ""
-            return saved.isEmpty ? "opencode/hy4-flash-free" : saved
-        }
-        set { UserDefaults.standard.set(newValue, forKey: "computerAgent.model") }
+        get { defaults.string(forKey: "computerAgent.model." + cli) ?? "" }
+        set { defaults.set(newValue, forKey: "computerAgent.model." + cli) }
     }
 
-    /// Thư mục máy tính làm việc trong. Trống là thư mục người dùng.
-    private var folder: String {
-        get { UserDefaults.standard.string(forKey: "computerAgent.folder") ?? "" }
-        set { UserDefaults.standard.set(newValue, forKey: "computerAgent.folder") }
+    /// Model đang chọn có tính tiền không — Sếp đã đồng ý lúc chọn nó.
+    private var modelIsPaid: Bool {
+        get { defaults.bool(forKey: "computerAgent.paid." + cli) }
+        set { defaults.set(newValue, forKey: "computerAgent.paid." + cli) }
     }
+
+    private var writes: Bool {
+        get { defaults.bool(forKey: "computerAgent.writes") }
+        set { defaults.set(newValue, forKey: "computerAgent.writes") }
+    }
+
+    private var folder: String {
+        get { defaults.string(forKey: "computerAgent.folder") ?? "" }
+        set { defaults.set(newValue, forKey: "computerAgent.folder") }
+    }
+
+    /// The project of this phone the work is on, or nil for a computer folder.
+    private var phoneProject: String? {
+        get { defaults.string(forKey: "computerAgent.phoneProject") }
+        set { defaults.set(newValue, forKey: "computerAgent.phoneProject") }
+    }
+
+    private var place: String {
+        if let phoneProject { return String(localized: "Phone project") + ": " + phoneProject }
+        return String(localized: "Folder") + ": " + (folder.isEmpty ? String(localized: "Your folder") : folder)
+    }
+
+    private var working: Bool { turns.last?.isActive == true }
 
     init() {
         super.init(nibName: nil, bundle: nil)
@@ -46,9 +87,49 @@ final class ComputerAgentController: UIViewController, UITextFieldDelegate {
         title = String(localized: "Computer Agent")
         navigationItem.backButtonDisplayMode = .minimal
         view.backgroundColor = .systemBackground
+        buildBar()
+        buildLayout()
+        render()
+    }
 
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        link.reconnect()
+        refresh()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        poller?.cancel()
+        poller = nil
+    }
+
+    private func buildBar() {
+        let new = UIBarButtonItem(
+            image: UIImage(systemName: "square.and.pencil"),
+            style: .plain,
+            target: self,
+            action: #selector(startNew),
+        )
+        new.accessibilityLabel = String(localized: "New Conversation")
+        let history = UIBarButtonItem(
+            image: UIImage(systemName: "clock.arrow.circlepath"),
+            style: .plain,
+            target: self,
+            action: #selector(showSessions),
+        )
+        history.accessibilityLabel = String(localized: "Conversations")
+        // Built when opened, so a project made meanwhile is listed.
+        let places = UIDeferredMenuElement.uncached { [weak self] done in
+            done(self?.placeActions() ?? [])
+        }
+        let folderItem = UIBarButtonItem(image: UIImage(systemName: "folder"), menu: UIMenu(children: [places]))
+        folderItem.accessibilityLabel = String(localized: "Change Folder")
+        navigationItem.rightBarButtonItems = [new, history, folderItem]
+    }
+
+    private func buildLayout() {
         output.isEditable = false
-        output.font = .preferredFont(forTextStyle: .body)
         output.textContainerInset = UIEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
         output.alwaysBounceVertical = true
         output.accessibilityLabel = String(localized: "Reply")
@@ -59,292 +140,440 @@ final class ComputerAgentController: UIViewController, UITextFieldDelegate {
         field.delegate = self
         field.accessibilityLabel = String(localized: "What should the computer do?")
 
-        runButton.setTitle(String(localized: "Send"), for: .normal)
-        runButton.titleLabel?.font = .preferredFont(forTextStyle: .headline)
-        runButton.accessibilityLabel = String(localized: "Send")
-        runButton.addTarget(self, action: #selector(send), for: .touchUpInside)
+        sendButton.titleLabel?.font = .preferredFont(forTextStyle: .headline)
+        sendButton.addTarget(self, action: #selector(sendOrStop), for: .touchUpInside)
+        sendButton.setContentHuggingPriority(.required, for: .horizontal)
 
-        navigationItem.rightBarButtonItem = UIBarButtonItem(
-            image: UIImage(systemName: "ellipsis.circle"),
-            menu: UIMenu(children: [
-                UIAction(title: String(localized: "Change Model"), image: UIImage(systemName: "cpu")) { [weak self] _ in
-                    self?.askModel()
-                },
-                UIAction(title: String(localized: "Change Folder"), image: UIImage(systemName: "folder")) { [weak self] _ in
-                    self?.askFolder()
-                },
-                UIAction(title: String(localized: "Clear"), image: UIImage(systemName: "trash")) { [weak self] _ in
-                    self?.clear()
-                },
-            ]),
-        )
-        navigationItem.rightBarButtonItem?.accessibilityLabel = String(localized: "Actions")
+        for button in [cliButton, modelButton, accessButton] {
+            button.titleLabel?.font = .preferredFont(forTextStyle: .subheadline)
+            button.titleLabel?.lineBreakMode = .byTruncatingMiddle
+        }
+        cliButton.showsMenuAsPrimaryAction = true
+        accessButton.showsMenuAsPrimaryAction = true
+        modelButton.addTarget(self, action: #selector(showModels), for: .touchUpInside)
+        cliButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        accessButton.setContentCompressionResistancePriority(.required, for: .horizontal)
 
-        let bar = UIStackView(arrangedSubviews: [field, spinner, runButton])
-        bar.axis = .horizontal
-        bar.spacing = 8
-        bar.translatesAutoresizingMaskIntoConstraints = false
+        changesButton.setTitle(String(localized: "View Changes"), for: .normal)
+        changesButton.addTarget(self, action: #selector(showChanges), for: .touchUpInside)
+        applyButton.setTitle(String(localized: "Apply to Project"), for: .normal)
+        applyButton.addTarget(self, action: #selector(confirmApply), for: .touchUpInside)
+
+        let changes = UIStackView(arrangedSubviews: [changesButton, applyButton])
+        changes.distribution = .fillEqually
+        let choices = UIStackView(arrangedSubviews: [cliButton, modelButton, accessButton])
+        choices.spacing = 12
+        let entry = UIStackView(arrangedSubviews: [field, spinner, sendButton])
+        entry.spacing = 8
+        let bottom = UIStackView(arrangedSubviews: [changes, choices, entry])
+        bottom.axis = .vertical
+        bottom.spacing = 8
+
+        bottom.translatesAutoresizingMaskIntoConstraints = false
         output.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(output)
-        view.addSubview(bar)
+        view.addSubview(bottom)
         let guide = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
             output.topAnchor.constraint(equalTo: guide.topAnchor),
             output.leadingAnchor.constraint(equalTo: guide.leadingAnchor),
             output.trailingAnchor.constraint(equalTo: guide.trailingAnchor),
-            output.bottomAnchor.constraint(equalTo: bar.topAnchor, constant: -8),
-            bar.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 12),
-            bar.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -12),
-            bar.bottomAnchor.constraint(equalTo: guide.bottomAnchor, constant: -8),
-            runButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 56),
+            output.bottomAnchor.constraint(equalTo: bottom.topAnchor, constant: -8),
+            bottom.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 12),
+            bottom.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -12),
+            bottom.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor, constant: -8),
         ])
     }
 
-    override func viewWillAppear(_ animated: Bool) {
-        super.viewWillAppear(animated)
-        link.reconnect()
+    // MARK: - Hiện phiên
+
+    private func render() {
+        let body = UIFont.preferredFont(forTextStyle: .body)
+        let small = UIFont.preferredFont(forTextStyle: .footnote)
+        let bold = UIFont.preferredFont(forTextStyle: .headline)
+        let text = NSMutableAttributedString()
+        func add(_ string: String, _ font: UIFont, _ color: UIColor = .label) {
+            text.append(NSAttributedString(string: string, attributes: [.font: font, .foregroundColor: color]))
+        }
+        if turns.isEmpty {
+            add(String(localized: "Choose a CLI and a model, then say what the computer should do."), body, .secondaryLabel)
+            add("\n\n" + place, small, .secondaryLabel)
+        }
+        for turn in turns {
+            add(turn.task + "\n", bold)
+            add([turn.cli, turn.model].filter { !$0.isEmpty }.joined(separator: " · ") + "\n", small, .secondaryLabel)
+            if !turn.note.isEmpty { add(turn.note + "\n", small, .systemOrange) }
+            if turn.isActive {
+                add(String(localized: "Working…") + " " + turn.activity + "\n", body, .secondaryLabel)
+            }
+            if !turn.answer.isEmpty { add(turn.answer + "\n", body) }
+            if !turn.error.isEmpty { add(turn.error + "\n", body, .systemRed) }
+            if turn.state == "stopped" { add(String(localized: "Stopped") + "\n", small, .secondaryLabel) }
+            add("\n", body)
+        }
+        if !problem.isEmpty { add("\n" + problem, body, .systemRed) }
+
+        if output.attributedText.string != text.string {
+            output.attributedText = text
+            output.scrollRangeToVisible(NSRange(location: text.length, length: 0))
+        }
+        updateControls()
     }
 
-    override func viewWillDisappear(_ animated: Bool) {
-        super.viewWillDisappear(animated)
-        poller?.cancel()
-        poller = nil
+    private func updateControls() {
+        cliButton.setTitle(cli, for: .normal)
+        cliButton.accessibilityLabel = "CLI"
+        cliButton.accessibilityValue = cli
+        cliButton.menu = UIMenu(children: tools.filter(\.usable).map { tool in
+            UIAction(
+                title: tool.name,
+                subtitle: tool.paid ? String(localized: "Paid") : String(localized: "Free"),
+                state: tool.name == cli ? .on : .off,
+            ) { [weak self] _ in self?.choose(cli: tool.name) }
+        })
+
+        let modelName = model.isEmpty ? String(localized: "Automatic") : (model.split(separator: "/").last.map(String.init) ?? model)
+        modelButton.setTitle(modelName, for: .normal)
+        modelButton.accessibilityLabel = String(localized: "Model")
+        modelButton.accessibilityValue = modelName
+        modelButton.isEnabled = tools.contains { $0.name == cli }
+
+        let access = writes ? String(localized: "Can Edit") : String(localized: "Read Only")
+        accessButton.setTitle(access, for: .normal)
+        accessButton.accessibilityLabel = access
+        accessButton.menu = UIMenu(children: [false, true].map { value in
+            UIAction(
+                title: value ? String(localized: "Can Edit") : String(localized: "Read Only"),
+                state: value == writes ? .on : .off,
+            ) { [weak self] _ in self?.choose(writes: value) }
+        })
+
+        let last = turns.last
+        let hasChanges = last?.changes == true && last?.isActive == false
+        changesButton.superview?.isHidden = !hasChanges
+        applyButton.isEnabled = last?.state == "done"
+        applyButton.setTitle(
+            last.flatMap { ComputerPhoneProject.matching($0.dir) } == nil
+                ? String(localized: "Apply to Project")
+                : String(localized: "Apply to Phone"),
+            for: .normal,
+        )
+
+        let title = working ? String(localized: "Stop") : String(localized: "Send")
+        sendButton.setTitle(title, for: .normal)
+        sendButton.accessibilityLabel = title
+        sendButton.isEnabled = !sending
+        if sending || working { spinner.startAnimating() } else { spinner.stopAnimating() }
     }
+
+    // MARK: - Đọc từ máy tính
+
+    /// Reads the CLIs once and the conversation until its last turn is over.
+    private func refresh() {
+        poller?.cancel()
+        guard !link.saved.isEmpty else {
+            problem = String(localized: "Pair a computer first, in Settings ▸ Computers.")
+            render()
+            return
+        }
+        poller = Task { @MainActor [weak self] in
+            // Empty asks for the conversation as it is now.
+            var stamp = ""
+            while !Task.isCancelled {
+                guard let self else { return }
+                var again = false
+                do {
+                    if tools.isEmpty { tools = try await ComputerCli.tools() }
+                    if let session {
+                        let read = try await ComputerCli.follow(session, stamp: stamp)
+                        guard !Task.isCancelled, self.session == session else { return }
+                        turns = read.turns
+                        stamp = read.stamp
+                    }
+                    problem = ""
+                    again = working
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    // The link may still be coming up, or have dropped mid-job.
+                    problem = error.readableMessage
+                    link.reconnect()
+                    again = true
+                }
+                render()
+                if !again { return }
+                // The computer itself waits for news; only a failure waits here.
+                if !problem.isEmpty { try? await Task.sleep(nanoseconds: 3_000_000_000) }
+            }
+        }
+    }
+
+    // MARK: - Gửi và dừng
 
     func textFieldShouldReturn(_: UITextField) -> Bool {
-        send()
+        if !working { send() }
         return true
     }
 
-    // MARK: - Giao việc
+    @objc private func sendOrStop() {
+        if working { stopJob() } else { send() }
+    }
 
-    @objc private func send() {
-        guard !running else { return }
+    private func send() {
         let task = (field.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !task.isEmpty else { return }
-        guard computer != nil else {
-            note(String(localized: "Pair a computer first, in Settings ▸ Computers."))
-            return
-        }
-        field.text = ""
-        note("\n" + String(localized: "You") + ": " + task + "\n\n")
-        running = true
-        spinner.startAnimating()
-        shown = 0
-
+        guard !sending, !task.isEmpty else { return }
+        sending = true
+        problem = ""
+        poller?.cancel()
+        render()
+        let request = ComputerCli.Request(
+            session: session,
+            cli: cli,
+            model: model,
+            writes: writes,
+            folder: folder,
+            allowsPaid: modelIsPaid || tools.first { $0.name == cli }?.paid == true,
+            task: task,
+        )
+        let project = phoneProject.map(ComputerPhoneProject.init(name:))
         Task { @MainActor in
             do {
-                try await prepare(task)
-                try await launch()
-                note(String(localized: "Working…") + "\n")
-                startPolling()
+                var stale = false
+                var outgoing = request
+                if let project {
+                    let mirror = try await ComputerCli.mirror(project, session: request.session)
+                    outgoing.folder = mirror.dir
+                    stale = !mirror.synced
+                    outgoing.refreshed = request.session != nil && mirror.changed
+                }
+                let sent = try await ComputerCli.send(outgoing)
+                field.text = ""
+                session = sent.thread
+                sending = false
+                if stale {
+                    presentNotice(
+                        title: "Phone project",
+                        message: "The computer still holds changes you have not applied, so its copy was not updated from this phone.",
+                    )
+                }
+                refresh()
             } catch {
-                note("\n" + error.readableMessage + "\n")
-                finish()
+                sending = false
+                problem = error.readableMessage
+                render()
             }
         }
     }
 
-    /// Gửi ba tệp máy tính cần: việc, thư mục, model — cùng ba script chạy nền.
-    private func prepare(_ task: String) async throws {
-        try await put(Self.runner, to: "run.ps1")
-        try await put(Self.launcher, to: "launch.ps1")
-        try await put(Self.status, to: "status.ps1")
-        try await put(task, to: "task.txt")
-        try await put(model, to: "model.txt")
-        try await put(folder, to: "dir.txt")
-    }
-
-    private func put(_ text: String, to name: String) async throws {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
-        try text.write(to: url, atomically: true, encoding: .utf8)
-        defer { try? FileManager.default.removeItem(at: url) }
-        _ = try await link.upload(url, to: "oc/" + name)
-    }
-
-    private func launch() async throws {
-        var text = ""
-        _ = try await link.run(Self.launchCommand) { out in text += out }
-        guard text.contains("pid=") else {
-            throw ComputerError.refused(text.trimmingCharacters(in: .whitespacesAndNewlines))
+    private func stopJob() {
+        guard let job = turns.last?.id else { return }
+        Task { @MainActor in
+            do { try await ComputerCli.stop(job) }
+            catch { problem = error.readableMessage }
+            refresh()
         }
     }
 
-    // MARK: - Đọc kết quả
+    // MARK: - Lựa chọn
 
-    private func startPolling() {
-        poller?.cancel()
-        poller = Task { @MainActor in
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 3_000_000_000)
-                if Task.isCancelled { return }
-                guard let answer = await self.status() else { continue }
-                if answer.text.count > self.shown {
-                    let start = answer.text.index(answer.text.startIndex, offsetBy: self.shown)
-                    self.note(String(answer.text[start...]))
-                    self.shown = answer.text.count
-                }
-                if !answer.done.isEmpty {
-                    self.note("\n" + String(localized: "Done") + " (" + answer.done + ")\n")
-                    self.finish()
-                    return
-                }
+    private func placeActions() -> [UIMenuElement] {
+        let projects = ComputerPhoneProject.all().map { project in
+            UIAction(title: project.name, state: project.name == phoneProject ? .on : .off) { [weak self] _ in
+                self?.choose(project: project.name)
             }
         }
+        return [
+            UIMenu(title: String(localized: "Phone Projects"), options: .displayInline, children: projects),
+            UIAction(title: String(localized: "Folder on the Computer…"), image: UIImage(systemName: "desktopcomputer")) { [weak self] _ in
+                self?.askFolder()
+            },
+        ]
     }
 
-    private func status() async -> (done: String, text: String)? {
-        var text = ""
-        do {
-            _ = try await link.run(Self.statusCommand) { out in text += out }
-        } catch {
-            return nil
-        }
-        // Trả lời là `done|số byte|nội dung base64`, mỗi phần một dòng.
-        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        guard let index = lines.firstIndex(where: { $0.contains("|") }) else { return nil }
-        let parts = lines[index].split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
-        guard parts.count == 3 else { return nil }
-        let body = lines[(index + 1)...].joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-        let data = Data(base64Encoded: body) ?? Data()
-        return (parts[0].trimmingCharacters(in: .whitespaces), String(decoding: data, as: UTF8.self))
+    private func choose(project: String) {
+        guard project != phoneProject else { return }
+        leaveSession()
+        phoneProject = project
+        folder = ""
+        // Working on the phone's project means changing it, on a copy first.
+        writes = true
+        render()
     }
 
-    private func finish() {
-        running = false
-        spinner.stopAnimating()
+    /// A conversation belongs to the CLI, access and folder it started with;
+    /// only the model may change inside it.
+    private func leaveSession() {
+        guard session != nil else { return }
         poller?.cancel()
-        poller = nil
+        session = nil
+        turns = []
     }
 
-    // MARK: - Đổi model và thư mục
-
-    private func askModel() {
-        ask(
-            title: String(localized: "Change Model"),
-            message: String(localized: "The model the computer uses, as provider/model."),
-            current: model,
-            placeholder: "opencode/hy4-flash-free",
-        ) { [weak self] value in
-            self?.model = value
-            self?.note("\n" + String(localized: "Model") + ": " + value + "\n")
+    private func choose(cli name: String) {
+        guard name != cli else { return }
+        leaveSession()
+        cli = name
+        // A paid CLI's own default spends the account too: say so before anything is sent.
+        if tools.first(where: { $0.name == name })?.paid == true {
+            presentNotice(
+                title: "Paid CLI",
+                message: "Work sent with it is billed to the account signed in on the computer.",
+            )
         }
+        render()
+    }
+
+    private func choose(writes value: Bool) {
+        guard value != writes else { return }
+        leaveSession()
+        writes = value
+        render()
+    }
+
+    @objc private func showModels() {
+        guard let tool = tools.first(where: { $0.name == cli }) else { return }
+        navigationController?.pushViewController(
+            ComputerModelsController(tool: tool, current: model) { [weak self] picked, paid in
+                guard let self else { return }
+                model = picked
+                modelIsPaid = paid
+                render()
+            },
+            animated: true,
+        )
+    }
+
+    @objc private func showSessions() {
+        navigationController?.pushViewController(
+            ComputerSessionsController(
+                current: session,
+                pick: { [weak self] picked in self?.open(picked) },
+                forgot: { [weak self] id in
+                    if self?.session == id { self?.startNew() }
+                },
+            ),
+            animated: true,
+        )
+    }
+
+    private func open(_ picked: ComputerCli.Session) {
+        poller?.cancel()
+        session = picked.id
+        turns = []
+        cli = picked.cli
+        writes = picked.mode == "write"
+        phoneProject = ComputerPhoneProject.matching(picked.dir)?.name
+        folder = phoneProject == nil ? picked.dir : ""
+        model = picked.model
+        // What it ran on last was already agreed to when it was sent.
+        modelIsPaid = picked.paid
+        render()
+        refresh()
+    }
+
+    @objc private func startNew() {
+        leaveSession()
+        problem = ""
+        render()
     }
 
     private func askFolder() {
-        ask(
-            title: String(localized: "Change Folder"),
-            message: String(localized: "The folder on the computer the work happens in. Leave it empty for your own folder."),
-            current: folder,
+        presentTextInput(
+            title: "Change Folder",
+            message: "The folder on the computer the work happens in. Leave it empty for your own folder.",
             placeholder: "C:\\Users\\you\\Documents\\project",
+            doneTitle: "Save",
         ) { [weak self] value in
-            self?.folder = value
-            self?.note("\n" + String(localized: "Folder") + ": " + (value.isEmpty ? String(localized: "Your folder") : value) + "\n")
+            guard let self else { return }
+            leaveSession()
+            phoneProject = nil
+            folder = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            render()
         }
     }
 
-    private func ask(
-        title: String,
-        message: String,
-        current: String,
-        placeholder: String,
-        then save: @escaping (String) -> Void,
-    ) {
-        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-        alert.addTextField { textField in
-            textField.text = current
-            textField.placeholder = placeholder
-            textField.autocorrectionType = .no
-            textField.autocapitalizationType = .none
-            textField.accessibilityLabel = title
+    // MARK: - Bản sửa
+
+    @objc private func showChanges() {
+        guard let job = turns.last?.id else { return }
+        Task { @MainActor in
+            do {
+                let text = try await ComputerCli.difference(of: job)
+                navigationController?.pushViewController(ComputerDiffController(text: text), animated: true)
+            } catch {
+                presentNotice(title: "View Changes", message: error.readableMessage)
+            }
         }
-        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
-        alert.addAction(UIAlertAction(title: String(localized: "Save"), style: .default) { [weak alert] _ in
-            save((alert?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
-        })
-        present(alert, animated: true)
     }
 
-    private func clear() {
-        output.text = ""
-        shown = 0
-    }
-
-    private func note(_ text: String) {
-        output.text += text
-        let end = output.text.count
-        output.scrollRangeToVisible(NSRange(location: end, length: 0))
-    }
-
-    // MARK: - Script chạy trên máy tính
-
-    private static let folder = "%USERPROFILE%\\Documents\\Apelin\\oc"
-
-    private static let launchCommand =
-        #"powershell -NoProfile -ExecutionPolicy Bypass -File "%USERPROFILE%\Documents\Apelin\oc\launch.ps1""#
-
-    private static let statusCommand =
-        #"powershell -NoProfile -ExecutionPolicy Bypass -File "%USERPROFILE%\Documents\Apelin\oc\status.ps1""#
-
-    /// Đọc việc, thư mục và model từ ba tệp, chạy opencode, ghi chữ ra log.txt và
-    /// mã thoát ra done.txt. Xuống dòng trong việc đổi thành khoảng trắng vì việc
-    /// là một tham số dòng lệnh.
-    private static let runner = #"""
-    $b = Join-Path $env:USERPROFILE 'Documents\Apelin\oc'
-    New-Item -ItemType Directory -Force -Path $b | Out-Null
-    $log = Join-Path $b 'log.txt'
-    $err = Join-Path $b 'err.txt'
-    $done = Join-Path $b 'done.txt'
-    Remove-Item $log, $err, $done -ErrorAction SilentlyContinue
-
-    function Read-Or($name, $fallback) {
-        $p = Join-Path $b $name
-        if (Test-Path $p) {
-            $v = Get-Content -LiteralPath $p -Raw -Encoding UTF8
-            if ($null -ne $v -and $v.Trim().Length -gt 0) { return $v.Trim() }
+    @objc private func confirmApply() {
+        guard let turn = turns.last else { return }
+        if let project = ComputerPhoneProject.matching(turn.dir) {
+            applyToPhone(turn.id, project: project)
+            return
         }
-        return $fallback
+        let job = turn.id
+        presentConfirmation(
+            title: "Apply to Project",
+            message: "The changes go into the project on the computer. Nothing is committed.",
+            confirmTitle: "Apply",
+        ) { [weak self] in
+            Task { @MainActor in
+                do {
+                    let said = try await ComputerCli.apply(job)
+                    self?.presentNotice(title: "Apply to Project", message: said)
+                } catch {
+                    self?.presentNotice(title: "Apply to Project", message: error.readableMessage)
+                }
+            }
+        }
+    }
+}
+
+extension ComputerAgentController {
+    private func applyToPhone(_ job: String, project: ComputerPhoneProject) {
+        presentConfirmation(
+            title: "Apply to Phone",
+            message: "The changed files are written into the project on this phone.",
+            confirmTitle: "Apply",
+        ) { [weak self] in
+            Task { @MainActor in
+                do {
+                    let count = try await ComputerCli.bringBack(job, into: project)
+                    self?.presentNotice(title: "Apply to Phone", message: String(localized: "\(count) files written."))
+                } catch {
+                    self?.presentNotice(title: "Apply to Phone", message: error.readableMessage)
+                }
+            }
+        }
+    }
+}
+
+/// The changes of one turn, as the unified diff the computer made.
+final class ComputerDiffController: UIViewController {
+    private let text: String
+
+    init(text: String) {
+        self.text = text
+        super.init(nibName: nil, bundle: nil)
     }
 
-    $task = Read-Or 'task.txt' ''
-    if ($task.Length -eq 0) {
-        Set-Content -LiteralPath $done -Value 'thieu-viec' -Encoding ascii
-        return
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError("Use init(text:)")
     }
-    $task = ($task -replace "`r?`n", ' ').Trim()
-    $dir = Read-Or 'dir.txt' $env:USERPROFILE
-    $model = Read-Or 'model.txt' 'opencode/hy4-flash-free'
-    $exe = Join-Path $env:USERPROFILE 'AppData\Roaming\npm\opencode.cmd'
 
-    $p = Start-Process -FilePath $exe `
-        -ArgumentList @('run', '--model', $model, '--dir', $dir, $task) `
-        -RedirectStandardOutput $log -RedirectStandardError $err `
-        -WindowStyle Hidden -PassThru
-    $p.WaitForExit()
-    Set-Content -LiteralPath $done -Value ([string]$p.ExitCode) -Encoding ascii
-    """#
-
-    /// Khởi động runner ở nền bằng WMI, để nó không chết theo kết nối.
-    private static let launcher = #"""
-    $s = Join-Path $env:USERPROFILE 'Documents\Apelin\oc\run.ps1'
-    $line = 'powershell -NoProfile -ExecutionPolicy Bypass -File "' + $s + '"'
-    $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $line }
-    Write-Output ('pid=' + $r.ProcessId)
-    """#
-
-    /// Trả lời một dòng `done|bytes|base64 của log`, để app đọc được tiếng Việt
-    /// mà không phụ thuộc bảng mã của cửa sổ lệnh.
-    private static let status = #"""
-    $b = Join-Path $env:USERPROFILE 'Documents\Apelin\oc'
-    $log = Join-Path $b 'log.txt'
-    $done = Join-Path $b 'done.txt'
-    $bytes = 0
-    if (Test-Path $log) { $bytes = (Get-Item $log).Length }
-    $flag = ''
-    if (Test-Path $done) { $flag = (Get-Content -LiteralPath $done -Raw).Trim() }
-    $b64 = ''
-    if ($bytes -gt 0) { $b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($log)) }
-    Write-Output ($flag + '|' + $bytes + '|')
-    if ($b64.Length -gt 0) { Write-Output $b64 }
-    """#
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = String(localized: "View Changes")
+        view.backgroundColor = .systemBackground
+        let output = UITextView(frame: view.bounds)
+        output.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        output.isEditable = false
+        output.font = .monospacedSystemFont(
+            ofSize: UIFont.preferredFont(forTextStyle: .footnote).pointSize,
+            weight: .regular,
+        )
+        output.text = text.isEmpty ? String(localized: "No changes.") : text
+        view.addSubview(output)
+    }
 }

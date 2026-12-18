@@ -13,6 +13,12 @@ param(
     [string]$Task = '',
     [int]$TimeoutSec = 900,
     [int]$Tail = 4000,
+    [string]$Thread = '',
+    [string]$TaskFile = '',
+    [string]$DirFile = '',
+    [string]$BundleFile = '',
+    [string]$Have = '',
+    [switch]$Refreshed,
     [switch]$AllowPaid
 )
 
@@ -68,9 +74,9 @@ function Get-Spec($name) {
 function Test-Paid($spec) { $spec.paid -ne $false }
 function Test-FreeModel($spec, $m) { [bool]($spec.free -and $m -match $spec.free) }
 
-function Get-FreeModels($name) {
+function Get-Models($name) {
     $spec = Get-Spec $name
-    if (-not $spec.free -or -not $spec.models) { return @() }
+    if (-not $spec.models) { return @($spec.choices | Where-Object { $_ }) }
     $exe = Find-Cli $spec.exe
     $old = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
@@ -79,8 +85,14 @@ function Get-FreeModels($name) {
     @(foreach ($l in $lines) {
         $m = "$l".Trim()
         if ($spec.models -eq 'table') { $c = $m -split '\s+'; if ($c.Count -lt 2) { continue }; $m = $c[0] + '/' + $c[1] }
-        if ($m -match '^[\w.-]+/[\w./:-]+$' -and (Test-FreeModel $spec $m)) { $m }
+        if ($m -match '^[\w.-]+/[\w./:-]+$') { $m }
     })
+}
+
+function Get-FreeModels($name) {
+    $spec = Get-Spec $name
+    if (-not $spec.free) { return @() }
+    @(Get-Models $name | Where-Object { Test-FreeModel $spec $_ })
 }
 
 function Get-HealthKey($name, $model) { if ($name -eq 'opencode') { $model } else { "$name|$model" } }
@@ -165,6 +177,40 @@ function Get-Activity($j) {
     return 'thinking'
 }
 
+function Get-Partial($j) {
+    $file = Join-Path $Jobs "$($j.id)\out.log"
+    if (-not (Test-Path -LiteralPath $file)) { return '' }
+    try {
+        $stream = [IO.File]::Open($file, 'Open', 'Read', 'ReadWrite')
+        try {
+            if ($stream.Length -gt 262144) { $null = $stream.Seek(-262144, 'End') }
+            $text = (New-Object IO.StreamReader($stream, $Utf8)).ReadToEnd()
+        } finally { $stream.Dispose() }
+    } catch { return '' }
+    $said = @(foreach ($l in ($text -split "`n")) {
+        if ($l -notmatch '^\s*\{') { continue }
+        try { $e = $l | ConvertFrom-Json } catch { continue }
+        if ($e.type -eq 'text' -and $e.part.text) { $e.part.text }
+        elseif ($e.type -eq 'item.completed' -and $e.item.type -eq 'agent_message') { $e.item.text }
+        elseif ($e.type -eq 'message_end' -and $e.message.role -eq 'assistant') {
+            (@($e.message.content | Where-Object { $_.type -eq 'text' } | ForEach-Object { $_.text }) -join "`n")
+        }
+    })
+    $all = (@($said | Where-Object { $_ }) -join "`n").Trim()
+    if ($all.Length -gt 8000) { $all = $all.Substring($all.Length - 8000) }
+    return $all
+}
+
+# Changes whenever the conversation has something new to show.
+function Get-Stamp($thread) {
+    $turns = @(Get-ThreadJobs $thread)
+    if ($turns.Count -eq 0) { return 'none' }
+    $last = $turns[-1]
+    $log = Join-Path $Jobs "$($last.id)\out.log"
+    $size = if (Test-Path -LiteralPath $log) { (Get-Item -LiteralPath $log).Length } else { 0 }
+    return "$($last.id)-$($last.state)-$size"
+}
+
 function Get-RecentJobs($count) {
     @(Get-ChildItem -LiteralPath $Jobs -Directory | Sort-Object Name -Descending | Select-Object -First $count |
         ForEach-Object { Read-Json (Join-Path $_.FullName 'job.json') } | Where-Object { $_ } | ForEach-Object { Update-State $_ })
@@ -174,6 +220,31 @@ function Get-Title($j, $max) {
     $t = ((Read-Text (Join-Path $Jobs "$($j.id)\task.md")) -replace '\s+', ' ').Trim()
     if ($t.Length -gt $max) { $t = $t.Substring(0, $max) }
     return $t
+}
+
+# A conversation is every job that shares a thread id: the id of its first job.
+function Get-ThreadId($j) { if ($j.thread) { $j.thread } else { $j.id } }
+
+function Get-ThreadJobs($thread) {
+    @(Get-RecentJobs 300 | Where-Object { (Get-ThreadId $_) -eq $thread } | Sort-Object id)
+}
+
+# For the app: one line of base64 JSON, so no code page can garble it.
+function Write-Data($value) {
+    $json = ConvertTo-Json -InputObject $value -Depth 5 -Compress
+    Write-Output ('data:' + [Convert]::ToBase64String($Utf8.GetBytes($json)))
+}
+
+function Get-Answer($j, $max) {
+    $a = Read-Text (Join-Path $Jobs "$($j.id)\answer.md")
+    if ($a.Length -gt $max) { $a = $a.Substring($a.Length - $max) }
+    return $a
+}
+
+function Get-Failure($j) {
+    if ($j.state -ne 'failed') { return '' }
+    $why = @($j.attempts | Where-Object { $_ -and -not $_.ok } | Select-Object -Last 1).why
+    return "$why $($j.note)".Trim()
 }
 
 function Invoke-Git($repo) {
@@ -233,12 +304,17 @@ function New-Job($cli, $model, $mode, $role, $dir, $task, $session, $workDir, $p
     }
 
     Write-Text (Join-Path $folder 'task.md') $task
+    if ($Refreshed -and $parent) {
+        Write-Text (Join-Path $folder 'prompt.md') ("The project files changed since your last reply. Read them again before you rely on them.`n`n" + $task)
+    }
     $j = [pscustomobject]@{
         id = $jobId; cli = $cli; model = $model; asked = $model; mode = $mode; role = $role
         dir = $dir; workDir = $workDir; worktree = $isWorktree; base = $base; session = $session
         parent = $(if ($parent) { $parent.id } else { '' })
+        thread = $(if ($parent) { Get-ThreadId $parent } elseif ($Thread) { $Thread } else { $jobId })
         state = 'queued'; runner = 0; timeout = $TimeoutSec; created = (Get-Date -Format s); ended = ''
         attempts = @(); note = $note; avoid = @()
+        paid = [bool]((Test-Paid $spec) -or ($model -and $spec.free -and -not (Test-FreeModel $spec $model)))
     }
     return $j
 }
@@ -263,7 +339,8 @@ function Invoke-Attempt($j, $model) {
     $folder = Join-Path $Jobs $j.id
     $spec = Get-Spec $j.cli
     $exe = Find-Cli $spec.exe
-    $in = Join-Path $folder 'task.md'
+    $in = Join-Path $folder 'prompt.md'
+    if (-not (Test-Path -LiteralPath $in)) { $in = Join-Path $folder 'task.md' }
     $out = Join-Path $folder 'out.log'
     $err = Join-Path $folder 'err.log'
     $last = Join-Path $folder 'last.txt'
@@ -378,7 +455,156 @@ function Get-Changes($j) {
     return (Invoke-Git $j.workDir diff --cached --stat $j.base).out
 }
 
+# --- A project that lives on the phone -------------------------------------
+# The phone sends its files, the CLI works on a git copy of them here, and the
+# phone takes the changed files back. Nothing is converted on the way.
+
+function Test-RelativePath($p) {
+    if (-not $p -or $p -match '^[\\/]' -or $p.Contains(':')) { return $false }
+    foreach ($part in ($p -split '[\\/]')) { if ($part -eq '..' -or $part -eq '.' -or $part -eq '' -or $part -eq '.git') { return $false } }
+    return $true
+}
+
+function ConvertFrom-B64($text) { $Utf8.GetString([Convert]::FromBase64String($text)) }
+function ConvertTo-B64($text) { [Convert]::ToBase64String($Utf8.GetBytes($text)) }
+
+# One line per file: base64 path, tab, base64 bytes.
+function Sync-Folder($root, $bundle) {
+    $keep = @{}
+    $files = @(foreach ($line in [IO.File]::ReadAllLines($bundle)) {
+        if (-not $line) { continue }
+        $cut = $line.IndexOf("`t")
+        $path = ConvertFrom-B64 $line.Substring(0, $cut)
+        # '=' stands for a file the copy already holds byte for byte.
+        if (-not (Test-RelativePath $path)) { throw "Bad path in the project: $path" }
+        $keep[$path] = $true
+        [pscustomobject]@{ path = $path; data = $line.Substring($cut + 1) }
+    })
+    # Only what an earlier sync committed is removed, never anything else.
+    foreach ($old in ((Invoke-Git $root ls-files).out -split "`n")) {
+        $old = $old.Trim()
+        if ($old -and -not $keep[$old]) { Remove-Item -LiteralPath (Join-Path $root $old) -Force -ErrorAction SilentlyContinue }
+    }
+    foreach ($f in $files) {
+        if ($f.data -eq '=') { continue }
+        $target = Join-Path $root $f.path
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target) | Out-Null
+        [IO.File]::WriteAllBytes($target, [Convert]::FromBase64String($f.data))
+    }
+    $null = Invoke-Git $root add -A -f
+    $script:SyncChanged = (Invoke-Git $root diff --cached --name-only).out.Trim().Length -gt 0
+    $c = Invoke-Git $root -c user.name=cana-agent -c user.email=cana-agent@localhost commit -q --no-verify --allow-empty -m phone
+    if ($c.code -ne 0) { throw "Could not record the project copy: $($c.out)" }
+    return $files.Count
+}
+
+function New-Mirror($key) {
+    if ($key -notmatch '^[A-Za-z0-9_-]+$') { throw 'Bad project key.' }
+    $root = Join-Path (Join-Path $Root 'phone') $key
+    New-Item -ItemType Directory -Force -Path $root | Out-Null
+    if (-not (Test-Path -LiteralPath (Join-Path $root '.git'))) {
+        $null = Invoke-Git $root init -q
+        $null = Invoke-Git $root config core.autocrlf false
+        $null = Invoke-Git $root config core.longpaths true
+        Write-Text (Join-Path $root '.git\info\attributes') "* -text`n"
+    }
+    return $root
+}
+
+function Save-Applied($j) {
+    $c = Invoke-Git $j.workDir -c user.name=cana-agent -c user.email=cana-agent@localhost commit -q --no-verify -m applied
+    if ($c.code -eq 0) { $j.base = (Invoke-Git $j.workDir rev-parse HEAD).out.Trim(); Save-Job $j }
+}
+
 switch ($Command) {
+    'manifest' {
+        # manifest <key> [-Thread t]: what the copy already holds, so only the rest is sent.
+        $old = $null
+        if ($Thread) { $old = @(Get-ThreadJobs $Thread | Where-Object { $_.session } | Select-Object -Last 1)[0] }
+        $pending = $false
+        if ($old -and $old.worktree) {
+            $root = $old.workDir
+            $null = Invoke-Git $root add -A
+            $pending = (Invoke-Git $root diff --cached --stat $old.base).out.Length -gt 0
+        } else { $root = New-Mirror $Id }
+        $rows = @(if (-not $pending) {
+            foreach ($l in ((Invoke-Git $root ls-files -s).out -split "`n")) {
+                if ($l -match '^\d+ ([0-9a-f]{40}) \d\t(.+?)\r?$') { [pscustomobject]@{ p = $Matches[2]; h = $Matches[1] } }
+            }
+        })
+        Write-Data ([pscustomobject]@{ dir = $(if ($old -and $old.worktree) { $old.dir } else { $root }); pending = $pending; files = $rows })
+    }
+    'follow' {
+        # follow <thread> -Have <stamp>: returns as soon as there is something new, or after 20 s.
+        $until = (Get-Date).AddSeconds(20)
+        while ($true) {
+            $stamp = Get-Stamp $Id
+            if ($stamp -ne $Have -or (Get-Date) -ge $until) { break }
+            Start-Sleep -Milliseconds 700
+        }
+        $rows = @(Get-ThreadJobs $Id | Select-Object -Last 20 | ForEach-Object {
+            $task = Read-Text (Join-Path $Jobs "$($_.id)\task.md")
+            if ($task.Length -gt 2000) { $task = $task.Substring(0, 2000) }
+            $live = $_.state -eq 'running' -or $_.state -eq 'queued'
+            [pscustomobject]@{
+                id = $_.id; state = $_.state; cli = $_.cli; model = "$($_.model)"; mode = $_.mode; dir = $_.dir
+                task = $task; answer = $(if ($live) { Get-Partial $_ } else { Get-Answer $_ 8000 }); activity = (Get-Activity $_)
+                error = (Get-Failure $_); note = "$($_.note)"; changes = [bool]$_.worktree
+            }
+        })
+        Write-Data ([pscustomobject]@{ stamp = $stamp; turns = $rows })
+    }
+    'mirror' {
+        # mirror <key> -BundleFile f [-Thread t]: bring the copy up to date before a turn.
+        $old = $null
+        if ($Thread) {
+            $old = @(Get-ThreadJobs $Thread | Where-Object { $_.session } | Select-Object -Last 1)[0]
+        }
+        if ($old -and $old.worktree) {
+            $null = Invoke-Git $old.workDir add -A
+            if ((Invoke-Git $old.workDir diff --cached --stat $old.base).out) {
+                # Changes not yet taken would be buried: leave the copy as it is.
+                Write-Data ([pscustomobject]@{ dir = $old.dir; synced = $false; changed = $false })
+                break
+            }
+            $null = Sync-Folder $old.workDir $BundleFile
+            $old.base = (Invoke-Git $old.workDir rev-parse HEAD).out.Trim()
+            Save-Job $old
+            Write-Data ([pscustomobject]@{ dir = $old.dir; synced = $true; changed = $script:SyncChanged })
+        } else {
+            $root = New-Mirror $Id
+            $null = Sync-Folder $root $BundleFile
+            Write-Data ([pscustomobject]@{ dir = $root; synced = $true; changed = $script:SyncChanged })
+        }
+    }
+    'export' {
+        # export <job>: the changed files, with the blob each one replaces.
+        $j = Update-State (Get-Job2 $Id)
+        if (-not $j.worktree) { throw 'No job copy to take changes from.' }
+        if ($j.state -ne 'done') { throw "The job is $($j.state), not done." }
+        $null = Invoke-Git $j.workDir add -A
+        $raw = (Invoke-Git $j.workDir diff --cached --raw --no-renames --abbrev=40 $j.base).out
+        $lines = @(foreach ($l in ($raw -split "`n")) {
+            if ($l -notmatch '^:(\d+) (\d+) ([0-9a-f]{40}) ([0-9a-f]{40}) ([AMDT])\t(.+)$') { continue }
+            $newMode = $Matches[2]; $before = $Matches[3]; $state = $Matches[5]; $path = $Matches[6].TrimEnd("`r")
+            if ($newMode -eq '120000' -or $newMode -eq '160000') { throw "Links cannot be sent to the phone: $path" }
+            $data = if ($state -eq 'D') { '' } else { [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $j.workDir $path))) }
+            "$state`t$before`t$(ConvertTo-B64 $path)`t$data"
+        })
+        if ($lines.Count -eq 0) { throw 'No changes to apply.' }
+        $folder = Join-Path $Root 'export'
+        New-Item -ItemType Directory -Force -Path $folder | Out-Null
+        [IO.File]::WriteAllLines((Join-Path $folder "$($j.id).txt"), [string[]]$lines, $Utf8)
+        Write-Data ([pscustomobject]@{ file = "agent/export/$($j.id).txt"; count = $lines.Count })
+    }
+    'applied' {
+        # The phone has written the exported files: the next turn carries only what is new.
+        $j = Get-Job2 $Id
+        if (-not $j.worktree) { throw 'No job copy.' }
+        Save-Applied $j
+        Remove-Item -LiteralPath (Join-Path $Root "export\$($j.id).txt") -Force -ErrorAction SilentlyContinue
+        Write-Output "applied $($j.id)"
+    }
     'clis' {
         $r = Get-Registry
         foreach ($p in $r.PSObject.Properties) {
@@ -489,17 +715,89 @@ switch ($Command) {
     'snapshot' {
         # For the app: the recent jobs as one line of base64 JSON, so no code page can garble it.
         $rows = @(Get-RecentJobs 12 | ForEach-Object {
-            $answer = Read-Text (Join-Path $Jobs "$($_.id)\answer.md")
-            if ($answer.Length -gt 2000) { $answer = $answer.Substring($answer.Length - 2000) }
-            $why = @($_.attempts | Where-Object { $_ -and -not $_.ok } | Select-Object -Last 1).why
+            $answer = Get-Answer $_ 2000
             [pscustomobject]@{
                 id = $_.id; state = $_.state; cli = $_.cli; model = "$($_.model)"; mode = $_.mode
                 title = (Get-Title $_ 120); activity = (Get-Activity $_); answer = $answer
-                error = $(if ($_.state -eq 'failed') { "$why $($_.note)".Trim() } else { '' })
+                error = (Get-Failure $_); thread = (Get-ThreadId $_)
             }
         })
         $json = ConvertTo-Json -InputObject $rows -Depth 4 -Compress
         Write-Output ('jobs:' + [Convert]::ToBase64String($Utf8.GetBytes($json)))
+    }
+    'catalog' {
+        $rows = @(foreach ($p in (Get-Registry).PSObject.Properties) {
+            $installed = try { $null = Find-Cli $p.Value.exe; $true } catch { $false }
+            [pscustomobject]@{
+                name = $p.Name; installed = $installed; headless = ($p.Value.headless -ne $false)
+                paid = (Test-Paid $p.Value); free = [bool]$p.Value.free; resume = [bool]$p.Value.resumeArg
+                note = "$($p.Value.note)"
+            }
+        })
+        Write-Data $rows
+    }
+    'modellist' {
+        $spec = Get-Spec $Cli
+        $h = Get-Health
+        $rows = @(foreach ($m in Get-Models $Cli) {
+            $k = Get-HealthKey $Cli $m
+            [pscustomobject]@{
+                id = $m
+                free = (Test-FreeModel $spec $m)
+                health = $(if (-not $h.ContainsKey($k)) { '' } elseif ($h[$k].ok) { 'ok' } else { 'fail' })
+            }
+        })
+        Write-Data $rows
+    }
+    'threads' {
+        $rows = @(Get-RecentJobs 300 | Group-Object { Get-ThreadId $_ } | ForEach-Object {
+            $turns = @($_.Group | Sort-Object id)
+            $first = $turns[0]
+            $last = $turns[-1]
+            [pscustomobject]@{
+                id = $_.Name; title = (Get-Title $first 120); turns = $turns.Count; last = $last.id
+                cli = $last.cli; model = "$($last.model)"; mode = $last.mode; dir = $last.dir; state = $last.state
+                paid = [bool]$last.paid
+            }
+        } | Sort-Object last -Descending | Select-Object -First 60)
+        Write-Data $rows
+    }
+    'send' {
+        # One turn from the app. With -Thread it continues that conversation: the CLI,
+        # folder and access stay, the model may change.
+        if ($TaskFile) { $Task = (Read-Text $TaskFile).Trim() }
+        if ($DirFile) { $Dir = (Read-Text $DirFile).Trim() }
+        $old = $null
+        if ($Thread) {
+            $turns = @(Get-ThreadJobs $Thread)
+            if ($turns.Count -eq 0) { throw 'No such conversation.' }
+            if (@($turns | Where-Object { $_.state -eq 'running' -or $_.state -eq 'queued' }).Count) { throw 'That conversation is still working.' }
+            $old = @($turns | Where-Object { $_.session } | Select-Object -Last 1)[0]
+            if (-not $old) { throw 'This conversation kept no session to continue. Start a new one.' }
+            if (-not (Get-Spec $old.cli).resumeArg) { throw "$($old.cli) cannot continue a conversation here. Start a new one." }
+            $m = if ($Model) { $Model } else { $old.model }
+            $job = New-Job $old.cli $m $old.mode $old.role $old.dir $Task $old.session $old.workDir $old
+        } else {
+            $job = New-Job $Cli $Model $Mode $Role $Dir $Task '' '' $null
+        }
+        $null = Start-Job2 $job
+        Write-Data ([pscustomobject]@{ id = $job.id; thread = $job.thread; note = "$($job.note)" })
+    }
+    'forget' {
+        $turns = @(Get-ThreadJobs $Id)
+        if (@($turns | Where-Object { $_.state -eq 'running' -or $_.state -eq 'queued' }).Count) { throw 'Stop it first.' }
+        foreach ($j in $turns) {
+            if ($j.worktree -and $j.workDir.StartsWith($Work + '\')) {
+                $owner = $j.workDir.Substring($Work.Length + 1).Split('\/')[0]
+                $tree = Join-Path $Work $owner
+                if (Test-Path -LiteralPath $tree) {
+                    Invoke-Git $j.dir worktree remove --force $tree | Out-Null
+                    Invoke-Git $j.dir branch -D "agent/$owner" | Out-Null
+                }
+            }
+            Remove-Item -LiteralPath (Join-Path $Jobs $j.id) -Recurse -Force
+        }
+        Write-Output "forgot $($turns.Count)"
     }
     'result' {
         $j = Update-State (Get-Job2 $Id)
@@ -534,6 +832,8 @@ switch ($Command) {
         if ($check.code -ne 0) { throw "Does not apply cleanly, nothing changed: $($check.out)" }
         $r = Invoke-Git $j.dir apply --binary $file
         if ($r.code -ne 0) { throw $r.out }
+        # A later turn of the same conversation must only carry what is new.
+        Save-Applied $j
         Write-Output "applied to $($j.dir) (not committed)"
     }
     'stop' {
@@ -560,6 +860,7 @@ switch ($Command) {
     '_runner' { Invoke-Runner $Id }
     default {
         Write-Output 'clis | add <name> | models [-Cli c] | probe [-Cli c] [-Model a,b] | prefer <role> -Model a,b | run -Dir <folder> [-Mode read|write] [-Role code|fast|review] [-Cli name from clis] [-Model m] [-AllowPaid] (task on stdin)'
+        Write-Output 'catalog | modellist -Cli c | threads | send [-Thread id] -TaskFile f [-DirFile f] | forget <thread> | follow <thread> [-Have stamp] | manifest <key> [-Thread id] | mirror <key> -BundleFile f [-Thread id] | export <id> | applied <id>'
         Write-Output 'snapshot | status [id] | wait <id> | result <id> | diff <id> | review <id> | resume <id> | apply <id> | stop <id> | clean <id>'
     }
 }

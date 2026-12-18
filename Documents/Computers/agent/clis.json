@@ -40,6 +40,7 @@
   },
   "claude": {
     "exe": "claude",
+    "choices": ["opus", "sonnet", "haiku"],
     "args": "-p --output-format json {access} {model} {resume}",
     "modelArg": "--model \"{v}\"",
     "read": "--permission-mode plan",
